@@ -1,0 +1,430 @@
+import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
+import { wrapAngle, type MovedMessage, type PlayerId, type PlayerInfo, type RespawnMessage, type SwungMessage } from '../../shared/protocol';
+import { KoreezCharacter, koreezSwatch } from '../character/KoreezCharacter';
+import { DEFAULT_TUNING, jumpPhysics } from '../character/PlayerController';
+import { createPlayerState, NO_SWING, type PlayerState } from '../character/PlayerState';
+import { AbilityEffects } from '../fx/AbilityEffects';
+import { createFlameEmitter, type MagicFlames } from '../fx/MagicFlames';
+import { ROOF_MAX_SLOPE, roofStepOffset, STEP_UP, type CollisionWorld } from '../world/CollisionWorld';
+import type { Heightfield } from '../world/Heightfield';
+
+/** Corrections larger than this (m) teleport instead of gliding across the map. */
+const SNAP_DISTANCE = 6;
+/** Predict at most this far (s) past the last update, so a lagging player never drifts far. */
+const MAX_EXTRAPOLATION = 0.2;
+/** No update for this long (s) while moving → treat as stopped (sender froze or lost connection). */
+const STALE_AFTER = 0.6;
+/** Exponential smoothing rates (1/s): frame-rate independent. */
+const POS_RATE = 12;
+const YAW_RATE = 14;
+const VEL_RATE = 10;
+
+const LABEL_HEIGHT = 1.42;
+const LABEL_MAX_DISTANCE = 40;
+/** Seconds between occlusion ray tests per label (staggered). */
+const OCCLUSION_INTERVAL = 0.2;
+
+const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
+
+/** Jumps (Phase 3.2): remote arcs are predicted with the same gravity as the local player. */
+const GRAVITY = jumpPhysics(DEFAULT_TUNING).gravity;
+const HEAD = DEFAULT_TUNING.headHeight;
+/** Never predict an arc longer than this (s) without news. */
+const MAX_AIR_PREDICTION = 1.2;
+/** How fast a vertical correction from a new message is blended away (1/s). */
+const Y_CORRECTION_RATE = 20;
+
+class RemotePlayer {
+  readonly character = new KoreezCharacter();
+  readonly state: PlayerState = createPlayerState('', 0, 0, 0, 0);
+  readonly label = document.createElement('div');
+  private readonly dot = document.createElement('i');
+  private readonly nameText = document.createTextNode('');
+
+  id: PlayerId = 0;
+  seq = -1;
+  // Latest network target.
+  tx = 0;
+  tz = 0;
+  tyaw = 0;
+  tvx = 0;
+  tvz = 0;
+  /** Vertical: height and vertical speed in the latest message (tvy ≠ 0 = in the air). */
+  ty = 0;
+  tvy = 0;
+  /** Displayed minus predicted height right after a message, decayed to 0 (no vertical pops). */
+  yOff = 0;
+  updatedAt = 0;
+  /** Last swing counter seen (duplicates and older swings are ignored). */
+  swingSeq = -1;
+  /** Local arrival time of the latest swing (s); the animation plays from here. */
+  swingAt = -NO_SWING;
+  /** Knockout game: knocked out (hidden until the server's respawn) and protection end (local s). */
+  down = false;
+  protectUntil = 0;
+  /** Power-ups (Phase 3.5/3.6): when each ability ends, local s ([speed, jump, shield, flame]; 0 = none). */
+  readonly abilityUntil: [number, number, number, number] = [0, 0, 0, 0];
+  readonly effects = new AbilityEffects();
+  /** Flame Blaster puffs (Phase 3.6). */
+  readonly flame = createFlameEmitter();
+
+  labelShown = false;
+  occluded = false;
+  occlusionTimer = 0;
+  lx = NaN;
+  ly = NaN;
+
+  constructor() {
+    this.character.setShadowCasting(false); // contact-shadow blob only
+    this.label.className = 'name-label';
+    this.label.hidden = true;
+    const inner = document.createElement('span');
+    const nick = document.createElement('b'); // nickname as a plain text node, never HTML
+    nick.className = 'nick';
+    nick.append(this.nameText);
+    inner.append(this.dot, nick);
+    this.label.append(inner);
+  }
+
+  /** (Re)initialises from a full player record; places the character immediately. */
+  reset(info: PlayerInfo, now: number, ground: Heightfield): void {
+    this.id = info.id;
+    this.state.id = String(info.id);
+    this.seq = info.seq;
+    this.swingSeq = info.swing;
+    this.swingAt = -NO_SWING; // a swing that happened before we saw this player is not replayed
+    this.state.swingTime = NO_SWING;
+    this.down = info.down > 0;
+    this.protectUntil = info.protect > 0 ? now + info.protect / 1000 : 0;
+    for (let i = 0; i < this.abilityUntil.length; i++) {
+      const left = info.abilities?.[i] ?? 0;
+      this.abilityUntil[i] = left > 0 ? now + left / 1000 : 0;
+    }
+    this.nameText.data = info.name;
+    this.dot.style.background = koreezSwatch(info.color);
+    this.character.setColor(info.color);
+    this.setTarget(info.x, info.z, info.yaw, info.vx, info.vz, now);
+    const s = this.state;
+    s.position.x = info.x;
+    s.position.z = info.z;
+    s.position.y = info.vy !== 0 ? info.y : ground.sample(info.x, info.z);
+    this.ty = info.y;
+    this.tvy = info.vy;
+    this.yOff = 0;
+    s.yaw = info.yaw;
+    s.velocity.x = info.vx;
+    s.velocity.z = info.vz;
+    this.occlusionTimer = Math.random() * OCCLUSION_INTERVAL;
+    this.occluded = false;
+    this.lx = this.ly = NaN;
+  }
+
+  setTarget(x: number, z: number, yaw: number, vx: number, vz: number, now: number): void {
+    this.tx = x;
+    this.tz = z;
+    this.tyaw = yaw;
+    this.tvx = vx;
+    this.tvz = vz;
+    this.updatedAt = now;
+  }
+}
+
+/**
+ * Remote Koreez characters driven by network updates. Objects are pooled and
+ * reused: movement updates only change target numbers, never the scene graph.
+ */
+export class RemotePlayers {
+  /** Flame Blaster particles (Phase 3.6), shared with the local player; set by the game. */
+  flames: MagicFlames | null = null;
+  private readonly players = new Map<PlayerId, RemotePlayer>();
+  private readonly pool: RemotePlayer[] = [];
+  private readonly probe = { x: 0, z: 0 };
+  private readonly v = new Vector3();
+
+  constructor(
+    private readonly scene: Object3D,
+    private readonly ground: Heightfield,
+    private readonly world: CollisionWorld,
+    private readonly labelLayer: HTMLElement,
+    private readonly ceiling: Heightfield | null = null,
+  ) {}
+
+  get size(): number {
+    return this.players.size;
+  }
+
+  /** Replaces the whole set (on world:init), reusing existing characters. */
+  sync(list: PlayerInfo[], now: number): void {
+    const keep = new Set(list.map((p) => p.id));
+    for (const id of [...this.players.keys()]) if (!keep.has(id)) this.remove(id);
+    for (const p of list) this.upsert(p, now);
+  }
+
+  upsert(info: PlayerInfo, now: number): void {
+    let r = this.players.get(info.id);
+    if (!r) {
+      r = this.pool.pop() ?? new RemotePlayer();
+      this.players.set(info.id, r);
+      this.scene.add(r.character.object, r.effects.object);
+      this.labelLayer.append(r.label);
+    }
+    r.reset(info, now, this.ground);
+  }
+
+  remove(id: PlayerId): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    this.players.delete(id);
+    this.scene.remove(r.character.object, r.effects.object);
+    r.label.remove();
+    r.label.hidden = true;
+    r.labelShown = false;
+    this.pool.push(r);
+  }
+
+  clear(): void {
+    for (const id of [...this.players.keys()]) this.remove(id);
+  }
+
+  applyMove(m: MovedMessage, now: number): void {
+    const r = this.players.get(m[0]);
+    if (!r || m[1] <= r.seq) return; // unknown player or outdated update
+    r.seq = m[1];
+    r.setTarget(m[2], m[4], m[5], m[6], m[7], now);
+    // A jump arc restarts from this message; keep the displayed height continuous.
+    r.yOff = m[8] !== 0 && r.state.airborne ? r.state.position.y - m[3] : 0;
+    r.ty = m[3];
+    r.tvy = m[8] ?? 0;
+  }
+
+  /** Starts a remote player's swing animation now (the message arrives ~one network delay late). */
+  applySwing(m: SwungMessage, now: number): void {
+    const r = this.players.get(m[0]);
+    if (!r || m[1] <= r.swingSeq) return; // unknown player, duplicate or out of date
+    r.swingSeq = m[1];
+    r.swingAt = now;
+    r.protectUntil = 0; // swinging ends spawn protection (the server does the same)
+  }
+
+  /** Where a remote player is displayed (null if unknown). */
+  positionOf(id: PlayerId): PlayerState['position'] | null {
+    return this.players.get(id)?.state.position ?? null;
+  }
+
+  /** A remote player was tagged: hides it. Returns where it stood (for the star effect), or null. */
+  knockOut(id: PlayerId): PlayerState['position'] | null {
+    const r = this.players.get(id);
+    if (!r) return null;
+    r.down = true;
+    r.protectUntil = 0;
+    r.abilityUntil.fill(0); // abilities end when tagged
+    r.tvx = r.tvz = 0;
+    return r.state.position;
+  }
+
+  /** A remote player respawned: appears at once at the new spot (no glide across the map). */
+  respawn(m: RespawnMessage, now: number): void {
+    const r = this.players.get(m[0]);
+    if (!r) return;
+    r.down = false;
+    r.protectUntil = now + m[5] / 1000;
+    r.abilityUntil.fill(0);
+    r.setTarget(m[1], m[3], m[4], 0, 0, now);
+    const s = r.state;
+    s.position.x = m[1];
+    s.position.z = m[3];
+    s.position.y = this.ground.sample(m[1], m[3]);
+    s.yaw = m[4];
+    s.velocity.x = s.velocity.z = 0;
+    r.tvy = 0;
+    r.yOff = 0;
+    s.airborne = false;
+    s.vy = 0;
+    r.occlusionTimer = 0;
+  }
+
+  /** A remote player got a power-up ability (index in ABILITY_KINDS) until `until` (local s). */
+  setAbility(id: PlayerId, index: number, until: number): void {
+    const r = this.players.get(id);
+    if (r) r.abilityUntil[index] = until;
+  }
+
+  /** Advances interpolation and animation. `now` in seconds. */
+  update(dt: number, now: number): void {
+    const radius = DEFAULT_TUNING.radius;
+    for (const r of this.players.values()) {
+      const s = r.state;
+      const age = now - r.updatedAt;
+      const stale = age > STALE_AFTER;
+
+      // Bounded prediction: last position + velocity × min(age, 0.2 s), kept out of solids.
+      const lead = Math.min(age, MAX_EXTRAPOLATION);
+      let px = r.tx, pz = r.tz;
+      if (lead > 0 && (r.tvx !== 0 || r.tvz !== 0)) {
+        this.probe.x = px + r.tvx * lead;
+        this.probe.z = pz + r.tvz * lead;
+        // Height-aware, like the sender. On a roof, judged from the roof under the predicted spot
+        // (a slope rises over the predicted distance; Phase 3.5.1).
+        const standY = this.world.roofBelow(this.probe.x, this.probe.z, r.ty + STEP_UP + ROOF_MAX_SLOPE * Math.hypot(r.tvx, r.tvz) * lead);
+        this.world.resolveCircle(this.probe, radius, s.position.y, undefined, Math.max(s.position.y, standY));
+        px = this.probe.x;
+        pz = this.probe.z;
+      }
+
+      const ox = s.position.x, oz = s.position.z, prevGround = s.ground;
+      const ex = px - s.position.x, ez = pz - s.position.z;
+      if (ex * ex + ez * ez > SNAP_DISTANCE * SNAP_DISTANCE) {
+        s.position.x = px;
+        s.position.z = pz;
+      } else {
+        const k = 1 - Math.exp(-POS_RATE * dt);
+        s.position.x += ex * k;
+        s.position.z += ez * k;
+      }
+
+      // Vertical: in the air, predict the arc from the last message (same gravity as the sender,
+      // stopped by ceilings, landing on the ground here); on the ground, follow it as before.
+      // Surfaces (bench, van roof...) are looked up at the network position, so a player standing
+      // on one is drawn on it even while the smoothed position is still catching up: on a surface,
+      // at the last *reported* spot (it matches the reported height; extrapolating could run past a
+      // roof edge before the sender actually steps off); in the air, along the predicted arc.
+      // Roofs (Phase 3.5.1) are followed at the drawn position instead: their slopes are
+      // continuous, so the feet stay on the roof while the position catches up.
+      const hf = this.ground.sample(s.position.x, s.position.z);
+      let onRoof = false;
+      const withRoof = (base: number, roofTop: number) => {
+        const roof = this.world.roofBelow(s.position.x, s.position.z, roofTop);
+        onRoof = roof > base;
+        return onRoof ? roof : base;
+      };
+      const standing = () => withRoof(
+        Math.max(hf, this.world.surfaceBelow(r.tx, r.tz, r.ty + STEP_UP)),
+        r.ty + STEP_UP + ROOF_MAX_SLOPE * Math.hypot(s.position.x - r.tx, s.position.z - r.tz),
+      );
+      let gy = r.tvy !== 0 ? withRoof(Math.max(hf, this.world.surfaceBelow(px, pz, s.position.y + 0.05)), s.position.y + 0.05) : standing();
+      let air = false;
+      if (r.tvy !== 0) {
+        const a = Math.min(age, MAX_AIR_PREDICTION);
+        let py = r.ty + r.tvy * a - 0.5 * GRAVITY * a * a;
+        let vy = r.tvy - GRAVITY * a;
+        const ceil = this.ceiling ? this.ceiling.nearest(s.position.x, s.position.z) : Infinity;
+        if (ceil > Math.max(s.position.y + 0.3, onRoof ? gy + 0.6 : -Infinity) && py + HEAD > ceil) {
+          py = Math.max(gy, ceil - HEAD);
+          if (vy > 0) vy = 0;
+        }
+        r.yOff *= Math.exp(-Y_CORRECTION_RATE * dt);
+        if ((py <= gy && vy <= 0) || a >= MAX_AIR_PREDICTION) {
+          r.tvy = 0; // landed (by prediction; the sender's landing message confirms it)
+          r.ty = gy; // standing on what we landed on
+          s.vy = vy; // impact speed, for the landing squash
+        } else {
+          air = true;
+          s.vy = vy;
+          s.position.y = Math.max(gy, py + r.yOff);
+        }
+      }
+      if (!air && r.tvy === 0) gy = standing();
+      s.ground = gy;
+      s.airborne = air;
+      if (!air) {
+        // On a roof, exactly on its slope at the drawn position (a small step between two roofs is
+        // eased in, like the sender); elsewhere as before.
+        const slope = ROOF_MAX_SLOPE * Math.hypot(s.position.x - ox, s.position.z - oz);
+        if (onRoof && Math.abs(gy - s.position.y) <= 1) s.position.y = gy + roofStepOffset(s.position.y - prevGround, gy - prevGround, slope, dt);
+        else s.position.y = Math.abs(gy - s.position.y) > 1 ? gy : damp(s.position.y, gy, 20, dt);
+        if (r.tvy === 0 && s.position.y - gy < 0.01) s.vy = 0;
+      }
+
+      s.yaw = wrapAngle(s.yaw + wrapAngle(r.tyaw - s.yaw) * (1 - Math.exp(-YAW_RATE * dt)));
+      s.velocity.x = damp(s.velocity.x, stale ? 0 : r.tvx, VEL_RATE, dt);
+      s.velocity.z = damp(s.velocity.z, stale ? 0 : r.tvz, VEL_RATE, dt);
+      s.anim = Math.hypot(s.velocity.x, s.velocity.z) > 0.15 ? 'walk' : 'idle';
+      // Wall-clock based: if this tab was hidden when a swing arrived, it is not replayed late.
+      s.swingTime = Math.min(now - r.swingAt, NO_SWING);
+      s.down = r.down;
+      s.protectTime = Math.max(0, r.protectUntil - now);
+      const u = r.abilityUntil;
+      s.blaster = Math.max(0, u[3] - now);
+      r.character.update(s, dt);
+      r.effects.update(s, u[0] - now, u[1] - now, u[2] - now, now);
+      this.flames?.follow(r.flame, r.character, s, dt, false);
+    }
+  }
+
+  /**
+   * Positions the HTML name labels (native resolution, independent of the 3D render scale).
+   * Call after rendering so the camera matrices are current.
+   */
+  updateLabels(camera: PerspectiveCamera, dt: number): void {
+    if (this.players.size === 0) return;
+    const w = window.innerWidth, h = window.innerHeight;
+    const cam = camera.position;
+    for (const r of this.players.values()) {
+      const p = r.state.position;
+      const ly = p.y + LABEL_HEIGHT;
+      const dx = p.x - cam.x, dy = ly - cam.y, dz = p.z - cam.z;
+      const dist = Math.hypot(dx, dy, dz);
+      let show = !r.down && dist < LABEL_MAX_DISTANCE && dist > 0.01;
+      let sx = 0, sy = 0;
+      if (show) {
+        const v = this.v.set(p.x, ly, p.z).applyMatrix4(camera.matrixWorldInverse);
+        if (v.z > -camera.near) show = false; // behind the camera
+        else {
+          v.applyMatrix4(camera.projectionMatrix);
+          sx = (v.x * 0.5 + 0.5) * w;
+          sy = (-v.y * 0.5 + 0.5) * h;
+          if (sx < -100 || sx > w + 100 || sy < -40 || sy > h + 40) show = false;
+        }
+      }
+      if (show) {
+        // Hidden behind buildings: a cheap ray test against the camera-blocking boxes, a few times a second.
+        r.occlusionTimer -= dt;
+        if (r.occlusionTimer <= 0) {
+          r.occlusionTimer = OCCLUSION_INTERVAL;
+          const ux = dx / dist, uy = dy / dist, uz = dz / dist;
+          const hit = Math.min(
+            this.world.raycastCamera(cam.x, cam.y, cam.z, ux, uy, uz, dist),
+            this.world.raycastCamera(cam.x, cam.y, cam.z, ux, uy, uz, dist, true), // tree canopies
+          );
+          r.occluded = hit < dist - 0.4;
+        }
+        show = !r.occluded;
+      }
+      if (show !== r.labelShown) {
+        r.labelShown = show;
+        r.label.hidden = !show;
+      }
+      if (show && !(Math.abs(sx - r.lx) <= 0.3 && Math.abs(sy - r.ly) <= 0.3)) { // NaN-safe: first frame always writes
+        r.lx = sx;
+        r.ly = sy;
+        r.label.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0)`;
+      }
+    }
+  }
+
+  /** Debug/test view of the remote players. */
+  describe(): { id: PlayerId; name: string; x: number; y: number; z: number; yaw: number; speed: number; anim: string; label: boolean; swingSeq: number; swingTime: number; down: boolean; visible: boolean; protectTime: number; airborne: boolean; vy: number; abilities: number[]; effects: { bubble: boolean; badges: number }; accessory: string; flaming: boolean }[] {
+    return [...this.players.values()].map((r) => ({
+      id: r.id,
+      name: r.label.textContent ?? '',
+      x: r.state.position.x,
+      y: r.state.position.y,
+      z: r.state.position.z,
+      yaw: r.state.yaw,
+      speed: Math.hypot(r.state.velocity.x, r.state.velocity.z),
+      anim: r.state.anim,
+      label: r.labelShown,
+      swingSeq: r.swingSeq,
+      swingTime: r.state.swingTime,
+      down: r.down,
+      visible: r.character.object.visible,
+      protectTime: r.state.protectTime,
+      airborne: r.state.airborne,
+      vy: r.state.vy,
+      abilities: r.abilityUntil.map((u) => Math.max(0, u - performance.now() / 1000)),
+      effects: r.effects.describe(),
+      accessory: r.character.accessory,
+      flaming: r.flame.level > 0.5,
+    }));
+  }
+}

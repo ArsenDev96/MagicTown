@@ -1,0 +1,258 @@
+/**
+ * Koreez Town multiplayer protocol, shared by the browser client (bundled by
+ * Vite) and the Node server (run directly with Node's type stripping).
+ * Keep this file free of runtime imports and non-erasable TypeScript syntax.
+ *
+ * Events
+ *   server → client  world:init     WorldInit          once per connection, before anything else
+ *                    player:joined  PlayerInfo         another player connected
+ *                    player:moved   MovedMessage       relayed movement of another player
+ *                    player:left    PlayerId           another player disconnected
+ *                    player:swung   SwungMessage       another player swung their axe (Phase 3.0)
+ *                    player:ko      KnockoutMessage    someone was tagged (Phase 3.1, to everyone)
+ *                    player:respawn RespawnMessage     a knocked-out player is back (Phase 3.1, to everyone)
+ *                    world:count    number             connected players (including you)
+ *                    powerup:spawned CollectibleMessage a power-up appeared (Phase 3.5, to everyone)
+ *                    powerup:taken  TakenMessage       someone collected one (Phase 3.5, to everyone)
+ *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
+ *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
+ *                    powerup:collect number            you touched this collectible (its id)
+ *
+ * Movement travels as small tuples to keep the per-message JSON short.
+ *
+ * Nicknames (Phase 3.4): the page connects only after the player presses Play, sending the
+ * requested nickname in the handshake (`auth.name`). The server validates and normalises it
+ * (shared/nickname.ts), makes it unique ("Anna 2") and puts the final name in `PlayerInfo.name`;
+ * an unacceptable name is refused with the connect error "bad-name" before the player exists.
+ *
+ * Knockout game (Phase 3.1): the server alone decides tags, scores and respawns. Clients
+ * only report their position and their swings; a tag is checked on the server at the
+ * swing's impact moment against the latest positions. Times are sent as "ms from now",
+ * so client and server clocks never need to agree.
+ *
+ * Power-ups (Phase 3.5, parameters in shared/powerups.ts): the server places the collectibles,
+ * accepts or ignores each pickup (first valid request wins), picks the Mystery Box reward and
+ * keeps every ability's end time. Clients animate collectibles locally and ask to collect when
+ * their character overlaps one. Ability times travel as "ms left", like the knockout timers;
+ * clients let them run out on their own, so no expiry messages are needed. Abilities end
+ * when a player is tagged.
+ *
+ * Flame Blaster (Phase 3.6): while a player has it, their `player:swing` is shown as a magical
+ * flame puff instead of an axe swing (everyone knows who has it from the ability timers). The
+ * server relays it the same way.
+ *
+ * Flame tags (Phase 3.6.1): the puff tags like the axe, with a longer, narrower reach that grows
+ * with the visible flame (POWERUPS.flame). The server checks it every few ms while the flame is
+ * on, at most one tag per click. The server doesn't know the map, so the sender adds how far the
+ * flame gets before a wall ([swing, reach]); the server never lets it exceed the flame's range.
+ */
+
+import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
+
+export type PlayerId = number;
+
+/**
+ * Client → server movement: sequence, position (m), facing yaw (rad), horizontal velocity (m/s),
+ * vertical velocity (m/s; Phase 3.2: non-zero exactly while in the air, 0 on the ground).
+ * The 7-number form without `vy` (older clients, test bots) is still accepted as "on the ground".
+ */
+export type MoveMessage = [seq: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number, vy: number];
+
+/** Server → other clients: the validated MoveMessage prefixed with the sender's server-assigned id. */
+export type MovedMessage = [id: PlayerId, seq: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number, vy: number];
+
+/**
+ * Client → server swing: the swing counter, or with the Flame Blaster [counter, reach]: metres
+ * from the player's centre to the first wall along the flame (at most the flame's range).
+ */
+export type SwingPayload = number | [swing: number, reach: number];
+
+/** Server → other clients: [sender's server-assigned id, sender's swing counter]. */
+export type SwungMessage = [id: PlayerId, swing: number];
+
+/** [victim id, tagger id, tagger's knockouts, victim's times knocked out, ms until the victim respawns]. */
+export type KnockoutMessage = [victim: PlayerId, by: PlayerId, byKnockouts: number, victimKnockedOut: number, respawnMs: number];
+
+/** [id, x, y, z, yaw, ms of spawn protection left]. */
+export type RespawnMessage = [id: PlayerId, x: number, y: number, z: number, yaw: number, protectMs: number];
+
+export interface PlayerInfo {
+  id: PlayerId;
+  /** Display name: the player's nickname as accepted by the server (Phase 3.4). Not an identifier. */
+  name: string;
+  /** Index into the character colour palette (0 = original Koreez peach). */
+  color: number;
+  /** Last accepted sequence number (-1 before the first update). */
+  seq: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+  /** Vertical velocity (m/s); non-zero while jumping. */
+  vy: number;
+  /** Last accepted axe-swing counter (-1 before the first swing). Only used to ignore duplicates. */
+  swing: number;
+  /** Knockouts scored (Phase 3.1). */
+  ko: number;
+  /** Times knocked out (Phase 3.1). */
+  out: number;
+  /** ms until this knocked-out player respawns; 0 = in play. */
+  down: number;
+  /** ms of spawn protection left; 0 = none. */
+  protect: number;
+  /** ms left of each power-up ability: [speed, jump, shield, flame] (Phase 3.5/3.6); 0 = not active. */
+  abilities: AbilityTimes;
+}
+
+/** A power-up lying in the town: [id, kind, x, y, z]; y = height of what it rests on (Phase 3.5). */
+export type CollectibleMessage = [id: number, kind: CollectibleKind, x: number, y: number, z: number];
+
+/**
+ * A power-up was collected: [collectible id, player id, ability granted (a Mystery Box's reward
+ * is already resolved), ms the ability lasts from now].
+ */
+export type TakenMessage = [id: number, by: PlayerId, ability: AbilityKind, durationMs: number];
+
+export interface WorldInit {
+  you: PlayerInfo;
+  /** Everyone else currently connected. */
+  players: PlayerInfo[];
+  count: number;
+  /** Power-ups currently lying in the town (Phase 3.5). */
+  powerups: CollectibleMessage[];
+  /** The Flame Blaster's tagging reach in m (Phase 3.6.1; the server may override the default). */
+  flameRange: number;
+}
+
+/** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
+export interface HandshakeAuth {
+  /** Random per-page key: lets the server drop this page's previous, half-dead connection. */
+  session?: string;
+  /** Position to resume at after a reconnect: [x, y, z, yaw]. */
+  resume?: [number, number, number, number];
+  /** Requested nickname (Phase 3.4); required. The server decides the final name. */
+  name?: string;
+}
+
+export interface ServerToClientEvents {
+  'world:init': (msg: WorldInit) => void;
+  'player:joined': (player: PlayerInfo) => void;
+  'player:moved': (msg: MovedMessage) => void;
+  'player:left': (id: PlayerId) => void;
+  'player:swung': (msg: SwungMessage) => void;
+  'player:ko': (msg: KnockoutMessage) => void;
+  'player:respawn': (msg: RespawnMessage) => void;
+  'world:count': (count: number) => void;
+  'powerup:spawned': (msg: CollectibleMessage) => void;
+  'powerup:taken': (msg: TakenMessage) => void;
+}
+
+export interface ClientToServerEvents {
+  'player:move': (msg: MoveMessage) => void;
+  'player:swing': (swing: SwingPayload) => void;
+  'powerup:collect': (id: number) => void;
+}
+
+// --- Tuning shared by both sides -------------------------------------------
+
+/** Movement updates per second while moving. */
+export const SEND_RATE_HZ = 15;
+/** Server-side flood limit: sustained messages/second and burst size per player. */
+export const MAX_MOVES_PER_SECOND = 25;
+export const MOVE_BURST = 30;
+/** Axe swing (Phase 3.0): animation length and the minimum time between swing starts (ms). */
+export const SWING_DURATION_MS = 420;
+export const SWING_COOLDOWN_MS = 400;
+/**
+ * The server drops swings closer together than this. Lower than the cooldown because network
+ * jitter can bunch two correctly spaced swings together on arrival.
+ */
+export const SWING_MIN_INTERVAL_MS = SWING_COOLDOWN_MS / 2;
+/** Knockout game (Phase 3.1). */
+/** The swing's chop lands this long after it starts (u = 0.5 of the animation); the tag is checked then. */
+export const SWING_IMPACT_MS = SWING_DURATION_MS / 2;
+/** Tag reach (m, centre to centre) and half-angle of the cone in front of the swinger. */
+export const TAG_RANGE = 1.7;
+export const TAG_HALF_ANGLE = (75 * Math.PI) / 180;
+/** Tagged players sit out this long, then respawn with this much protection. */
+export const RESPAWN_MS = 3000;
+export const SPAWN_PROTECTION_MS = 2000;
+
+/** Number of distinct character colours (see KoreezCharacter's palette). */
+export const PLAYER_COLOR_COUNT = 8;
+
+/** Generous sanity limits; the walkable town is roughly ±108 m. */
+export const WORLD_LIMIT_XZ = 150;
+export const WORLD_MIN_Y = -20;
+export const WORLD_MAX_Y = 60;
+/** Horizontal speed limit (sprinting is 6.5 m/s, 8.8 m/s boosted) and vertical speed limit (a jump starts
+ * at 6.5 m/s, a Super Jump at 12.9 m/s; a Super Jump off the highest roof lands at about 19 m/s). */
+export const MAX_SPEED = 12;
+export const MAX_VERTICAL_SPEED = 25;
+
+/** Walkable spawn spots around the original single-player spawn (0, 12), facing up the street. */
+export const SPAWN_POINTS: readonly { x: number; z: number; yaw: number }[] = [
+  { x: 0, z: 12, yaw: Math.PI },
+  { x: 1.6, z: 12.6, yaw: Math.PI },
+  { x: -1.6, z: 12.6, yaw: Math.PI },
+  { x: 0.8, z: 14.2, yaw: Math.PI },
+  { x: -0.8, z: 14.2, yaw: Math.PI },
+  { x: 2.4, z: 14.6, yaw: Math.PI },
+  { x: -2.4, z: 14.6, yaw: Math.PI },
+  { x: 0, z: 16, yaw: Math.PI },
+];
+
+// --- Validation (used by the server on every incoming payload) -------------
+
+const TWO_PI = Math.PI * 2;
+
+export function wrapAngle(a: number): number {
+  return a - TWO_PI * Math.floor((a + Math.PI) / TWO_PI);
+}
+
+function finite(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function inWorld(x: number, y: number, z: number): boolean {
+  return Math.abs(x) <= WORLD_LIMIT_XZ && Math.abs(z) <= WORLD_LIMIT_XZ && y >= WORLD_MIN_Y && y <= WORLD_MAX_Y;
+}
+
+/** Returns a sanitised copy of a `player:move` payload, or null if it is malformed. */
+export function parseMove(payload: unknown): MoveMessage | null {
+  if (!Array.isArray(payload) || (payload.length !== 7 && payload.length !== 8)) return null;
+  const [seq, x, y, z, yaw, vx, vz, vy = 0] = payload as unknown[];
+  if (!finite(seq) || !finite(x) || !finite(y) || !finite(z) || !finite(yaw) || !finite(vx) || !finite(vz) || !finite(vy)) return null;
+  if (!Number.isInteger(seq) || seq < 0 || seq > 0x7fffffff) return null;
+  if (!inWorld(x, y, z)) return null;
+  if (Math.abs(yaw) > 1000) return null;
+  if (Math.hypot(vx, vz) > MAX_SPEED || Math.abs(vy) > MAX_VERTICAL_SPEED) return null;
+  return [seq, x, y, z, wrapAngle(yaw), vx, vz, vy];
+}
+
+const swingCounter = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0x7fffffff;
+
+/**
+ * Validates a `player:swing` payload: [swing counter, wall reach in m, or -1 if not sent], or null.
+ * The reach is only clamped to be non-negative; the server caps it at the flame's range.
+ */
+export function parseSwing(payload: unknown): [swing: number, reach: number] | null {
+  if (swingCounter(payload)) return [payload, -1];
+  if (!Array.isArray(payload) || payload.length !== 2) return null;
+  const [swing, reach] = payload as unknown[];
+  return swingCounter(swing) && finite(reach) ? [swing, Math.max(0, reach)] : null;
+}
+
+/** Validates the optional resume position from the handshake. */
+export function parseResume(value: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(value) || value.length !== 4) return null;
+  const [x, y, z, yaw] = value as unknown[];
+  if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw) || !inWorld(x, y, z) || Math.abs(yaw) > 1000) return null;
+  return [x, y, z, wrapAngle(yaw)];
+}
+
+export function parseSession(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(value) ? value : null;
+}

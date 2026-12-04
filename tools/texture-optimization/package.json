@@ -1,0 +1,16 @@
+{
+  "name": "koreez-texture-optimization",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Re-encodes the town textures as KTX2 to produce public/models/town-optimized.glb. Separate from the app dependencies.",
+  "scripts": {
+    "encode": "node encode.mjs ../../public/models/town.glb ../../public/models/town-optimized.glb uastcRdo3"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "ktx2-encoder": "0.6.0",
+    "sharp": "0.35.6"
+  }
+}

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Koreez Town</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='19' rx='10' ry='12' fill='%23f9a07e'/%3E%3Cellipse cx='20' cy='5' rx='3' ry='5' transform='rotate(35 20 5)' fill='%2363bf3f'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="hud title">
+        <span class="logo-dot" aria-hidden="true"></span>
+        <h1>Koreez Town</h1>
+      </header>
+
+      <div id="labels" class="labels" aria-hidden="true"></div>
+
+      <div class="hud settings">
+        <span id="net" class="net connecting" role="status">
+          <i class="net-dot" aria-hidden="true"></i><span id="net-text">Connecting…</span>
+        </span>
+        <span id="net-you" class="net-you" hidden><i aria-hidden="true"></i><span class="nick"></span></span>
+        <span id="score" class="score" hidden title="Your knockouts · times you were knocked out (hold Tab for everyone)">
+          <span class="score-star" aria-hidden="true">★</span><b id="score-ko">0</b> KO · <b id="score-out">0</b> out
+        </span>
+        <label>
+          Graphics
+          <select id="quality" aria-label="Graphics quality"></select>
+        </label>
+        <label class="check">
+          <input id="fps-toggle" type="checkbox" />
+          FPS
+        </label>
+      </div>
+
+      <div id="abilities" class="hud abilities" aria-label="Active power-ups" hidden></div>
+
+      <pre id="stats" class="hud stats" hidden></pre>
+      <div id="notice" class="hud notice" hidden></div>
+
+      <div id="lock-hint" class="lock-hint" hidden>Click to play · <kbd>Esc</kbd> frees the mouse</div>
+      <div id="feed" class="feed" aria-live="polite"></div>
+
+      <div id="ko" class="ko" hidden>
+        <div class="ko-title">Bonk! <span id="ko-by"></span></div>
+        <div id="ko-count" class="ko-count">3</div>
+        <div class="ko-sub">Back in the game in a moment…</div>
+      </div>
+
+      <div id="scoreboard" class="hud scoreboard" hidden>
+        <div class="sb-title">Scoreboard</div>
+        <table>
+          <thead><tr><th>Player</th><th>Knockouts</th><th>Times knocked out</th></tr></thead>
+          <tbody id="scoreboard-rows"></tbody>
+        </table>
+      </div>
+
+      <aside id="help" class="hud help">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows: move</div>
+        <div><kbd>Shift</kbd>: sprint · <kbd>Space</kbd>: jump</div>
+        <div><b>Mouse</b>: look (click the game to capture) · <b>Wheel</b>: zoom</div>
+        <div><b>Click</b>: swing axe · tag a player to score</div>
+        <div>Touch a floating <b>power-up</b> to collect it</div>
+        <div><kbd>Tab</kbd>: scoreboard · <kbd>Esc</kbd>: release cursor</div>
+        <div class="muted"><kbd>F</kbd> FPS · <kbd>H</kbd> hide help</div>
+      </aside>
+
+      <footer class="hud credits">
+        Town:
+        <a href="https://sketchfab.com/3d-models/low-poly-small-town-6ef5610e72ef4ee1ba2a8ade74050a04" target="_blank" rel="noopener">“Low_poly Small_town”</a>
+        by <a href="https://sketchfab.com/Riyan.Afridi" target="_blank" rel="noopener">Riyan</a>,
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
+      </footer>
+
+      <div id="welcome" class="welcome" hidden>
+        <form id="welcome-form" class="welcome-card" novalidate autocomplete="off">
+          <svg class="mascot" viewBox="0 0 120 132" width="96" height="106" aria-hidden="true">
+            <defs>
+              <radialGradient id="wm-body" cx="0.38" cy="0.32" r="0.75">
+                <stop offset="0" stop-color="#ffd2ad" />
+                <stop offset="0.55" stop-color="#f9a07e" />
+                <stop offset="1" stop-color="#e57f6c" />
+              </radialGradient>
+            </defs>
+            <ellipse cx="60" cy="126" rx="30" ry="5" fill="rgba(42,33,64,0.16)" />
+            <rect x="44" y="104" width="9" height="20" rx="4.5" fill="#e58aa6" />
+            <rect x="67" y="104" width="9" height="20" rx="4.5" fill="#e58aa6" />
+            <path d="M60 28 C59 20 61 13 66 7" fill="none" stroke="#4f9a32" stroke-width="3" stroke-linecap="round" />
+            <ellipse cx="73" cy="12" rx="9" ry="4.5" transform="rotate(-30 73 12)" fill="#63bf3f" />
+            <ellipse cx="60" cy="72" rx="40" ry="46" fill="url(#wm-body)" />
+            <g>
+              <ellipse cx="45" cy="70" rx="12" ry="14" fill="#f2c2b5" />
+              <ellipse cx="45" cy="70" rx="10" ry="12" fill="#fff" />
+              <circle cx="46" cy="72" r="7.2" fill="#2e1f5e" />
+              <circle cx="49" cy="68.5" r="2.6" fill="#fff" />
+              <circle cx="43.5" cy="75" r="1.2" fill="#fff" />
+              <ellipse cx="75" cy="70" rx="12" ry="14" fill="#f2c2b5" />
+              <ellipse cx="75" cy="70" rx="10" ry="12" fill="#fff" />
+              <circle cx="76" cy="72" r="7.2" fill="#2e1f5e" />
+              <circle cx="79" cy="68.5" r="2.6" fill="#fff" />
+              <circle cx="73.5" cy="75" r="1.2" fill="#fff" />
+            </g>
+            <ellipse cx="33" cy="88" rx="6" ry="3.5" fill="#ee7a92" opacity="0.45" />
+            <ellipse cx="87" cy="88" rx="6" ry="3.5" fill="#ee7a92" opacity="0.45" />
+            <path d="M53 91 Q60 97 67 91" fill="none" stroke="#2a2140" stroke-width="2.6" stroke-linecap="round" />
+          </svg>
+          <h2 class="welcome-title">Koreez Town</h2>
+          <p class="welcome-sub">Pick a nickname and jump in!</p>
+          <label class="welcome-label" for="nickname">Nickname</label>
+          <input id="nickname" name="nickname" type="text" maxlength="40" autocomplete="off" autocapitalize="words"
+            spellcheck="false" enterkeyhint="go" placeholder="Անի, Anna, Миша…" aria-describedby="welcome-msg welcome-hint" />
+          <div id="welcome-msg" class="welcome-msg" role="alert" hidden></div>
+          <button id="play" class="play" type="submit">Play</button>
+          <div id="welcome-hint" class="welcome-hint">2–20 characters: letters, numbers, spaces, _ and -</div>
+        </form>
+      </div>
+
+      <div id="loader" class="loader">
+        <div class="loader-card">
+          <div class="loader-title">Koreez Town</div>
+          <div class="loader-track"><div id="loader-bar" class="loader-bar"></div></div>
+          <div id="loader-text" class="loader-text">Starting…</div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

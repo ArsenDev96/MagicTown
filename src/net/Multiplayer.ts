@@ -1,0 +1,421 @@
+import { io, type Socket } from 'socket.io-client';
+import { RESPAWN_POINTS } from '../../shared/respawn-points';
+import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
+import {
+  SEND_RATE_HZ,
+  wrapAngle,
+  type ClientToServerEvents,
+  type CollectibleMessage,
+  type HandshakeAuth,
+  type MoveMessage,
+  type PlayerId,
+  type PlayerInfo,
+  type ServerToClientEvents,
+} from '../../shared/protocol';
+import type { PlayerState } from '../character/PlayerState';
+import type { RemotePlayers } from './RemotePlayers';
+
+export type NetStatus = 'connecting' | 'connected' | 'offline';
+
+export interface MultiplayerHooks {
+  /** Connection status or player count changed. */
+  onStatus(status: NetStatus, count: number, you: PlayerInfo | null): void;
+  /** Server accepted us (`first` = first time on this page; later ones are reconnects). */
+  onWelcome(you: PlayerInfo, first: boolean): void;
+  /** Someone was tagged (knockout game). Scores in `roster` are already updated. */
+  onKnockout(victim: PlayerId, by: PlayerId): void;
+  /** The local player is back in play at this spot (from the server, or locally while offline). */
+  onLocalRespawn(x: number, z: number, yaw: number): void;
+  /** The server refused the requested nickname (Phase 3.4); nothing is retried until `join` again. */
+  onNameRejected(): void;
+  /** Power-ups (Phase 3.5): the set was replaced (world:init) or emptied (gone offline). */
+  onPowerupsReset(list: readonly CollectibleMessage[]): void;
+  onPowerupSpawned(c: CollectibleMessage): void;
+  /**
+   * Someone collected power-up `id` (what it was, if we knew it) and got `ability` for
+   * `durationMs`. The local or remote player's ability timer is already updated.
+   */
+  onPowerupTaken(id: number, was: CollectibleKind | null, by: PlayerId, ability: AbilityKind, durationMs: number): void;
+}
+
+/** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
+export interface AbilityClock {
+  /** When each ability ends (0 = not active). */
+  until: [number, number, number, number];
+  /** Its full length (s), for the HUD's progress bars. */
+  total: [number, number, number, number];
+}
+
+/** A pickup request is repeated at most this often (s) while still touching the collectible. */
+const COLLECT_RETRY = 0.6;
+
+/** Scoreboard entry (knockout game). Includes the local player. */
+export interface RosterEntry {
+  id: PlayerId;
+  name: string;
+  color: number;
+  ko: number;
+  out: number;
+}
+
+/** If the server can't be reached while we're knocked out, respawn locally this long after the countdown (s). */
+const OFFLINE_RESPAWN_GRACE = 2;
+
+/** Remote players vanish if we stay disconnected this long (s); a quick reconnect keeps them. */
+const CLEAR_AFTER_MS = 5000;
+const SEND_PERIOD = 1 / SEND_RATE_HZ;
+
+const now = () => performance.now() / 1000;
+const round = (v: number, f: number) => Math.round(v * f) / f;
+
+const SESSION_KEY = 'koreez-town.session';
+
+/** New random session key (crypto.randomUUID needs a secure context; LAN http is not one). */
+function newSession(): string {
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  const key = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  try { sessionStorage.setItem(SESSION_KEY, key); } catch { /* storage disabled: per-page key */ }
+  return key;
+}
+
+/** Per-tab key kept across refreshes, so a reload keeps the same name and colour. */
+function loadSession(): string {
+  try {
+    const key = sessionStorage.getItem(SESSION_KEY);
+    if (key && /^[0-9a-f]{24}$/.test(key)) return key;
+  } catch { /* ignore */ }
+  return newSession();
+}
+
+/**
+ * Same-origin Socket.IO connection. The local player is never held back by the
+ * network: this only reports what the controller already did, ~15 times a second
+ * while moving, once when stopping, and not at all while standing still.
+ */
+export class Multiplayer {
+  status: NetStatus = 'connecting';
+  count = 0;
+  you: PlayerInfo | null = null;
+  readonly stats = { sent: 0, received: 0, connects: 0 };
+  /** Everyone connected (including you) with scores; `rosterVersion` changes whenever it does. */
+  readonly roster = new Map<PlayerId, RosterEntry>();
+  rosterVersion = 0;
+  /**
+   * Local knockout state (server-driven). Times are local seconds (performance.now() / 1000).
+   * `by` = name of whoever tagged us.
+   */
+  readonly game = { down: false, respawnAt: 0, protectUntil: 0, by: '' };
+  /** Power-ups lying in the town as the server last said (id → kind), and our own abilities. */
+  readonly powerups = new Map<number, CollectibleKind>();
+  readonly abilities: AbilityClock = { until: [0, 0, 0, 0], total: [0, 0, 0, 0] };
+  /** Pickup requests sent (collectible id → local time), so a touch isn't sent every frame. */
+  private readonly asked = new Map<number, number>();
+
+  private readonly socket: Socket<ServerToClientEvents, ClientToServerEvents>;
+  private session = loadSession();
+  /** Requested nickname, sent with every (re)connect; '' until the player presses Play. */
+  private nickname = '';
+  private joined = false;
+  private seq = 0;
+  private force = false;
+  private nextSendAt = 0;
+  private clearTimer = 0;
+  private readonly last = { x: NaN, y: 0, z: 0, yaw: 0, moving: false, air: false };
+
+  constructor(
+    private readonly state: PlayerState,
+    private readonly remotes: RemotePlayers,
+    private readonly hooks: MultiplayerHooks,
+  ) {
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
+      path: '/socket.io', // same origin: the Vite dev proxy or the production server
+      autoConnect: false,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 8000,
+      auth: (cb) => cb(this.handshake()),
+    });
+    this.socket = socket;
+
+    socket.on('world:init', (msg) => {
+      this.stats.received++;
+      this.stats.connects++;
+      window.clearTimeout(this.clearTimer);
+      this.you = msg.you;
+      this.count = msg.count;
+      if (typeof msg.flameRange === 'number' && msg.flameRange > 0) this.flameRange = msg.flameRange;
+      const t = now();
+      this.remotes.sync(msg.players, t);
+      this.roster.clear();
+      for (const p of [msg.you, ...msg.players]) this.setRoster(p);
+      this.rosterVersion++;
+      // Our own knockout state as the server has it (e.g. tagged just before a reconnect).
+      const g = this.game;
+      g.down = msg.you.down > 0;
+      g.respawnAt = t + msg.you.down / 1000;
+      g.protectUntil = msg.you.protect > 0 ? t + msg.you.protect / 1000 : 0;
+      // Our abilities as the server has them: a reconnect neither restarts nor extends them.
+      const ab = this.abilities;
+      for (let i = 0; i < ABILITY_KINDS.length; i++) {
+        const left = msg.you.abilities?.[i] ?? 0;
+        ab.until[i] = left > 0 ? t + left / 1000 : 0;
+        ab.total[i] = Math.max(left, POWERUPS[ABILITY_KINDS[i]].durationMs) / 1000;
+      }
+      const list = Array.isArray(msg.powerups) ? msg.powerups : [];
+      this.powerups.clear();
+      for (const c of list) this.powerups.set(c[0], c[1]);
+      this.asked.clear();
+      this.hooks.onPowerupsReset(list);
+      this.hooks.onWelcome(msg.you, !this.joined);
+      this.joined = true;
+      this.force = true; // publish our real position right away
+      this.setStatus('connected');
+    });
+    socket.on('player:joined', (p) => {
+      this.stats.received++;
+      this.remotes.upsert(p, now());
+      this.setRoster(p);
+      this.rosterVersion++;
+    });
+    socket.on('player:moved', (m) => {
+      this.stats.received++;
+      this.remotes.applyMove(m, now());
+    });
+    socket.on('player:swung', (m) => {
+      this.stats.received++;
+      this.remotes.applySwing(m, now());
+    });
+    socket.on('player:left', (id) => {
+      this.stats.received++;
+      this.remotes.remove(id);
+      if (this.roster.delete(id)) this.rosterVersion++;
+    });
+    socket.on('player:ko', ([victim, by, byKnockouts, victimOut, respawnMs]) => {
+      this.stats.received++;
+      const t = now();
+      const a = this.roster.get(by), v = this.roster.get(victim);
+      if (a) a.ko = byKnockouts;
+      if (v) v.out = victimOut;
+      this.rosterVersion++;
+      if (victim === this.you?.id) {
+        const g = this.game;
+        g.down = true;
+        g.respawnAt = t + respawnMs / 1000;
+        g.protectUntil = 0;
+        g.by = a?.name ?? 'someone';
+        this.abilities.until.fill(0); // abilities end when tagged (the server does the same)
+      } else {
+        this.remotes.knockOut(victim);
+      }
+      this.hooks.onKnockout(victim, by);
+    });
+    socket.on('player:respawn', (m) => {
+      this.stats.received++;
+      const t = now();
+      if (m[0] === this.you?.id) {
+        const g = this.game;
+        g.down = false;
+        g.protectUntil = t + m[5] / 1000;
+        this.abilities.until.fill(0);
+        this.hooks.onLocalRespawn(m[1], m[3], m[4]);
+        this.force = true; // tell everyone where we are now
+      } else {
+        this.remotes.respawn(m, t);
+      }
+    });
+    socket.on('powerup:spawned', (c) => {
+      this.stats.received++;
+      this.powerups.set(c[0], c[1]);
+      this.hooks.onPowerupSpawned(c);
+    });
+    socket.on('powerup:taken', ([id, by, ability, durationMs]) => {
+      this.stats.received++;
+      const was = this.powerups.get(id) ?? null;
+      this.powerups.delete(id);
+      this.asked.delete(id);
+      const i = ABILITY_KINDS.indexOf(ability);
+      if (i < 0) return;
+      const t = now();
+      if (by === this.you?.id) {
+        this.abilities.until[i] = t + durationMs / 1000; // restarted, never stacked
+        this.abilities.total[i] = durationMs / 1000;
+      } else {
+        this.remotes.setAbility(by, i, t + durationMs / 1000);
+      }
+      this.hooks.onPowerupTaken(id, was, by, ability, durationMs);
+    });
+    socket.on('world:count', (n) => {
+      this.stats.received++;
+      this.count = n;
+      this.setStatus(this.status);
+    });
+    socket.on('disconnect', (reason) => {
+      this.setStatus('connecting');
+      window.clearTimeout(this.clearTimer);
+      this.clearTimer = window.setTimeout(() => {
+        this.remotes.clear();
+        for (const id of this.roster.keys()) if (id !== this.you?.id) this.roster.delete(id);
+        this.rosterVersion++;
+        this.powerups.clear();
+        this.hooks.onPowerupsReset([]);
+      }, CLEAR_AFTER_MS);
+      // Server-initiated disconnects are not retried automatically by Socket.IO. The usual cause is
+      // another tab using our session key (a duplicated tab copies sessionStorage): take a new one.
+      if (reason === 'io server disconnect') {
+        this.session = newSession();
+        window.setTimeout(() => socket.connect(), 3000);
+      }
+    });
+    socket.on('connect_error', (err) => {
+      if (err.message === 'bad-name') {
+        this.setStatus('offline');
+        this.hooks.onNameRejected();
+        return;
+      }
+      this.setStatus('offline');
+      // Rejected by middleware (e.g. server full): Socket.IO stops retrying; try again later.
+      if (!socket.active) window.setTimeout(() => socket.connect(), 5000);
+    });
+    // Hidden tabs stop rendering (and simulating): tell the others we're standing still.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.send(true);
+    });
+  }
+
+  /**
+   * Enters the shared world with this nickname (Phase 3.4: called from the welcome screen's Play).
+   * Nothing is sent before this. The server may add a suffix; the final name arrives in `you.name`.
+   */
+  join(nickname: string): void {
+    this.nickname = nickname;
+    this.setStatus('connecting');
+    if (!this.socket.connected && !this.socket.active) this.socket.connect();
+  }
+
+  private handshake(): HandshakeAuth {
+    const p = this.state.position;
+    return this.joined
+      ? { session: this.session, name: this.nickname, resume: [round(p.x, 100), round(p.y, 100), round(p.z, 100), round(this.state.yaw, 1000)] }
+      : { session: this.session, name: this.nickname };
+  }
+
+  private setRoster(p: PlayerInfo): void {
+    this.roster.set(p.id, { id: p.id, name: p.name, color: p.color, ko: p.ko, out: p.out });
+  }
+
+  /** Our own scoreboard entry, if connected. */
+  get me(): RosterEntry | undefined {
+    return this.you ? this.roster.get(this.you.id) : undefined;
+  }
+
+  private setStatus(status: NetStatus): void {
+    this.status = status;
+    this.hooks.onStatus(status, status === 'connected' ? this.count : 0, status === 'connected' ? this.you : null);
+  }
+
+  /** Call once per frame after the local controller has moved the player. */
+  update(): void {
+    const g = this.game;
+    if (g.down) {
+      // Knocked out: nothing to send. If the server went away, don't leave the player stuck.
+      if (!this.socket.connected && now() > g.respawnAt + OFFLINE_RESPAWN_GRACE) {
+        const s = RESPAWN_POINTS[Math.floor(Math.random() * RESPAWN_POINTS.length)];
+        g.down = false;
+        g.protectUntil = 0;
+        this.abilities.until.fill(0);
+        this.hooks.onLocalRespawn(s.x, s.z, s.yaw);
+      }
+      return;
+    }
+    if (!this.joined || !this.socket.connected || document.hidden) return;
+    const s = this.state;
+    const l = this.last;
+    const moving = Math.hypot(s.velocity.x, s.velocity.z) > 0.05;
+    const air = s.airborne;
+    const dx = s.position.x - l.x, dz = s.position.z - l.z;
+    const changed =
+      this.force ||
+      moving !== l.moving ||
+      air !== l.air ||
+      !(dx * dx + dz * dz <= 0.0004) || // 2 cm (NaN-safe for the first send)
+      Math.abs(s.position.y - l.y) > 0.05 ||
+      Math.abs(wrapAngle(s.yaw - l.yaw)) > 0.02;
+    if (!changed) return;
+    const t = now();
+    // While moving or in the air: ~15 Hz. Starting, stopping, takeoff, landing, teleports and the
+    // first update go out immediately.
+    if ((moving || air) && moving === l.moving && air === l.air && !this.force && t < this.nextSendAt) return;
+    this.nextSendAt = t - this.nextSendAt < SEND_PERIOD ? this.nextSendAt + SEND_PERIOD : t + SEND_PERIOD;
+    this.send(!moving);
+  }
+
+  private send(idle: boolean): void {
+    if (!this.joined || !this.socket.connected || this.game.down) return;
+    const s = this.state;
+    const msg: MoveMessage = [
+      ++this.seq,
+      round(s.position.x, 100),
+      round(s.position.y, 100),
+      round(s.position.z, 100),
+      round(s.yaw, 1000),
+      idle ? 0 : round(s.velocity.x, 100),
+      idle ? 0 : round(s.velocity.z, 100),
+      // Vertical speed: non-zero exactly while in the air (receivers predict the arc from it).
+      s.airborne && !document.hidden ? round(s.vy, 100) || (s.vy < 0 ? -0.01 : 0.01) : 0,
+    ];
+    this.socket.emit('player:move', msg);
+    this.stats.sent++;
+    this.force = false;
+    const l = this.last;
+    l.x = s.position.x;
+    l.y = s.position.y;
+    l.z = s.position.z;
+    l.yaw = s.yaw;
+    l.moving = !idle;
+    l.air = s.airborne;
+  }
+
+  /**
+   * Tells the others that the local player started a swing (called right when it starts, so it
+   * isn't delayed by the next frame). Offline swings are simply not sent: there is nobody to see them.
+   */
+  sendSwing(reach?: number): void {
+    this.game.protectUntil = 0; // swinging ends your spawn protection (the server does the same)
+    if (!this.joined || !this.socket.connected) return;
+    // With the Flame Blaster: also how far the flame gets before a wall (the server can't see walls).
+    this.socket.emit('player:swing', reach === undefined ? this.state.swings : [this.state.swings, Math.round(reach * 100) / 100]);
+    this.stats.sent++;
+  }
+
+  /**
+   * Seconds left of an ability for the local player (0 = not active). `ABILITY_KINDS` order.
+   */
+  /** The Flame Blaster's tagging reach (m), as the server has it (Phase 3.6.1). */
+  flameRange: number = POWERUPS.flame.range;
+
+  abilityLeft(i: number, t = now()): number {
+    return Math.max(0, this.abilities.until[i] - t);
+  }
+
+  /**
+   * Asks the server for power-up `id` (the local character overlaps it). Our exact position goes
+   * out first, so the server judges the touch by where we really are. Repeated at most every
+   * COLLECT_RETRY seconds while touching; the server ignores anything it can't accept.
+   */
+  collect(id: number): void {
+    if (!this.joined || !this.socket.connected || this.game.down || !this.powerups.has(id)) return;
+    const t = now();
+    if (t - (this.asked.get(id) ?? -Infinity) < COLLECT_RETRY) return;
+    this.asked.set(id, t);
+    this.force = true;
+    this.update();
+    this.socket.emit('powerup:collect', id);
+    this.stats.sent++;
+  }
+
+  /** Test hook: drops the transport as a network failure would (Socket.IO then reconnects). */
+  simulateDrop(): void {
+    this.socket.io.engine?.close();
+  }
+}
