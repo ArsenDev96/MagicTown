@@ -60,8 +60,10 @@ import {
   type RespawnMessage,
   type ServerToClientEvents,
   type SwungMessage,
+  type SnowmanMessage,
   type TakenMessage,
 } from '../shared/protocol.ts';
+import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 
 const DEV = process.argv.includes('--dev');
 const HOST = process.env.HOST ?? (DEV ? '127.0.0.1' : '0.0.0.0');
@@ -441,6 +443,19 @@ interface Collectible {
 }
 
 const collectibles = new Map<number, Collectible>();
+
+// --- Snowmen (Phase 3.9.5): when each one was knocked over (Date.now()); decoration only, no score.
+const snowmanFell = new Map<number, number>();
+
+/** Snowmen still collapsing, lying in a pile or rebuilding, as [id, ms since they fell]. */
+function activeSnowmen(now: number): SnowmanMessage[] {
+  const out: SnowmanMessage[] = [];
+  for (const [id, at] of snowmanFell) {
+    if (now - at < SNOWMAN_CYCLE_MS) out.push([id, now - at]);
+    else snowmanFell.delete(id);
+  }
+  return out;
+}
 let nextCollectibleId = 1;
 
 function collectibleMessage(c: Collectible): CollectibleMessage {
@@ -611,6 +626,7 @@ io.on('connection', (socket) => {
     count: players.size,
     powerups: [...collectibles.values()].map(collectibleMessage),
     flameRange: FLAME_RANGE,
+    snowmen: activeSnowmen(now),
   });
   socket.broadcast.emit('player:joined', wire(rec, now));
   io.emit('world:count', players.size);
@@ -712,6 +728,28 @@ io.on('connection', (socket) => {
       const wait = rec.lookAt + LOOK_MIN_INTERVAL_MS - now;
       if (wait <= 0) applyLook(rec);
       else rec.lookTimer = setTimeout(applyLook, wait, rec);
+    } catch (err) {
+      console.warn(`[mp] bad message from #${id}:`, err);
+    }
+  });
+
+  // Snowmen (Phase 3.9.5): the first click on a standing snowman knocks it over for everyone.
+  // Ignored without a reply while it is already down or rebuilding (no restart, nothing
+  // duplicated), from players not placed yet or knocked out, and from too far away (by the last
+  // reported position, with some slack for the time since). No score, no effect on the game.
+  socket.on('snowman:hit', (payload) => {
+    try {
+      const now = Date.now();
+      if (!takeToken(now)) return;
+      const sid = parseSnowmanId(payload);
+      if (sid === null || players.get(id) !== rec || rec.respawnAt > 0 || info.seq < 0) return;
+      const at = snowmanFell.get(sid);
+      if (at !== undefined && now - at < SNOWMAN_CYCLE_MS) return;
+      const spot = SNOWMAN_SPOTS[sid];
+      if (Math.hypot(info.x - spot.x, info.z - spot.z) > SNOWMAN.reach + 3) return;
+      snowmanFell.set(sid, now);
+      const msg: SnowmanMessage = [sid, 0];
+      io.emit('snowman:state', msg);
     } catch (err) {
       console.warn(`[mp] bad message from #${id}:`, err);
     }

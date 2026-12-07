@@ -1,5 +1,5 @@
 import './style.css';
-import { PerspectiveCamera, Scene, Timer } from 'three';
+import { PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3 } from 'three';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
 import { KoreezCharacter } from './character/KoreezCharacter';
 import { bodySwatch } from './character/cosmetics/bodyColors';
@@ -32,6 +32,19 @@ import { RemotePlayers } from './net/RemotePlayers';
 import { Hud, isolate } from './ui/Hud';
 import { loadLook, loadNickname, Welcome } from './ui/Welcome';
 import { Environment } from './world/Environment';
+import { ChristmasTown } from './world/seasons/ChristmasTown';
+import {
+  initialEnvironment,
+  initialEvening,
+  isEnvironmentId,
+  saveEnvironment,
+  saveEvening,
+  type EnvironmentId,
+} from './world/seasons/environmentMode';
+import { EveningTown } from './world/atmosphere/EveningTown';
+import { FX } from './world/atmosphere/glowFx';
+import { Snowfall } from './world/atmosphere/Snowfall';
+import { SettingToggle } from './ui/SettingToggle';
 import { loadTownWithFallback, MissingAssetError, setTextureAnisotropy, type Town } from './world/Town';
 
 const BASE = import.meta.env.BASE_URL;
@@ -102,6 +115,45 @@ async function start(): Promise<void> {
   scene.add(town.root);
   console.info('[Koreez Town] map', mapUrl, town.stats);
 
+  // Seasonal environment (Phase 3.9): Christmas Town is a local, reversible visual layer over the
+  // same town (same geometry, collisions and multiplayer state). Switched live, never reloads.
+  // Phase 3.9.3–3.9.4: snowfall with Winter Mode, and an independent Evening Mode (blue-hour
+  // lighting, lit windows and street lamps). Four combinations, all local to this computer.
+  const christmas = new ChristmasTown(town);
+  scene.add(christmas.object);
+  const snow = new Snowfall();
+  scene.add(snow.object);
+  const evening = new EveningTown(town);
+  scene.add(evening.object);
+  const winterToggle = new SettingToggle('winter-toggle', ['esc-winter', 'cz-winter']);
+  const eveningToggle = new SettingToggle('evening-toggle', ['esc-evening', 'cz-evening']);
+  let environment: EnvironmentId = initialEnvironment();
+  let eveningOn = initialEvening();
+  const setEnvironment = (next: EnvironmentId, save: boolean, instant = false) => {
+    environment = next;
+    christmas.setEnabled(next === 'christmas');
+    snow.setEnabled(next === 'christmas');
+    env.setLook(next, eveningOn, instant);
+    ctx.renderer.shadowMap.needsUpdate = true; // cached shadows: roof snow and decorations change
+    winterToggle.set(next === 'christmas');
+    if (save) saveEnvironment(next);
+  };
+  const setEvening = (on: boolean, save: boolean, instant = false) => {
+    eveningOn = on;
+    env.setLook(environment, on, instant);
+    if (instant) {
+      FX.uEvening.value = env.evening;
+      evening.setAmount(env.evening);
+      christmas.setEvening(env.evening);
+    }
+    eveningToggle.set(on);
+    if (save) saveEvening(on);
+  };
+  setEnvironment(environment, false, true);
+  setEvening(eveningOn, false, true);
+  winterToggle.onChange = (on) => setEnvironment(on ? 'christmas' : 'classic', true);
+  eveningToggle.onChange = (on) => setEvening(on, true);
+
   // Player.
   const state = createPlayerState('local', town.spawn.x, town.spawn.y, town.spawn.z, town.spawnYaw);
   const character = new KoreezCharacter();
@@ -139,6 +191,21 @@ async function start(): Promise<void> {
   keyboard.onPress('KeyH', () => hud.toggleHelp());
   // Axe swing: left click (cursor captured). The controller applies the cooldown.
   mouse.onClick = () => controller.requestSwing();
+  // Snowmen (Phase 3.9.5): a click on a standing snowman nearby knocks it over, for everyone (the
+  // server decides; while offline it just plays here). Only in Christmas Town; no score.
+  const pickRay = new Raycaster();
+  const pickNdc = new Vector2();
+  const clickSnowman = (x: number | null, y: number | null): number => {
+    if (!playing || welcome.visible || welcome.editing || !christmas.isEnabled) return -1;
+    const rect = ctx.renderer.domElement.getBoundingClientRect();
+    if (x === null || y === null) pickNdc.set(0, 0);
+    else pickNdc.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    pickRay.setFromCamera(pickNdc, camera);
+    const id = christmas.snowmen.pick(pickRay.ray, state.position);
+    if (id >= 0 && !net.hitSnowman(id)) christmas.snowmen.knock(id, 0);
+    return id;
+  };
+  mouse.onPress = (x, y) => void clickSnowman(x, y);
   // Jump: one per Space press (key repeat is ignored, so holding Space doesn't bunny-hop).
   keyboard.onPress('Space', () => controller.requestJump());
   // "Click to play" hint whenever the cursor is free on a desktop pointer (once in the game).
@@ -180,6 +247,8 @@ async function start(): Promise<void> {
     ctx.setRenderScale(scale);
     env.applyQuality(preset);
     flames.setLevel(level);
+    christmas.setQuality(level);
+    snow.setLevel(level);
     const dynamicShadows = preset.shadowUpdate === 'dynamic';
     ctx.renderer.shadowMap.autoUpdate = dynamicShadows;
     ctx.renderer.shadowMap.needsUpdate = true;
@@ -272,6 +341,8 @@ async function start(): Promise<void> {
       follow.snap();
     },
     onPowerupsReset: (list) => collectibles.sync(list),
+    onSnowmenReset: (list) => christmas.snowmen.reset(list),
+    onSnowman: (id, elapsedMs) => void christmas.snowmen.knock(id, elapsedMs),
     onPowerupSpawned: (c) => collectibles.add(c),
     onPowerupTaken: (id, was, by, ability, durationMs) => {
       collectibles.collect(id, performance.now() / 1000);
@@ -324,7 +395,21 @@ async function start(): Promise<void> {
   warm.add(warmKoreez.object);
   scene.add(warm);
   warmFx.warmup(scene);
+  // Also the evening materials and the snowfall, so the first switch to them doesn't hitch.
+  evening.setAmount(1);
+  christmas.setEvening(1);
+  snow.object.visible = true;
   await ctx.renderer.compileAsync(scene, camera);
+  if (environment === 'christmas') {
+    // Also compile the classic materials, so the first switch to Classic Town doesn't hitch.
+    setEnvironment('classic', false, true);
+    evening.setAmount(1);
+    await ctx.renderer.compileAsync(scene, camera);
+    setEnvironment('christmas', false, true);
+  }
+  snow.setEnabled(environment === 'christmas');
+  evening.setAmount(env.evening);
+  christmas.setEvening(env.evening);
   scene.remove(warm, warmFx.object);
   // The welcome screen's 3D preview has its own lights: compile it too before revealing it.
   welcome.show(loadNickname(), look);
@@ -394,6 +479,17 @@ async function start(): Promise<void> {
     flames.update(dt, camera, ctx.renderer.domElement.height);
     flameBlasterGlow().color.setScalar(0.86 + 0.14 * Math.sin(now * 6)); // the gadgets' crystals gently pulse
     if (env.update(character.object.position)) ctx.renderer.shadowMap.needsUpdate = true;
+    // Atmosphere (Phases 3.9.3–3.9.4): shared animation uniforms, the look's cross-fade, snowfall.
+    FX.uTime.value = now % 4096;
+    FX.uScale.value = ctx.renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    if (env.animate(dt)) {
+      FX.uEvening.value = env.evening;
+      evening.setAmount(env.evening);
+      christmas.setEvening(env.evening);
+    }
+    if (snow.isEnabled) snow.update(camera, env.evening);
+    // Snowmen (Phase 3.9.5): only while Christmas Town is shown; cached shadows follow a moving one.
+    if (christmas.isEnabled && christmas.snowmen.update(cpuStart, dt)) ctx.renderer.shadowMap.needsUpdate = true;
 
     ctx.renderer.render(scene, camera);
     welcome.renderPreview(ctx.renderer, dt); // customization preview, only while that screen is open
@@ -505,6 +601,35 @@ async function start(): Promise<void> {
     /** Collision world, ground and ceiling heights (used by tools/spawn-points.mjs and tools/powerup-points.mjs). */
     world: () => ({ collision: town.collision, ground: town.heightfield, ceiling: town.ceiling, spawn: town.spawn }),
     renderer: () => ctx.renderer,
+    /** Seasonal environment (Phase 3.9): current id and Christmas Town layer stats. */
+    environment: () => ({ id: environment, ...christmas.describe() }),
+    setEnvironment: (id: EnvironmentId, save = false) => {
+      if (!isEnvironmentId(id)) throw new Error(`Unknown environment "${id}"`);
+      setEnvironment(id, save);
+    },
+    /** Atmosphere (Phases 3.9.3–3.9.4): look and cross-fade, evening layer, snowfall, glow sprites. */
+    atmosphere: () => ({
+      winter: environment === 'christmas',
+      evening: eveningOn,
+      look: env.look,
+      eveningLayer: evening.describe(),
+      snow: snow.describe(),
+      halos: christmas.describe().halos,
+      fx: { time: FX.uTime.value, evening: FX.uEvening.value, scale: FX.uScale.value },
+    }),
+    setEvening: (on: boolean, save = false) => setEvening(!!on, save),
+    /** Interactive snowmen (Phase 3.9.5): state, triangles, puffs, pose updates. */
+    snowmen: () => christmas.snowmen.describe(),
+    /** Clicks at client (x, y), or the screen centre without arguments, as the mouse would; returns the snowman id hit or -1. */
+    clickSnowman: (x?: number, y?: number) => clickSnowman(x ?? null, y ?? null),
+    /** Where snowman `id`'s middle ball is on screen (client px), for tests that click it. */
+    snowmanOnScreen: (id: number) => {
+      const p = christmas.snowmen.position(id);
+      if (!p) return null;
+      const v = new Vector3(p.x, p.y + 1.2, p.z).project(camera);
+      const rect = ctx.renderer.domElement.getBoundingClientRect();
+      return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height, onScreen: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 };
+    },
     scene,
     presets: QUALITY_PRESETS,
   };

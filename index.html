@@ -27,6 +27,14 @@
           Graphics
           <select id="quality" aria-label="Graphics quality"></select>
         </label>
+        <label class="check" title="Winter Mode: snowy Christmas Town (only on this computer)">
+          <input id="winter-toggle" type="checkbox" />
+          ❄ Winter
+        </label>
+        <label class="check" title="Evening Mode: blue-hour lighting with lit windows and lamps (only on this computer)">
+          <input id="evening-toggle" type="checkbox" />
+          🌙 Evening
+        </label>
         <label class="check">
           <input id="fps-toggle" type="checkbox" />
           FPS
@@ -62,6 +70,7 @@
         <div><b>Mouse</b>: look (click the game to capture) · <b>Wheel</b>: zoom</div>
         <div><b>Click</b>: swing axe · tag a player to score</div>
         <div>Touch a floating <b>power-up</b> to collect it</div>
+        <div>Winter: click a <b>snowman</b> to knock it over</div>
         <div><kbd>Tab</kbd>: scoreboard · <kbd>Esc</kbd>: menu · <kbd>C</kbd>: customize</div>
         <div class="muted"><kbd>F</kbd> FPS · <kbd>H</kbd> hide help</div>
       </aside>
@@ -107,6 +116,8 @@
           <footer class="cz-foot">
             <button type="button" id="cz-random" class="cz-btn"><span aria-hidden="true">🎲</span> Randomize</button>
             <button type="button" id="cz-reset" class="cz-btn"><span aria-hidden="true">↺</span> Reset appearance</button>
+            <button type="button" id="cz-winter" class="cz-btn winter-btn" aria-pressed="true" title="Snowy Christmas Town or the classic summer town (only on this computer)"><span aria-hidden="true">❄</span> Winter Mode: <b class="toggle-state">On</b></button>
+            <button type="button" id="cz-evening" class="cz-btn evening-btn" aria-pressed="false" title="Blue-hour evening or daytime (only on this computer)"><span aria-hidden="true">🌙</span> Evening Mode: <b class="toggle-state">Off</b></button>
             <span class="cz-spacer"></span>
             <button type="button" id="cz-cancel" class="cz-btn" hidden>Cancel</button>
             <button id="play" class="play" type="submit">Enter Town</button>
@@ -118,6 +129,8 @@
       <div id="esc-menu" class="hud esc-menu" hidden>
         <button type="button" id="esc-resume" class="cz-btn primary">▶ Back to the game</button>
         <button type="button" id="esc-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize character</button>
+        <button type="button" id="esc-winter" class="cz-btn winter-btn" aria-pressed="true"><span aria-hidden="true">❄</span> Winter Mode: <b class="toggle-state">On</b></button>
+        <button type="button" id="esc-evening" class="cz-btn evening-btn" aria-pressed="false"><span aria-hidden="true">🌙</span> Evening Mode: <b class="toggle-state">Off</b></button>
       </div>
 
       <div id="loader" class="loader">

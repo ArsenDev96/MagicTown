@@ -16,6 +16,10 @@ const MAX_LOCKED_STEP = 250;
  *
  * Touch, pens and browsers without Pointer Lock keep the earlier behaviour: drag to look,
  * and a press released without dragging is a click (swing). The wheel zooms in both modes.
+ *
+ * Phase 3.9.5: every left press in the game is also reported with where it points (onPress), for
+ * clicking things in the world (the snowmen): the cursor position, or the screen centre while
+ * captured. Unlike a swing, the capturing click counts too, since the cursor was visible.
  * Deltas accumulate between frames and are consumed once per frame.
  */
 export class MouseInput {
@@ -27,6 +31,8 @@ export class MouseInput {
   readonly lockSupported: boolean;
   /** Called on a swing press (captured left press, or a tap/click without dragging otherwise). */
   onClick: (() => void) | null = null;
+  /** Called on a left press in the game with its client position, or (null, null) = screen centre (captured). */
+  onPress: ((x: number | null, y: number | null) => void) | null = null;
   /** Called when the cursor is captured or released. */
   onLockChange: ((locked: boolean) => void) | null = null;
 
@@ -59,7 +65,10 @@ export class MouseInput {
     el.addEventListener('pointerdown', (e) => {
       if (this.locked) {
         // Captured: the cursor is hidden and every press lands here. Left button swings.
-        if (e.button === 0 && performance.now() - this.lockedAt > LOCK_GRACE_MS) this.onClick?.();
+        if (e.button === 0 && performance.now() - this.lockedAt > LOCK_GRACE_MS) {
+          this.onClick?.();
+          this.onPress?.(null, null);
+        }
         return;
       }
       if (this.dragging || (e.target as HTMLElement).closest('.hud, .loader, .welcome')) return;
@@ -74,7 +83,10 @@ export class MouseInput {
       this.travel = 0;
       el.setPointerCapture(e.pointerId);
       el.classList.add('dragging');
-      if (capture) this.requestLock();
+      if (capture) {
+        if (e.button === 0) this.onPress?.(e.clientX, e.clientY);
+        this.requestLock();
+      }
     });
     el.addEventListener('pointermove', (e) => {
       if (this.locked) {
@@ -92,7 +104,10 @@ export class MouseInput {
       const click =
         e.type === 'pointerup' && this.clickCandidate && this.travel < CLICK_SLOP && e.timeStamp - this.downAt < CLICK_MAX_MS;
       this.endDrag();
-      if (click) this.onClick?.();
+      if (click) {
+        this.onClick?.();
+        this.onPress?.(e.clientX, e.clientY);
+      }
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);

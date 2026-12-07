@@ -15,10 +15,12 @@
  *                    powerup:spawned CollectibleMessage a power-up appeared (Phase 3.5, to everyone)
  *                    powerup:taken  TakenMessage       someone collected one (Phase 3.5, to everyone)
  *                    player:look    LookMessage        another player changed their appearance (Phase 3.8)
+ *                    snowman:state  SnowmanMessage     a snowman was knocked over (Phase 3.9.5, to everyone)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
  *                    player:look    LookWire           your new appearance (Phase 3.8)
+ *                    snowman:hit    number             you clicked this snowman (its id; Phase 3.9.5)
  *
  * Movement travels as small tuples to keep the per-message JSON short.
  *
@@ -55,6 +57,10 @@
  * the latest one per player, includes it in PlayerInfo for late joiners, and relays changes at most
  * once per LOOK_MIN_INTERVAL_MS (faster changes are merged: only the newest is sent, a moment later).
  * Appearance never affects collisions or gameplay.
+ *
+ * Snowmen (Phase 3.9.5, shared/snowmen.ts): a click sends `snowman:hit`; the server accepts it while
+ * that snowman stands and the player is near it, and tells everyone when it fell ([id, ms ago]).
+ * Active snowmen travel in world:init for late joiners. Purely decorative: no score.
  */
 
 import type { LookWire } from './cosmetics.ts';
@@ -129,6 +135,9 @@ export type CollectibleMessage = [id: number, kind: CollectibleKind, x: number, 
  */
 export type TakenMessage = [id: number, by: PlayerId, ability: AbilityKind, durationMs: number];
 
+/** A snowman was knocked over `elapsedMs` ago (Phase 3.9.5): [snowman id, elapsed ms]. */
+export type SnowmanMessage = [id: number, elapsedMs: number];
+
 export interface WorldInit {
   you: PlayerInfo;
   /** Everyone else currently connected. */
@@ -138,6 +147,8 @@ export interface WorldInit {
   powerups: CollectibleMessage[];
   /** The Flame Blaster's tagging reach in m (Phase 3.6.1; the server may override the default). */
   flameRange: number;
+  /** Snowmen in the middle of a collapse/rebuild (Phase 3.9.5); missing from older servers. */
+  snowmen?: SnowmanMessage[];
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -164,6 +175,7 @@ export interface ServerToClientEvents {
   'powerup:spawned': (msg: CollectibleMessage) => void;
   'powerup:taken': (msg: TakenMessage) => void;
   'player:look': (msg: LookMessage) => void;
+  'snowman:state': (msg: SnowmanMessage) => void;
 }
 
 export interface ClientToServerEvents {
@@ -171,6 +183,7 @@ export interface ClientToServerEvents {
   'player:swing': (swing: SwingPayload) => void;
   'powerup:collect': (id: number) => void;
   'player:look': (look: LookWire) => void;
+  'snowman:hit': (id: number) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------

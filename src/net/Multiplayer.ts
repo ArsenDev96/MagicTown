@@ -12,6 +12,7 @@ import {
   type PlayerId,
   type PlayerInfo,
   type ServerToClientEvents,
+  type SnowmanMessage,
 } from '../../shared/protocol';
 import type { PlayerState } from '../character/PlayerState';
 import type { RemotePlayers } from './RemotePlayers';
@@ -37,6 +38,12 @@ export interface MultiplayerHooks {
    * `durationMs`. The local or remote player's ability timer is already updated.
    */
   onPowerupTaken(id: number, was: CollectibleKind | null, by: PlayerId, ability: AbilityKind, durationMs: number): void;
+  /**
+   * Snowmen (Phase 3.9.5): `list` replaces what we knew (world:init: the snowmen down right now,
+   * as [id, ms since they fell]); then one call per snowman knocked over while we're here.
+   */
+  onSnowmenReset?(list: readonly SnowmanMessage[]): void;
+  onSnowman?(id: number, elapsedMs: number): void;
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -172,6 +179,7 @@ export class Multiplayer {
       for (const c of list) this.powerups.set(c[0], c[1]);
       this.asked.clear();
       this.hooks.onPowerupsReset(list);
+      this.hooks.onSnowmenReset?.(Array.isArray(msg.snowmen) ? msg.snowmen : []);
       this.hooks.onWelcome(msg.you, !this.joined);
       this.joined = true;
       this.force = true; // publish our real position right away
@@ -260,6 +268,10 @@ export class Multiplayer {
         r.body = look.body;
         this.rosterVersion++;
       }
+    });
+    socket.on('snowman:state', ([id, elapsedMs]) => {
+      this.stats.received++;
+      if (typeof id === 'number' && typeof elapsedMs === 'number') this.hooks.onSnowman?.(id, elapsedMs);
     });
     socket.on('world:count', (n) => {
       this.stats.received++;
@@ -449,6 +461,21 @@ export class Multiplayer {
     this.update();
     this.socket.emit('powerup:collect', id);
     this.stats.sent++;
+  }
+
+  /**
+   * Asks the server to knock snowman `id` over (Phase 3.9.5). Our exact position goes out first,
+   * so the server judges the distance by where we really are. Returns false while not connected
+   * (the caller then plays it locally only).
+   */
+  hitSnowman(id: number): boolean {
+    if (!this.joined || !this.socket.connected) return false;
+    if (this.game.down) return true; // knocked out: nothing happens, and nothing to play locally
+    this.force = true;
+    this.update();
+    this.socket.emit('snowman:hit', id);
+    this.stats.sent++;
+    return true;
   }
 
   /** Test hook: drops the transport as a network failure would (Socket.IO then reconnects). */
