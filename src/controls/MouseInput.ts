@@ -100,6 +100,8 @@ export class MouseInput {
     el.addEventListener(
       'wheel',
       (e) => {
+        // Scrolling lists in overlays (the customization screen, Phase 3.8) scroll as usual.
+        if ((e.target as HTMLElement).closest?.('.welcome')) return;
         e.preventDefault();
         // Normalise line/page modes to pixels.
         const scale = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;

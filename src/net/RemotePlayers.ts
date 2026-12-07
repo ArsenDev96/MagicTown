@@ -1,6 +1,8 @@
 import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { wrapAngle, type MovedMessage, type PlayerId, type PlayerInfo, type RespawnMessage, type SwungMessage } from '../../shared/protocol';
-import { KoreezCharacter, koreezSwatch } from '../character/KoreezCharacter';
+import { sanitizeLook, type Look } from '../../shared/cosmetics.ts';
+import { bodySwatch } from '../character/cosmetics/bodyColors';
+import { KoreezCharacter } from '../character/KoreezCharacter';
 import { DEFAULT_TUNING, jumpPhysics } from '../character/PlayerController';
 import { createPlayerState, NO_SWING, type PlayerState } from '../character/PlayerState';
 import { AbilityEffects } from '../fx/AbilityEffects';
@@ -19,10 +21,38 @@ const POS_RATE = 12;
 const YAW_RATE = 14;
 const VEL_RATE = 10;
 
-const LABEL_HEIGHT = 1.42;
+/**
+ * Overhead name labels (Phase 3.7) sit on top of a vertical cylinder that holds the character and
+ * whatever it carries, so they never cover it from any camera angle:
+ * - height (m above the feet): the highest point, 1.47 m (the axe raised during a jump); 1.58 m
+ *   while ability badges circle the head (their top ~1.57 m). Eased between the two.
+ * - radius: seen from above (or below), parts away from the axis reach higher on screen than the
+ *   top point, e.g. the axe swung forward. 0.6 m holds all of them for views up to 75° steep.
+ * The shield bubble needs no extra height: its outline stays inside this cylinder at every angle.
+ * Measured on the real meshes over swings, jumps and sprints.
+ */
+const LABEL_HEIGHT = 1.48;
+const LABEL_HEIGHT_BADGES = 1.58;
+const LABEL_RADIUS = 0.6;
+const LABEL_LIFT_RATE = 8;
+/** Labels are fully opaque up to this distance (m), then fade out until LABEL_MAX_DISTANCE. */
+const LABEL_FADE_START = 28;
 const LABEL_MAX_DISTANCE = 40;
+/** Shown at full size up close; shrinks a little with distance, never below this scale (readable). */
+const LABEL_NEAR = 10;
+const LABEL_FAR = 32;
+const LABEL_MIN_SCALE = 0.85;
+/** Seconds to fade in or out when a label becomes hidden by / visible from behind an obstacle. */
+const LABEL_FADE_TIME = 0.15;
 /** Seconds between occlusion ray tests per label (staggered). */
 const OCCLUSION_INTERVAL = 0.2;
+/** The last metres before the label point never count as blocking (the label sits above the head). */
+const OCCLUSION_MARGIN = 0.4;
+
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
 
@@ -68,11 +98,20 @@ class RemotePlayer {
   /** Flame Blaster puffs (Phase 3.6). */
   readonly flame = createFlameEmitter();
 
+  /** Label state (Phase 3.7): displayed at all, on screen last frame, behind an obstacle. */
   labelShown = false;
+  onScreen = false;
   occluded = false;
   occlusionTimer = 0;
+  /** Obstacle fade (0 hidden … 1 visible) and the label's current height above the feet (m). */
+  labelAlpha = 0;
+  labelLift = LABEL_HEIGHT;
+  labelLiftTarget = LABEL_HEIGHT;
+  /** Last values written to the DOM (writes are skipped while these don't change). */
   lx = NaN;
   ly = NaN;
+  ls = NaN;
+  lo = NaN;
 
   constructor() {
     this.character.setShadowCasting(false); // contact-shadow blob only
@@ -101,8 +140,7 @@ class RemotePlayer {
       this.abilityUntil[i] = left > 0 ? now + left / 1000 : 0;
     }
     this.nameText.data = info.name;
-    this.dot.style.background = koreezSwatch(info.color);
-    this.character.setColor(info.color);
+    this.setLook(sanitizeLook(info.look));
     this.setTarget(info.x, info.z, info.yaw, info.vx, info.vz, now);
     const s = this.state;
     s.position.x = info.x;
@@ -114,9 +152,37 @@ class RemotePlayer {
     s.yaw = info.yaw;
     s.velocity.x = info.vx;
     s.velocity.z = info.vz;
-    this.occlusionTimer = Math.random() * OCCLUSION_INTERVAL;
+    this.updateLabelLift(now);
+    this.resetLabel();
+  }
+
+  /** Appearance (Phase 3.8): the character's cosmetics and the label's colour dot. */
+  setLook(look: Look): void {
+    this.character.setAppearance(look);
+    this.dot.style.background = bodySwatch(look.body);
+  }
+
+  /**
+   * Label height for the abilities and accessories shown now: above the speed / jump badges, if
+   * any, and above the top of tall hats and antlers (Phase 3.8).
+   */
+  updateLabelLift(now: number): void {
+    const u = this.abilityUntil;
+    const base = u[0] > now || u[1] > now ? LABEL_HEIGHT_BADGES : LABEL_HEIGHT;
+    this.labelLiftTarget = Math.max(base, this.character.accessoryTop);
+  }
+
+  /**
+   * The label fades in from nothing after its first occlusion test (never flashes through a wall),
+   * at the height for the abilities shown right now.
+   */
+  resetLabel(): void {
+    this.occlusionTimer = 0;
     this.occluded = false;
-    this.lx = this.ly = NaN;
+    this.onScreen = false;
+    this.labelAlpha = 0;
+    this.labelLift = this.labelLiftTarget;
+    this.lx = this.ly = this.ls = this.lo = NaN;
   }
 
   setTarget(x: number, z: number, yaw: number, vx: number, vz: number, now: number): void {
@@ -136,6 +202,11 @@ class RemotePlayer {
 export class RemotePlayers {
   /** Flame Blaster particles (Phase 3.6), shared with the local player; set by the game. */
   flames: MagicFlames | null = null;
+  /**
+   * The local player's id (set on world:init). Never shown as a remote player, so we never see our
+   * own character or overhead nickname even if a stale copy of ourselves were ever announced.
+   */
+  selfId: PlayerId = -1;
   private readonly players = new Map<PlayerId, RemotePlayer>();
   private readonly pool: RemotePlayer[] = [];
   private readonly probe = { x: 0, z: 0 };
@@ -156,11 +227,12 @@ export class RemotePlayers {
   /** Replaces the whole set (on world:init), reusing existing characters. */
   sync(list: PlayerInfo[], now: number): void {
     const keep = new Set(list.map((p) => p.id));
-    for (const id of [...this.players.keys()]) if (!keep.has(id)) this.remove(id);
+    for (const id of [...this.players.keys()]) if (!keep.has(id) || id === this.selfId) this.remove(id);
     for (const p of list) this.upsert(p, now);
   }
 
   upsert(info: PlayerInfo, now: number): void {
+    if (info.id === this.selfId) return;
     let r = this.players.get(info.id);
     if (!r) {
       r = this.pool.pop() ?? new RemotePlayer();
@@ -240,7 +312,13 @@ export class RemotePlayers {
     r.yOff = 0;
     s.airborne = false;
     s.vy = 0;
-    r.occlusionTimer = 0;
+    r.updateLabelLift(now);
+    r.resetLabel(); // fresh occlusion test at the new spot, then a quick fade-in
+  }
+
+  /** A remote player changed their appearance (Phase 3.8). The label eases to its new height. */
+  setLook(id: PlayerId, look: Look): void {
+    this.players.get(id)?.setLook(look);
   }
 
   /** A remote player got a power-up ability (index in ABILITY_KINDS) until `until` (local s). */
@@ -345,6 +423,7 @@ export class RemotePlayers {
       s.protectTime = Math.max(0, r.protectUntil - now);
       const u = r.abilityUntil;
       s.blaster = Math.max(0, u[3] - now);
+      r.updateLabelLift(now);
       r.character.update(s, dt);
       r.effects.update(s, u[0] - now, u[1] - now, u[2] - now, now);
       this.flames?.follow(r.flame, r.character, s, dt, false);
@@ -359,54 +438,72 @@ export class RemotePlayers {
     if (this.players.size === 0) return;
     const w = window.innerWidth, h = window.innerHeight;
     const cam = camera.position;
+    const fade = dt / LABEL_FADE_TIME;
+    const liftK = 1 - Math.exp(-LABEL_LIFT_RATE * dt);
+    const focal = camera.projectionMatrix.elements[5] * h * 0.5; // px per metre at 1 m depth
     for (const r of this.players.values()) {
       const p = r.state.position;
-      const ly = p.y + LABEL_HEIGHT;
+      r.labelLift += (r.labelLiftTarget - r.labelLift) * liftK;
+      // Anchored to the smoothed, displayed position (walking, sprinting, jump arcs, roofs), not to
+      // the bobbing body, so the text glides instead of jittering.
+      const ly = p.y + r.labelLift;
       const dx = p.x - cam.x, dy = ly - cam.y, dz = p.z - cam.z;
       const dist = Math.hypot(dx, dy, dz);
-      let show = !r.down && dist < LABEL_MAX_DISTANCE && dist > 0.01;
+      let onScreen = !r.down && dist < LABEL_MAX_DISTANCE && dist > 0.01;
       let sx = 0, sy = 0;
-      if (show) {
+      if (onScreen) {
         const v = this.v.set(p.x, ly, p.z).applyMatrix4(camera.matrixWorldInverse);
-        if (v.z > -camera.near) show = false; // behind the camera
+        const depth = -v.z;
+        if (depth < camera.near) onScreen = false; // behind the camera
         else {
           v.applyMatrix4(camera.projectionMatrix);
           sx = (v.x * 0.5 + 0.5) * w;
-          sy = (-v.y * 0.5 + 0.5) * h;
-          if (sx < -100 || sx > w + 100 || sy < -40 || sy > h + 40) show = false;
+          // Top of the cylinder's outline: the top point, lifted by radius × sin(view elevation).
+          sy = (-v.y * 0.5 + 0.5) * h - (LABEL_RADIUS * Math.abs(dy) / dist) * (focal / depth);
+          if (sx < -100 || sx > w + 100 || sy < -40 || sy > h + 40) onScreen = false;
         }
       }
-      if (show) {
-        // Hidden behind buildings: a cheap ray test against the camera-blocking boxes, a few times a second.
-        r.occlusionTimer -= dt;
+      if (r.down) r.labelAlpha = 0; // fades back in after the respawn
+      if (onScreen) {
+        // Hidden behind buildings, roofs and tree canopies: a cheap ray test a few times a second,
+        // and at once when the label comes back on screen (its old result may be stale).
+        r.occlusionTimer = r.onScreen ? r.occlusionTimer - dt : 0;
         if (r.occlusionTimer <= 0) {
-          r.occlusionTimer = OCCLUSION_INTERVAL;
-          const ux = dx / dist, uy = dy / dist, uz = dz / dist;
-          const hit = Math.min(
-            this.world.raycastCamera(cam.x, cam.y, cam.z, ux, uy, uz, dist),
-            this.world.raycastCamera(cam.x, cam.y, cam.z, ux, uy, uz, dist, true), // tree canopies
-          );
-          r.occluded = hit < dist - 0.4;
+          r.occlusionTimer = OCCLUSION_INTERVAL * (0.8 + 0.4 * Math.random()); // jitter keeps many labels' tests on different frames
+          r.occluded = this.world.sightBlocked(cam.x, cam.y, cam.z, p.x, ly, p.z, OCCLUSION_MARGIN);
         }
-        show = !r.occluded;
+        r.labelAlpha = r.occluded ? Math.max(0, r.labelAlpha - fade) : Math.min(1, r.labelAlpha + fade);
       }
+      r.onScreen = onScreen;
+      // Quantised so the DOM is only touched when the label visibly changes.
+      const opacity = onScreen ? Math.round(r.labelAlpha * (1 - smoothstep(LABEL_FADE_START, LABEL_MAX_DISTANCE, dist)) * 32) / 32 : 0;
+      const show = opacity > 0;
       if (show !== r.labelShown) {
         r.labelShown = show;
         r.label.hidden = !show;
       }
-      if (show && !(Math.abs(sx - r.lx) <= 0.3 && Math.abs(sy - r.ly) <= 0.3)) { // NaN-safe: first frame always writes
+      if (!show) continue;
+      if (opacity !== r.lo) {
+        r.lo = opacity;
+        r.label.style.opacity = String(opacity);
+      }
+      const scale = Math.round((1 - (1 - LABEL_MIN_SCALE) * smoothstep(LABEL_NEAR, LABEL_FAR, dist)) * 100) / 100;
+      if (scale !== r.ls || !(Math.abs(sx - r.lx) <= 0.3 && Math.abs(sy - r.ly) <= 0.3)) { // NaN-safe: first frame always writes
         r.lx = sx;
         r.ly = sy;
-        r.label.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0)`;
+        r.ls = scale;
+        r.label.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) scale(${scale})`;
       }
     }
   }
 
   /** Debug/test view of the remote players. */
-  describe(): { id: PlayerId; name: string; x: number; y: number; z: number; yaw: number; speed: number; anim: string; label: boolean; swingSeq: number; swingTime: number; down: boolean; visible: boolean; protectTime: number; airborne: boolean; vy: number; abilities: number[]; effects: { bubble: boolean; badges: number }; accessory: string; flaming: boolean }[] {
+  describe(): { id: PlayerId; name: string; look: Look; accessoryTop: number; x: number; y: number; z: number; yaw: number; speed: number; anim: string; label: boolean; labelOpacity: number; labelScale: number; labelHeight: number; swingSeq: number; swingTime: number; down: boolean; visible: boolean; protectTime: number; airborne: boolean; vy: number; abilities: number[]; effects: { bubble: boolean; badges: number }; accessory: string; flaming: boolean }[] {
     return [...this.players.values()].map((r) => ({
       id: r.id,
       name: r.label.textContent ?? '',
+      look: r.character.appearance,
+      accessoryTop: r.character.accessoryTop,
       x: r.state.position.x,
       y: r.state.position.y,
       z: r.state.position.z,
@@ -414,6 +511,9 @@ export class RemotePlayers {
       speed: Math.hypot(r.state.velocity.x, r.state.velocity.z),
       anim: r.state.anim,
       label: r.labelShown,
+      labelOpacity: r.labelShown ? r.lo : 0,
+      labelScale: r.ls,
+      labelHeight: r.labelLift,
       swingSeq: r.swingSeq,
       swingTime: r.state.swingTime,
       down: r.down,

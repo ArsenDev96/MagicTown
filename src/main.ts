@@ -1,7 +1,10 @@
 import './style.css';
 import { PerspectiveCamera, Scene, Timer } from 'three';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
-import { KoreezCharacter, koreezSwatch } from './character/KoreezCharacter';
+import { KoreezCharacter } from './character/KoreezCharacter';
+import { bodySwatch } from './character/cosmetics/bodyColors';
+import { buildAllAccessories } from './character/cosmetics/registry';
+import { applyPreset, PRESETS, type Look } from '../shared/cosmetics.ts';
 import { PlayerController } from './character/PlayerController';
 import { createPlayerState, serializePlayerState } from './character/PlayerState';
 import { KeyboardInput } from './controls/KeyboardInput';
@@ -27,7 +30,7 @@ import { StarBursts } from './fx/StarBursts';
 import { Multiplayer } from './net/Multiplayer';
 import { RemotePlayers } from './net/RemotePlayers';
 import { Hud, isolate } from './ui/Hud';
-import { loadNickname, Welcome } from './ui/Welcome';
+import { loadLook, loadNickname, Welcome } from './ui/Welcome';
 import { Environment } from './world/Environment';
 import { loadTownWithFallback, MissingAssetError, setTextureAnisotropy, type Town } from './world/Town';
 
@@ -102,6 +105,9 @@ async function start(): Promise<void> {
   // Player.
   const state = createPlayerState('local', town.spawn.x, town.spawn.y, town.spawn.z, town.spawnYaw);
   const character = new KoreezCharacter();
+  // Appearance (Phase 3.8): saved on this computer; Original Koreez for new players.
+  let look: Look = loadLook();
+  character.setAppearance(look);
   scene.add(character.object);
   const controller = new PlayerController(state, town.collision, town.heightfield, town.ceiling);
   /** Puts the local player on the ground at (x, z): respawns, teleports. */
@@ -140,9 +146,28 @@ async function start(): Promise<void> {
   mouse.onLockChange = (locked) => hud.setLockHint(lockHint && !locked);
 
   // Welcome screen (Phase 3.4): no movement, swings or network until Play with a valid nickname.
+  // Phase 3.8: also the character customization screen, before entering and during the game.
   const welcome = new Welcome();
   let playing = false;
   let nickname = '';
+  /** In-game customization (Phase 3.8): frees the cursor; gameplay input is off while it is open. */
+  const openCustomize = () => {
+    if (!playing || welcome.visible) return;
+    if (mouse.locked) document.exitPointerLock();
+    hud.setLockHint(false);
+    welcome.edit(look);
+  };
+  keyboard.onPress('KeyC', openCustomize);
+  document.getElementById('customize-btn')!.addEventListener('click', openCustomize);
+  document.getElementById('esc-customize')!.addEventListener('click', openCustomize);
+  document.getElementById('esc-resume')!.addEventListener('click', () => mouse.capture());
+  welcome.onApply = (next) => {
+    look = next;
+    character.setAppearance(look); // only the changed accessories are swapped
+    net.setLook(look); // everyone else sees it at once, no reconnect
+    mouse.capture(); // back to the game (still inside the Apply click)
+  };
+  welcome.onCancel = () => mouse.capture(); // nothing was applied: the character never changed
 
   // Quality: fixed presets, or Auto (adaptive resolution + feature fallback).
   const perf = new PerfMonitor();
@@ -214,11 +239,10 @@ async function start(): Promise<void> {
   const nameOf = (id: number) => isolate(net.roster.get(id)?.name ?? 'Someone');
   const net: Multiplayer = new Multiplayer(state, remotes, {
     onStatus: (status, count, you) => {
-      hud.setConnection(status, count, you ? { name: you.name, swatch: koreezSwatch(you.color) } : null);
+      hud.setConnection(status, count, you ? { name: you.name, swatch: bodySwatch(look.body) } : null);
       scoreVersion = -1; // refresh the personal score
     },
     onWelcome: (you, first) => {
-      character.setColor(you.color);
       // The server made the name unique: say so once (kept as is on refreshes and reconnects).
       if (first && you.name !== nickname) hud.feed(`${isolate(nickname)} is taken, so you are ${isolate(you.name)}`, true);
       // Move to the assigned spawn spot only if the player hasn't started walking yet.
@@ -262,16 +286,18 @@ async function start(): Promise<void> {
       playing = false;
       if (mouse.locked) document.exitPointerLock();
       hud.setLockHint(false);
-      welcome.show(nickname, 'The server did not accept this nickname. Please choose another.');
+      welcome.show(nickname, look, 'The server did not accept this nickname. Please choose another.');
     },
   });
-  welcome.onPlay = (name) => {
+  welcome.onPlay = (name, chosen) => {
     nickname = name;
+    look = chosen;
+    character.setAppearance(look);
     playing = true;
     mouse.capture(); // still inside the Play click / Enter press
     hud.setLockHint(lockHint && !mouse.locked);
     follow.placeBehind(state.yaw);
-    net.join(name);
+    net.join(name, look);
   };
   /**
    * Flame Blaster (Phase 3.6.1): how far the flame gets before a wall, along its axis from the
@@ -291,12 +317,19 @@ async function start(): Promise<void> {
   const warm = collectibles.warmup();
   const warmFx = new AbilityEffects();
   warm.add(createFlameBlaster().object);
+  // Accessory materials (Phase 3.8), so the first costumed player to appear doesn't cause a hitch.
+  const warmKoreez = new KoreezCharacter();
+  warmKoreez.setAppearance(applyPreset(look, PRESETS.find((p) => p.id === 'santa')!));
+  warmKoreez.update(state, 0);
+  warm.add(warmKoreez.object);
   scene.add(warm);
   warmFx.warmup(scene);
   await ctx.renderer.compileAsync(scene, camera);
   scene.remove(warm, warmFx.object);
+  // The welcome screen's 3D preview has its own lights: compile it too before revealing it.
+  welcome.show(loadNickname(), look);
+  await welcome.preview.compile(ctx.renderer);
   hud.hideLoader();
-  welcome.show(loadNickname());
   if (software) {
     hud.showNotice(
       mode === 'auto' || mode === 'low'
@@ -307,6 +340,8 @@ async function start(): Promise<void> {
     );
   }
 
+  const escMenu = { el: document.getElementById('esc-menu')!, shown: false };
+  const customizeBtn = { el: document.getElementById('customize-btn')!, shown: false };
   const timer = new Timer();
   timer.connect(document);
   const frame = () => {
@@ -327,7 +362,8 @@ async function start(): Promise<void> {
     // Knockout game state (server-driven): knocked out = hidden and frozen; protection = blinking.
     const now = cpuStart / 1000;
     const game = net.game;
-    controller.enabled = playing && !game.down;
+    const customizing = welcome.editing;
+    controller.enabled = playing && !game.down && !customizing;
     state.down = game.down;
     state.protectTime = Math.max(0, game.protectUntil - now);
     // Power-ups (server-timed): the controller eases into and out of the speed boost itself.
@@ -360,6 +396,7 @@ async function start(): Promise<void> {
     if (env.update(character.object.position)) ctx.renderer.shadowMap.needsUpdate = true;
 
     ctx.renderer.render(scene, camera);
+    welcome.renderPreview(ctx.renderer, dt); // customization preview, only while that screen is open
     remotes.updateLabels(camera, dt);
     auto?.sample(rawDt);
 
@@ -371,7 +408,18 @@ async function start(): Promise<void> {
       const me = net.me;
       hud.setScore(net.status === 'connected' && me ? me : null);
     }
-    const showBoard = playing && keyboard.held('Tab');
+    // Pause menu while the cursor is free (desktop), and the Customize button, during the game.
+    const menu = playing && !welcome.visible && lockHint && !mouse.locked;
+    if (menu !== escMenu.shown) {
+      escMenu.shown = menu;
+      escMenu.el.hidden = !menu;
+    }
+    const canCustomize = playing && !welcome.visible;
+    if (canCustomize !== customizeBtn.shown) {
+      customizeBtn.shown = canCustomize;
+      customizeBtn.el.hidden = !canCustomize;
+    }
+    const showBoard = playing && !welcome.visible && keyboard.held('Tab');
     if (showBoard !== scoreboardShown) {
       scoreboardShown = showBoard;
       hud.setScoreboardVisible(showBoard);
@@ -380,7 +428,7 @@ async function start(): Promise<void> {
     if (showBoard && scoreboardVersion !== net.rosterVersion) {
       scoreboardVersion = net.rosterVersion;
       hud.renderScoreboard(
-        [...net.roster.values()].map((r) => ({ ...r, swatch: koreezSwatch(r.color) })),
+        [...net.roster.values()].map((r) => ({ ...r, swatch: bodySwatch(r.body) })),
         net.you?.id ?? null,
       );
     }
@@ -429,7 +477,15 @@ async function start(): Promise<void> {
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),
     netDrop: () => net.simulateDrop(),
     swing: () => controller.requestSwing(),
-    welcome: () => ({ visible: welcome.visible, playing, nickname }),
+    welcome: () => ({ visible: welcome.visible, editing: welcome.editing, playing, nickname }),
+    /** Appearance (Phase 3.8): applied, selected on the customization screen, and its preview. */
+    look: () => ({ applied: character.appearance, selected: welcome.selected, accessoryTop: character.accessoryTop, preview: welcome.preview.describe() }),
+    selectLook: (l: Look) => welcome.setLook(l),
+    previewTurn: (yaw: number) => welcome.preview.turnTo(yaw),
+    customize: () => openCustomize(),
+    escMenu: () => !escMenu.el.hidden,
+    cosmetics: () => buildAllAccessories(),
+    localCharacter: character,
     /** Power-ups: collectibles shown, local abilities (s left), effects and the controller's state. */
     powerups: () => ({
       list: [...collectibles.list.values()],

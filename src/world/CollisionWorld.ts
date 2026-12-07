@@ -448,42 +448,102 @@ export class CollisionWorld {
   ): number {
     let best = maxDist;
     for (const c of soft ? this.softBlockers : this.cameraBlockers) {
-      // Cheap bounding-circle reject in XZ.
-      const rx = c.cx - ox, rz = c.cz - oz;
-      const reach = maxDist + c.hx + c.hz;
-      if (rx * rx + rz * rz > reach * reach) continue;
-
-      const lox = -rx * c.cos + -rz * c.sin;
-      const loz = rx * c.sin + -rz * c.cos;
-      const ldx = dx * c.cos + dz * c.sin;
-      const ldz = -dx * c.sin + dz * c.cos;
-      let tmin = 0, tmax = best;
-      // x slab
-      if (Math.abs(ldx) < 1e-9) { if (lox < -c.hx || lox > c.hx) continue; }
-      else {
-        let t1 = (-c.hx - lox) / ldx, t2 = (c.hx - lox) / ldx;
-        if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
-        if (tmin > tmax) continue;
-      }
-      // z slab
-      if (Math.abs(ldz) < 1e-9) { if (loz < -c.hz || loz > c.hz) continue; }
-      else {
-        let t1 = (-c.hz - loz) / ldz, t2 = (c.hz - loz) / ldz;
-        if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
-        if (tmin > tmax) continue;
-      }
-      // y slab
-      if (Math.abs(dy) < 1e-9) { if (oy < c.minY || oy > c.maxY) continue; }
-      else {
-        let t1 = (c.minY - oy) / dy, t2 = (c.maxY - oy) / dy;
-        if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
-        if (tmin > tmax) continue;
-      }
-      if (tmin > 0 && tmin < best) best = tmin;
+      const t = rayBox(c, ox, oy, oz, dx, dy, dz, best);
+      if (t < best) best = t;
     }
     return best;
   }
+
+  /**
+   * Whether buildings or tree canopies block the view from (ox, oy, oz) to (tx, ty, tz), ignoring
+   * the last `endMargin` metres (name labels, Phase 3.7). A building box counts as solid, except
+   * when either end is up on that building's roof (a player walking on it, or the camera following
+   * one there): the box then reaches above that end, so its real roof triangles are tested instead.
+   * No allocations.
+   */
+  sightBlocked(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number, endMargin: number): boolean {
+    const dx = tx - ox, dy = ty - oy, dz = tz - oz;
+    const dist = Math.hypot(dx, dy, dz);
+    const reach = dist - endMargin;
+    if (reach <= 0) return false;
+    const ux = dx / dist, uy = dy / dist, uz = dz / dist;
+    if (this.raycastCamera(ox, oy, oz, ux, uy, uz, reach, true) < reach) return true; // tree canopies
+    for (const c of this.cameraBlockers) {
+      if (this.onRoofOf(c, ox, oy, oz) || this.onRoofOf(c, tx, ty, tz)) {
+        if (this.raycastRoofs(c, ox, oy, oz, ux, uy, uz, reach) < reach) return true;
+      } else if (rayBox(c, ox, oy, oz, ux, uy, uz, reach) < reach) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** (x, y, z) is inside the box and above a roof surface there, i.e. up on that building's roof. */
+  private onRoofOf(c: BoxCollider, x: number, y: number, z: number): boolean {
+    if (y < c.minY || y > c.maxY) return false;
+    const rx = x - c.cx, rz = z - c.cz;
+    if (Math.abs(rx * c.cos + rz * c.sin) > c.hx || Math.abs(-rx * c.sin + rz * c.cos) > c.hz) return false;
+    return this.roofBelow(x, z, y) > -Infinity;
+  }
+
+  /** Nearest hit of a ray with the roof triangles within box `c`'s footprint, or `maxDist`. */
+  private raycastRoofs(c: BoxCollider, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): number {
+    let best = maxDist;
+    for (const i of this.queryRoofs(c.cx, c.cz, Math.hypot(c.hx, c.hz))) {
+      const t = this.roofs[i];
+      // Ray against the triangle's plane y = gx·x + gz·z + g0 (either side), then inside it in XZ.
+      const den = dy - t.gx * dx - t.gz * dz;
+      if (Math.abs(den) < 1e-9) continue;
+      const s = (t.gx * ox + t.gz * oz + t.g0 - oy) / den;
+      if (s <= 0 || s >= best) continue;
+      const x = ox + dx * s, z = oz + dz * s;
+      const d1 = (t.bx - t.ax) * (z - t.az) - (t.bz - t.az) * (x - t.ax);
+      const d2 = (t.cx - t.bx) * (z - t.bz) - (t.cz - t.bz) * (x - t.bx);
+      const d3 = (t.ax - t.cx) * (z - t.cz) - (t.az - t.cz) * (x - t.cx);
+      if ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0)) best = s;
+    }
+    return best;
+  }
+}
+
+/**
+ * Where a ray first enters box `c`, if before `maxDist` (slab test in the box's local frame);
+ * otherwise Infinity. A ray starting inside the box doesn't hit it.
+ */
+function rayBox(c: BoxCollider, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): number {
+  // Cheap bounding-circle reject in XZ.
+  const rx = c.cx - ox, rz = c.cz - oz;
+  const reach = maxDist + c.hx + c.hz;
+  if (rx * rx + rz * rz > reach * reach) return Infinity;
+
+  const lox = -rx * c.cos + -rz * c.sin;
+  const loz = rx * c.sin + -rz * c.cos;
+  const ldx = dx * c.cos + dz * c.sin;
+  const ldz = -dx * c.sin + dz * c.cos;
+  let tmin = 0, tmax = maxDist;
+  // x slab
+  if (Math.abs(ldx) < 1e-9) { if (lox < -c.hx || lox > c.hx) return Infinity; }
+  else {
+    let t1 = (-c.hx - lox) / ldx, t2 = (c.hx - lox) / ldx;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
+  }
+  // z slab
+  if (Math.abs(ldz) < 1e-9) { if (loz < -c.hz || loz > c.hz) return Infinity; }
+  else {
+    let t1 = (-c.hz - loz) / ldz, t2 = (c.hz - loz) / ldz;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
+  }
+  // y slab
+  if (Math.abs(dy) < 1e-9) { if (oy < c.minY || oy > c.maxY) return Infinity; }
+  else {
+    let t1 = (c.minY - oy) / dy, t2 = (c.maxY - oy) / dy;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
+  }
+  return tmin > 0 ? tmin : Infinity;
 }

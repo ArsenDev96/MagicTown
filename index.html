@@ -31,6 +31,7 @@
           <input id="fps-toggle" type="checkbox" />
           FPS
         </label>
+        <button type="button" id="customize-btn" class="customize-btn" title="Customize character (C)" hidden><span aria-hidden="true">👕</span> Customize</button>
       </div>
 
       <div id="abilities" class="hud abilities" aria-label="Active power-ups" hidden></div>
@@ -61,7 +62,7 @@
         <div><b>Mouse</b>: look (click the game to capture) · <b>Wheel</b>: zoom</div>
         <div><b>Click</b>: swing axe · tag a player to score</div>
         <div>Touch a floating <b>power-up</b> to collect it</div>
-        <div><kbd>Tab</kbd>: scoreboard · <kbd>Esc</kbd>: release cursor</div>
+        <div><kbd>Tab</kbd>: scoreboard · <kbd>Esc</kbd>: menu · <kbd>C</kbd>: customize</div>
         <div class="muted"><kbd>F</kbd> FPS · <kbd>H</kbd> hide help</div>
       </aside>
 
@@ -73,46 +74,50 @@
       </footer>
 
       <div id="welcome" class="welcome" hidden>
-        <form id="welcome-form" class="welcome-card" novalidate autocomplete="off">
-          <svg class="mascot" viewBox="0 0 120 132" width="96" height="106" aria-hidden="true">
-            <defs>
-              <radialGradient id="wm-body" cx="0.38" cy="0.32" r="0.75">
-                <stop offset="0" stop-color="#ffd2ad" />
-                <stop offset="0.55" stop-color="#f9a07e" />
-                <stop offset="1" stop-color="#e57f6c" />
-              </radialGradient>
-            </defs>
-            <ellipse cx="60" cy="126" rx="30" ry="5" fill="rgba(42,33,64,0.16)" />
-            <rect x="44" y="104" width="9" height="20" rx="4.5" fill="#e58aa6" />
-            <rect x="67" y="104" width="9" height="20" rx="4.5" fill="#e58aa6" />
-            <path d="M60 28 C59 20 61 13 66 7" fill="none" stroke="#4f9a32" stroke-width="3" stroke-linecap="round" />
-            <ellipse cx="73" cy="12" rx="9" ry="4.5" transform="rotate(-30 73 12)" fill="#63bf3f" />
-            <ellipse cx="60" cy="72" rx="40" ry="46" fill="url(#wm-body)" />
-            <g>
-              <ellipse cx="45" cy="70" rx="12" ry="14" fill="#f2c2b5" />
-              <ellipse cx="45" cy="70" rx="10" ry="12" fill="#fff" />
-              <circle cx="46" cy="72" r="7.2" fill="#2e1f5e" />
-              <circle cx="49" cy="68.5" r="2.6" fill="#fff" />
-              <circle cx="43.5" cy="75" r="1.2" fill="#fff" />
-              <ellipse cx="75" cy="70" rx="12" ry="14" fill="#f2c2b5" />
-              <ellipse cx="75" cy="70" rx="10" ry="12" fill="#fff" />
-              <circle cx="76" cy="72" r="7.2" fill="#2e1f5e" />
-              <circle cx="79" cy="68.5" r="2.6" fill="#fff" />
-              <circle cx="73.5" cy="75" r="1.2" fill="#fff" />
-            </g>
-            <ellipse cx="33" cy="88" rx="6" ry="3.5" fill="#ee7a92" opacity="0.45" />
-            <ellipse cx="87" cy="88" rx="6" ry="3.5" fill="#ee7a92" opacity="0.45" />
-            <path d="M53 91 Q60 97 67 91" fill="none" stroke="#2a2140" stroke-width="2.6" stroke-linecap="round" />
-          </svg>
-          <h2 class="welcome-title">Koreez Town</h2>
-          <p class="welcome-sub">Pick a nickname and jump in!</p>
-          <label class="welcome-label" for="nickname">Nickname</label>
-          <input id="nickname" name="nickname" type="text" maxlength="40" autocomplete="off" autocapitalize="words"
-            spellcheck="false" enterkeyhint="go" placeholder="Անի, Anna, Миша…" aria-describedby="welcome-msg welcome-hint" />
-          <div id="welcome-msg" class="welcome-msg" role="alert" hidden></div>
-          <button id="play" class="play" type="submit">Play</button>
-          <div id="welcome-hint" class="welcome-hint">2–20 characters: letters, numbers, spaces, _ and -</div>
+        <!-- Character selection (Phase 3.8): nickname, 3D preview and cosmetics. Also the in-game
+             "Customize character" screen (edit mode: no nickname, Apply / Cancel). -->
+        <form id="welcome-form" class="cz" novalidate autocomplete="off">
+          <section class="cz-stage-wrap" aria-label="Character preview">
+            <div id="cz-stage" class="cz-stage" role="img" aria-label="Your Koreez. Drag to turn it around."></div>
+            <div class="cz-stage-top">
+              <span class="logo-dot" aria-hidden="true"></span>
+              <span id="cz-title" class="cz-title">Koreez Town</span>
+            </div>
+            <button type="button" id="cz-reset-view" class="cz-round" title="Reset rotation" aria-label="Reset rotation">⟲</button>
+            <div class="cz-stage-hint" aria-hidden="true">Drag to rotate</div>
+          </section>
+
+          <section class="cz-panel">
+            <div id="cz-name" class="cz-name">
+              <p id="cz-sub" class="welcome-sub">Make your Koreez and jump in!</p>
+              <label class="welcome-label" for="nickname">Nickname</label>
+              <input id="nickname" name="nickname" type="text" maxlength="40" autocomplete="off" autocapitalize="words"
+                spellcheck="false" enterkeyhint="go" placeholder="Անի, Anna, Миша…" aria-describedby="welcome-msg welcome-hint" />
+              <div id="welcome-msg" class="welcome-msg" role="alert" hidden></div>
+              <div id="welcome-hint" class="welcome-hint">2–20 characters: letters, numbers, spaces, _ and -</div>
+            </div>
+            <div id="cz-edit-head" class="cz-edit-head" hidden>
+              <h2 class="cz-h2">Customize character</h2>
+              <p class="welcome-sub">Everyone sees your new look when you press Apply.</p>
+            </div>
+            <div id="cz-collections" class="cz-collections" role="group" aria-label="Collections"></div>
+            <div id="cz-sections" class="cz-sections"></div>
+          </section>
+
+          <footer class="cz-foot">
+            <button type="button" id="cz-random" class="cz-btn"><span aria-hidden="true">🎲</span> Randomize</button>
+            <button type="button" id="cz-reset" class="cz-btn"><span aria-hidden="true">↺</span> Reset appearance</button>
+            <span class="cz-spacer"></span>
+            <button type="button" id="cz-cancel" class="cz-btn" hidden>Cancel</button>
+            <button id="play" class="play" type="submit">Enter Town</button>
+          </footer>
         </form>
+      </div>
+
+      <!-- Pause menu (Phase 3.8): shown while the cursor is free during the game. -->
+      <div id="esc-menu" class="hud esc-menu" hidden>
+        <button type="button" id="esc-resume" class="cz-btn primary">▶ Back to the game</button>
+        <button type="button" id="esc-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize character</button>
       </div>
 
       <div id="loader" class="loader">

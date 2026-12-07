@@ -14,9 +14,11 @@
  *                    world:count    number             connected players (including you)
  *                    powerup:spawned CollectibleMessage a power-up appeared (Phase 3.5, to everyone)
  *                    powerup:taken  TakenMessage       someone collected one (Phase 3.5, to everyone)
+ *                    player:look    LookMessage        another player changed their appearance (Phase 3.8)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
+ *                    player:look    LookWire           your new appearance (Phase 3.8)
  *
  * Movement travels as small tuples to keep the per-message JSON short.
  *
@@ -45,8 +47,17 @@
  * with the visible flame (POWERUPS.flame). The server checks it every few ms while the flame is
  * on, at most one tag per click. The server doesn't know the map, so the sender adds how far the
  * flame gets before a wall ([swing, reach]); the server never lets it exceed the flame's range.
+ *
+ * Appearance (Phase 3.8): only identifiers from shared/cosmetics.ts travel, never geometry or
+ * textures: six short strings, one per slot ([body, hat, glasses, face, clothing, back]). The page
+ * sends its appearance in the handshake (`auth.look`) and on Apply (`player:look`). The server
+ * checks every identifier against the registry (anything unknown or oversized is rejected), keeps
+ * the latest one per player, includes it in PlayerInfo for late joiners, and relays changes at most
+ * once per LOOK_MIN_INTERVAL_MS (faster changes are merged: only the newest is sent, a moment later).
+ * Appearance never affects collisions or gameplay.
  */
 
+import type { LookWire } from './cosmetics.ts';
 import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
 
 export type PlayerId = number;
@@ -80,8 +91,8 @@ export interface PlayerInfo {
   id: PlayerId;
   /** Display name: the player's nickname as accepted by the server (Phase 3.4). Not an identifier. */
   name: string;
-  /** Index into the character colour palette (0 = original Koreez peach). */
-  color: number;
+  /** Appearance (Phase 3.8): cosmetic identifiers, one per slot (shared/cosmetics.ts). */
+  look: LookWire;
   /** Last accepted sequence number (-1 before the first update). */
   seq: number;
   x: number;
@@ -105,6 +116,9 @@ export interface PlayerInfo {
   /** ms left of each power-up ability: [speed, jump, shield, flame] (Phase 3.5/3.6); 0 = not active. */
   abilities: AbilityTimes;
 }
+
+/** [player id, their new appearance] (Phase 3.8). */
+export type LookMessage = [id: PlayerId, look: LookWire];
 
 /** A power-up lying in the town: [id, kind, x, y, z]; y = height of what it rests on (Phase 3.5). */
 export type CollectibleMessage = [id: number, kind: CollectibleKind, x: number, y: number, z: number];
@@ -134,6 +148,8 @@ export interface HandshakeAuth {
   resume?: [number, number, number, number];
   /** Requested nickname (Phase 3.4); required. The server decides the final name. */
   name?: string;
+  /** Appearance (Phase 3.8). Missing or invalid: the server uses Original Koreez. */
+  look?: LookWire;
 }
 
 export interface ServerToClientEvents {
@@ -147,12 +163,14 @@ export interface ServerToClientEvents {
   'world:count': (count: number) => void;
   'powerup:spawned': (msg: CollectibleMessage) => void;
   'powerup:taken': (msg: TakenMessage) => void;
+  'player:look': (msg: LookMessage) => void;
 }
 
 export interface ClientToServerEvents {
   'player:move': (msg: MoveMessage) => void;
   'player:swing': (swing: SwingPayload) => void;
   'powerup:collect': (id: number) => void;
+  'player:look': (look: LookWire) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------
@@ -179,9 +197,6 @@ export const TAG_HALF_ANGLE = (75 * Math.PI) / 180;
 /** Tagged players sit out this long, then respawn with this much protection. */
 export const RESPAWN_MS = 3000;
 export const SPAWN_PROTECTION_MS = 2000;
-
-/** Number of distinct character colours (see KoreezCharacter's palette). */
-export const PLAYER_COLOR_COUNT = 8;
 
 /** Generous sanity limits; the walkable town is roughly ±108 m. */
 export const WORLD_LIMIT_XZ = 150;

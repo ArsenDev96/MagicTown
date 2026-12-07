@@ -1,6 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import { RESPAWN_POINTS } from '../../shared/respawn-points';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
+import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
   SEND_RATE_HZ,
   wrapAngle,
@@ -53,7 +54,8 @@ const COLLECT_RETRY = 0.6;
 export interface RosterEntry {
   id: PlayerId;
   name: string;
-  color: number;
+  /** Body colour (Phase 3.8), for the coloured dot next to the name. */
+  body: CosmeticId<'body'>;
   ko: number;
   out: number;
 }
@@ -116,6 +118,8 @@ export class Multiplayer {
   private session = loadSession();
   /** Requested nickname, sent with every (re)connect; '' until the player presses Play. */
   private nickname = '';
+  /** Our appearance (Phase 3.8), sent with every (re)connect and on every change. */
+  private look: Look = { ...DEFAULT_LOOK };
   private joined = false;
   private seq = 0;
   private force = false;
@@ -146,6 +150,7 @@ export class Multiplayer {
       this.count = msg.count;
       if (typeof msg.flameRange === 'number' && msg.flameRange > 0) this.flameRange = msg.flameRange;
       const t = now();
+      this.remotes.selfId = msg.you.id;
       this.remotes.sync(msg.players, t);
       this.roster.clear();
       for (const p of [msg.you, ...msg.players]) this.setRoster(p);
@@ -245,6 +250,17 @@ export class Multiplayer {
       }
       this.hooks.onPowerupTaken(id, was, by, ability, durationMs);
     });
+    socket.on('player:look', ([id, wire]) => {
+      this.stats.received++;
+      const look = parseLook(wire);
+      if (!look || id === this.you?.id) return;
+      this.remotes.setLook(id, look);
+      const r = this.roster.get(id);
+      if (r && r.body !== look.body) {
+        r.body = look.body;
+        this.rosterVersion++;
+      }
+    });
     socket.on('world:count', (n) => {
       this.stats.received++;
       this.count = n;
@@ -287,21 +303,42 @@ export class Multiplayer {
    * Enters the shared world with this nickname (Phase 3.4: called from the welcome screen's Play).
    * Nothing is sent before this. The server may add a suffix; the final name arrives in `you.name`.
    */
-  join(nickname: string): void {
+  join(nickname: string, look: Look): void {
     this.nickname = nickname;
+    this.look = { ...look };
     this.setStatus('connecting');
     if (!this.socket.connected && !this.socket.active) this.socket.connect();
   }
 
   private handshake(): HandshakeAuth {
     const p = this.state.position;
+    const look = lookToWire(this.look);
     return this.joined
-      ? { session: this.session, name: this.nickname, resume: [round(p.x, 100), round(p.y, 100), round(p.z, 100), round(this.state.yaw, 1000)] }
-      : { session: this.session, name: this.nickname };
+      ? { session: this.session, name: this.nickname, look, resume: [round(p.x, 100), round(p.y, 100), round(p.z, 100), round(this.state.yaw, 1000)] }
+      : { session: this.session, name: this.nickname, look };
+  }
+
+  /**
+   * Changes our appearance (Phase 3.8, in-game Apply): the others see it without a reconnect. Only
+   * the identifiers travel; the server relays at most one change per second (the newest wins).
+   * While offline it is simply remembered and sent with the next connection.
+   */
+  setLook(look: Look): void {
+    if (sameLook(look, this.look)) return;
+    this.look = { ...look };
+    const me = this.me;
+    if (me && me.body !== look.body) {
+      me.body = look.body;
+      this.rosterVersion++;
+    }
+    if (!this.joined || !this.socket.connected) return;
+    this.socket.emit('player:look', lookToWire(look));
+    this.stats.sent++;
   }
 
   private setRoster(p: PlayerInfo): void {
-    this.roster.set(p.id, { id: p.id, name: p.name, color: p.color, ko: p.ko, out: p.out });
+    // Lenient here: an item this page doesn't know (a newer server) shows as "none".
+    this.roster.set(p.id, { id: p.id, name: p.name, body: sanitizeLook(p.look).body, ko: p.ko, out: p.out });
   }
 
   /** Our own scoreboard entry, if connected. */

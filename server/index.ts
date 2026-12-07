@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { Server, type Socket } from 'socket.io';
 import { RESPAWN_POINTS } from '../shared/respawn-points.ts';
+import { DEFAULT_LOOK, LOOK_MIN_INTERVAL_MS, lookToWire, parseLook, type LookWire } from '../shared/cosmetics.ts';
 import { nicknameKey, normalizeNickname, withSuffix } from '../shared/nickname.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import {
@@ -43,7 +44,6 @@ import {
   TAG_HALF_ANGLE,
   TAG_RANGE,
   MOVE_BURST,
-  PLAYER_COLOR_COUNT,
   SPAWN_POINTS,
   SWING_MIN_INTERVAL_MS,
   parseMove,
@@ -53,6 +53,7 @@ import {
   type ClientToServerEvents,
   type CollectibleMessage,
   type KnockoutMessage,
+  type LookMessage,
   type MovedMessage,
   type PlayerId,
   type PlayerInfo,
@@ -197,6 +198,13 @@ interface PlayerRecord {
   flameReach: number;
   flameTagged: boolean;
   flameTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Appearance changes (Phase 3.8): when the last one was relayed (ms), the newest change waiting
+   * for the rate limit (validated), and the timer that relays it.
+   */
+  lookAt: number;
+  lookPending: LookWire | null;
+  lookTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
 /** What a page keeps when it drops and reconnects (or refreshes) within RESERVATION_MS. */
@@ -204,7 +212,8 @@ interface Reservation {
   /** Final nickname (held for this page: nobody else can take it meanwhile) and what was asked for. */
   name: string;
   requested: string;
-  color: number;
+  /** Appearance (Phase 3.8), used if the returning page doesn't send a valid one. */
+  look: LookWire;
   ko: number;
   out: number;
   /** Still knocked out until then (ms; 0 = was in play). */
@@ -213,7 +222,7 @@ interface Reservation {
   abilityUntil: AbilityTimes;
 }
 
-/** Nickname, colour and scores kept for a page that drops and reconnects within this window. */
+/** Nickname, appearance and scores kept for a page that drops and reconnects within this window. */
 const RESERVATION_MS = 30_000;
 const players = new Map<PlayerId, PlayerRecord>();
 const reservations = new Map<string, Reservation & { until: number }>();
@@ -240,12 +249,20 @@ function pickName(requested: string): string {
   return withSuffix(requested, n);
 }
 
-function pickColor(): number {
-  const used = new Array<number>(PLAYER_COLOR_COUNT).fill(0);
-  for (const p of players.values()) used[p.info.color]++;
-  let best = 0;
-  for (let i = 1; i < PLAYER_COLOR_COUNT; i++) if (used[i] < used[best]) best = i;
-  return best;
+/**
+ * Relays a player's newest appearance change to everyone else (Phase 3.8), unless it's what they
+ * already wear. Called at most once per LOOK_MIN_INTERVAL_MS per player (see 'player:look').
+ */
+function applyLook(rec: PlayerRecord): void {
+  rec.lookTimer = undefined;
+  const look = rec.lookPending;
+  rec.lookPending = null;
+  if (!look || players.get(rec.info.id) !== rec) return;
+  if (look.every((v, i) => v === rec.info.look[i])) return;
+  rec.info.look = look;
+  rec.lookAt = Date.now();
+  const msg: LookMessage = [rec.info.id, look];
+  rec.socket.broadcast.emit('player:look', msg);
 }
 
 function pickSpawn(): { x: number; z: number; yaw: number } {
@@ -530,7 +547,7 @@ io.on('connection', (socket) => {
     for (const p of players.values()) {
       if (p.session === session) {
         reserved = {
-          name: p.info.name, requested: p.requested, color: p.info.color, ko: p.info.ko, out: p.info.out,
+          name: p.info.name, requested: p.requested, look: p.lookPending ?? p.info.look, ko: p.info.ko, out: p.info.out,
           respawnAt: p.respawnAt, abilityUntil: [...p.abilityUntil],
         };
         p.socket.disconnect(true);
@@ -541,16 +558,20 @@ io.on('connection', (socket) => {
   }
 
   // Same page back within the grace period: keeps its final name (no new suffix) unless it now
-  // asks for a different one. Scores and colour are kept either way.
+  // asks for a different one. Scores are kept either way.
   const name = reserved && nicknameKey(reserved.requested) === nicknameKey(requested) ? reserved.name : pickName(requested);
-  const color = reserved?.color ?? pickColor();
+  // Appearance (Phase 3.8): what the page sends (validated against the registry); a returning page
+  // that sends nothing valid keeps its previous one; anyone else is Original Koreez.
+  const sentLook = parseLook(auth.look);
+  if (auth.look !== undefined && !sentLook) console.warn(`[mp] invalid appearance from ${socket.handshake.address}; using ${reserved ? 'the previous one' : 'Original Koreez'}`);
+  const look = sentLook ? lookToWire(sentLook) : (reserved?.look ?? lookToWire(DEFAULT_LOOK));
   const resume = parseResume(auth.resume);
   const spawn = resume ? { x: resume[0], z: resume[2], yaw: resume[3] } : pickSpawn();
   const id = nextId++;
   const info: PlayerInfo = {
     id,
     name,
-    color,
+    look,
     seq: -1,
     x: spawn.x,
     y: resume ? resume[1] : 0,
@@ -572,6 +593,7 @@ io.on('connection', (socket) => {
     info, requested, session, socket, tokens: MOVE_BURST, tokensAt: now, dropped: 0, swingAt: 0,
     respawnAt: 0, protectUntil: 0, respawnTimer: undefined,
     flameFrom: 0, flameUntil: 0, flameReach: 0, flameTagged: false, flameTimer: undefined,
+    lookAt: 0, lookPending: null, lookTimer: undefined,
     // Abilities picked up before a refresh or a dropped connection keep their original end times.
     abilityUntil: reserved ? [...reserved.abilityUntil] : [0, 0, 0, 0],
   };
@@ -673,13 +695,36 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Appearance changes (Phase 3.8): validated against the registry (anything unknown, malformed or
+  // oversized is ignored), then relayed to the others at most once per LOOK_MIN_INTERVAL_MS. A
+  // faster change replaces the one waiting, so the newest always arrives and nothing piles up.
+  socket.on('player:look', (payload) => {
+    try {
+      const now = Date.now();
+      if (!takeToken(now)) return;
+      const look = parseLook(payload);
+      if (!look) {
+        console.warn(`[mp] ignored an invalid appearance from #${id}`);
+        return;
+      }
+      rec.lookPending = lookToWire(look);
+      if (rec.lookTimer) return; // already waiting: it will relay this newer one
+      const wait = rec.lookAt + LOOK_MIN_INTERVAL_MS - now;
+      if (wait <= 0) applyLook(rec);
+      else rec.lookTimer = setTimeout(applyLook, wait, rec);
+    } catch (err) {
+      console.warn(`[mp] bad message from #${id}:`, err);
+    }
+  });
+
   socket.on('disconnect', (reason) => {
     if (players.get(id) !== rec) return;
     players.delete(id);
     clearTimeout(rec.respawnTimer);
+    clearTimeout(rec.lookTimer);
     if (session) {
       reservations.set(session, {
-        name: info.name, requested, color, ko: info.ko, out: info.out, respawnAt: rec.respawnAt,
+        name: info.name, requested, look: rec.lookPending ?? info.look, ko: info.ko, out: info.out, respawnAt: rec.respawnAt,
         abilityUntil: [...rec.abilityUntil], until: Date.now() + RESERVATION_MS,
       });
     }

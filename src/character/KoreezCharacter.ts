@@ -21,9 +21,14 @@ import {
   Vector2,
   type Vector3,
 } from 'three';
+import { DEFAULT_LOOK, findItem, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import { SWING_DURATION_MS } from '../../shared/protocol';
 import { FLAME_EMIT } from '../fx/MagicFlames';
+import { BODY_PALETTES } from './cosmetics/bodyColors';
+import { accessoryMaterials } from './cosmetics/kit';
+import { ACCESSORY_SLOTS, accessoryModel } from './cosmetics/registry';
 import { createFlameBlaster } from './FlameBlaster';
+import { BODY_BASE_Y, BODY_H, bodyRadius, CHARACTER_SCALE, HIP_Y } from './koreezBody';
 import type { PlayerState } from './PlayerState';
 import { createWoodcutterAxe } from './WoodcutterAxe';
 
@@ -40,20 +45,10 @@ export interface CharacterView {
   setShadowCasting(enabled: boolean): void;
 }
 
-// --- Proportions (metres, before `CHARACTER_SCALE`) -----------------------
-const BODY_H = 0.78;
-const BODY_R = 0.29;
-const BODY_BASE_Y = 0.24;
-const HIP_Y = 0.28;
-const CHARACTER_SCALE = 1.15;
-
-/** Egg/mango profile radius at normalised height t∈[0,1]. Widest just above the middle. */
-function bodyRadius(t: number): number {
-  const s = Math.sin(Math.PI * Math.pow(Math.min(1, Math.max(0, t)), 1.15));
-  return BODY_R * Math.pow(Math.max(0, s), 0.58);
-}
+// Proportions (metres, before `CHARACTER_SCALE`): see koreezBody.ts (shared with the accessories).
 
 interface Resources {
+  /** Body shape; each body colour adds its own gradient on the same vertex buffers. */
   body: LatheGeometry;
   sphere: SphereGeometry;
   limb: CapsuleGeometry;
@@ -66,10 +61,6 @@ interface Resources {
   matIris: MeshStandardMaterial;
   matPupil: MeshStandardMaterial;
   matGlint: MeshBasicMaterial;
-  matMouth: MeshStandardMaterial;
-  matArm: MeshStandardMaterial;
-  matLeg: MeshStandardMaterial;
-  matFoot: MeshStandardMaterial;
   matLeaf: MeshStandardMaterial;
   matStem: MeshStandardMaterial;
   matShadow: MeshBasicMaterial;
@@ -89,26 +80,6 @@ function resources(): Resources {
     pts.push(new Vector2(Math.max(0.0005, bodyRadius(t)), t * BODY_H));
   }
   const body = new LatheGeometry(pts, 40);
-  const stops: [number, Color][] = [
-    [0.0, new Color('#f4869e')],
-    [0.32, new Color('#fba08a')],
-    [0.6, new Color('#fdbb90')],
-    [0.84, new Color('#ffd2a6')],
-    [1.0, new Color('#ffe3c4')],
-  ];
-  const pos = body.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const c = new Color();
-  for (let i = 0; i < pos.count; i++) {
-    const t = pos.getY(i) / BODY_H;
-    let k = 0;
-    while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
-    const [t0, c0] = stops[k];
-    const [t1, c1] = stops[k + 1];
-    c.copy(c0).lerp(c1, Math.min(1, Math.max(0, (t - t0) / (t1 - t0))));
-    colors.set([c.r, c.g, c.b], i * 3);
-  }
-  body.setAttribute('color', new BufferAttribute(colors, 3));
 
   // Leaf half: one side of a lens shape; mirrored for the other half.
   const leaf = new Shape();
@@ -136,10 +107,6 @@ function resources(): Resources {
     matIris: new MeshStandardMaterial({ color: '#4a2a86', roughness: 0.2 }),
     matPupil: new MeshStandardMaterial({ color: '#120b1a', roughness: 0.06, metalness: 0.1 }),
     matGlint: new MeshBasicMaterial({ color: '#ffffff', fog: false }),
-    matMouth: new MeshStandardMaterial({ color: '#2f1b3a', roughness: 0.6 }),
-    matArm: new MeshStandardMaterial({ color: '#f4a39a', roughness: 0.55 }),
-    matLeg: new MeshStandardMaterial({ color: '#dc93b9', roughness: 0.55 }),
-    matFoot: new MeshStandardMaterial({ color: '#c97fb2', roughness: 0.55 }),
     matLeaf: new MeshStandardMaterial({ color: '#63bf3f', roughness: 0.42, side: DoubleSide }),
     matStem: new MeshStandardMaterial({ color: '#6c8f33', roughness: 0.6 }),
     matShadow: new MeshBasicMaterial({
@@ -154,14 +121,14 @@ function resources(): Resources {
   return shared;
 }
 
-// --- Colour variants (multiplayer) -------------------------------------------
+// --- Body colours (Phase 3.8) ------------------------------------------------------
 
 /**
- * Per-player colours: hue rotations (degrees) of the original palette, so every
- * variant keeps the same gradient, shading and proportions. Index 0 is the
- * original peach Koreez. Length matches PLAYER_COLOR_COUNT in shared/protocol.ts.
+ * Body colour presets (cosmetics/bodyColors.ts). Every preset keeps the original look: the same
+ * vertical gradient positions, shading and proportions, with its own colours. Geometry buffers are
+ * shared: only the colour attribute and a few material colours differ.
  */
-export const KOREEZ_HUES = [0, 195, 50, 265, 150, 315, 225, 95];
+const GRADIENT_T = [0, 0.32, 0.6, 0.84, 1] as const;
 
 interface Variant {
   body: BufferGeometry;
@@ -169,59 +136,51 @@ interface Variant {
   matArm: MeshStandardMaterial;
   matLeg: MeshStandardMaterial;
   matFoot: MeshStandardMaterial;
+  matMouth: MeshStandardMaterial;
 }
 
-const variants = new Map<number, Variant>();
-const hsl = { h: 0, s: 0, l: 0 };
+const variants = new Map<string, Variant>();
 
-function hueShift(c: Color, turns: number): Color {
-  c.getHSL(hsl, SRGBColorSpace);
-  return c.setHSL((hsl.h + turns + 1) % 1, hsl.s, hsl.l, SRGBColorSpace);
-}
-
-function colorIndex(index: number): number {
-  const n = KOREEZ_HUES.length;
-  return ((Math.floor(index) % n) + n) % n;
-}
-
-/** Shared geometry/materials for one colour; created once, reused by every character of that colour. */
-function variant(index: number): Variant {
-  const i = colorIndex(index);
-  let v = variants.get(i);
+/** Shared geometry/materials for one body colour; created once, reused by every character of that colour. */
+function variant(id: CosmeticId<'body'>): Variant {
+  let v = variants.get(id);
   if (v) return v;
   const r = resources();
-  if (i === 0) {
-    v = { body: r.body, matBody: r.matBody, matArm: r.matArm, matLeg: r.matLeg, matFoot: r.matFoot };
-  } else {
-    const turns = KOREEZ_HUES[i] / 360;
-    // Same vertex buffers as the original body; only the colour attribute differs.
-    const body = new BufferGeometry();
-    body.setIndex(r.body.index);
-    for (const name of ['position', 'normal', 'uv']) body.setAttribute(name, r.body.getAttribute(name));
-    const src = r.body.getAttribute('color');
-    const colors = new Float32Array(src.count * 3);
-    const c = new Color();
-    for (let k = 0; k < src.count; k++) {
-      hueShift(c.setRGB(src.getX(k), src.getY(k), src.getZ(k)), turns);
-      colors[k * 3] = c.r; colors[k * 3 + 1] = c.g; colors[k * 3 + 2] = c.b;
-    }
-    body.setAttribute('color', new BufferAttribute(colors, 3));
-    const tint = (m: MeshStandardMaterial) => {
-      const out = m.clone(); // same shader program; only uniforms differ
-      hueShift(out.color, turns);
-      hueShift(out.emissive, turns);
-      return out;
-    };
-    v = { body, matBody: tint(r.matBody), matArm: tint(r.matArm), matLeg: tint(r.matLeg), matFoot: tint(r.matFoot) };
+  const pal = BODY_PALETTES[id] ?? BODY_PALETTES.original;
+  const body = new BufferGeometry();
+  body.setIndex(r.body.index);
+  for (const name of ['position', 'normal', 'uv']) body.setAttribute(name, r.body.getAttribute(name));
+  const stops = pal.stops.map((hex) => new Color(hex));
+  const pos = r.body.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const c = new Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = pos.getY(i) / BODY_H;
+    let k = 0;
+    while (k < stops.length - 2 && t > GRADIENT_T[k + 1]) k++;
+    c.copy(stops[k]).lerp(stops[k + 1], Math.min(1, Math.max(0, (t - GRADIENT_T[k]) / (GRADIENT_T[k + 1] - GRADIENT_T[k]))));
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
-  variants.set(i, v);
+  body.setAttribute('color', new BufferAttribute(colors, 3));
+  const matBody = r.matBody.clone(); // same shader program; only uniforms differ
+  matBody.emissive.set(pal.emissive);
+  matBody.emissiveIntensity = pal.emissiveIntensity;
+  const limb = (color: string) => new MeshStandardMaterial({ color, roughness: 0.55 });
+  v = {
+    body,
+    matBody,
+    matArm: limb(pal.arm),
+    matLeg: limb(pal.leg),
+    matFoot: limb(pal.foot),
+    matMouth: new MeshStandardMaterial({ color: pal.mouth, roughness: 0.6 }),
+  };
+  variants.set(id, v);
   return v;
 }
 
-/** CSS colour representing a palette entry (for name labels / HUD). */
-export function koreezSwatch(index: number): string {
-  return '#' + hueShift(new Color('#fba08a'), KOREEZ_HUES[colorIndex(index)] / 360).getHexString(SRGBColorSpace);
-}
+/** Margin above an accessory's resting top (body-local m) for bobbing, hops and the jump stretch. */
+const TOP_STRETCH = 1.09;
+const TOP_BOB = 0.07;
 
 function createBlobTexture(): CanvasTexture {
   const size = 64;
@@ -332,12 +291,18 @@ export class KoreezCharacter implements CharacterView {
   private readonly legR = new Group();
   private readonly shadowBlob: Mesh;
   private readonly casters: Mesh[] = [];
-  /** Meshes recoloured by `setColor` (body, arms/hands, shins, feet). */
+  /** Meshes recoloured by `setBody` (body, smile, arms/hands, shins, feet). */
   private readonly bodyMesh: Mesh;
+  private readonly smileMesh: Mesh;
   private readonly armMeshes: Mesh[] = [];
   private readonly legMeshes: Mesh[] = [];
   private readonly footMeshes: Mesh[] = [];
-  private color = 0;
+  /** Appearance (Phase 3.8): what is worn now, and the meshes of each accessory slot. */
+  private readonly look: Look = { ...DEFAULT_LOOK };
+  private readonly worn = new Map<string, Mesh[]>();
+  private shadows = true;
+  /** Highest point of the worn accessories above the feet (m), with room for the animations; 0 = none. */
+  accessoryTop = 0;
 
   private phase = 0;
   private walk = 0;
@@ -365,7 +330,8 @@ export class KoreezCharacter implements CharacterView {
     // Body pivot sits at the bottom of the body so lean/waddle rotate around the hips.
     this.bodyPivot.position.y = BODY_BASE_Y;
     this.scaled.add(this.bodyPivot);
-    this.bodyMesh = mesh(r.body, r.matBody);
+    const v = variant('original');
+    this.bodyMesh = mesh(v.body, v.matBody);
     this.bodyPivot.add(this.track(this.bodyMesh));
 
     // Eyes.
@@ -397,7 +363,8 @@ export class KoreezCharacter implements CharacterView {
     }
 
     // Smile: lower arc of a torus.
-    const smile = mesh(r.smile, r.matMouth, false);
+    const smile = mesh(r.smile, v.matMouth, false);
+    this.smileMesh = smile;
     const mouthT = 0.46;
     smile.position.set(0, mouthT * BODY_H + 0.036, bodyRadius(mouthT) - 0.004);
     smile.rotation.z = Math.PI + Math.PI * 0.1;
@@ -422,10 +389,10 @@ export class KoreezCharacter implements CharacterView {
     const shoulderT = 0.4;
     for (const [arm, side] of [[this.armL, 1], [this.armR, -1]] as const) {
       arm.position.set(side * (bodyRadius(shoulderT) - 0.03), shoulderT * BODY_H, 0);
-      const upper = mesh(r.limb, r.matArm);
+      const upper = mesh(r.limb, v.matArm);
       upper.scale.set(0.026, 0.085, 0.026);
       upper.position.y = -0.11;
-      const hand = mesh(r.sphere, r.matArm);
+      const hand = mesh(r.sphere, v.matArm);
       hand.scale.setScalar(0.042);
       hand.position.y = -0.21;
       this.armMeshes.push(upper, hand);
@@ -447,10 +414,10 @@ export class KoreezCharacter implements CharacterView {
     // Legs: pivot at hip, rounded feet.
     for (const [leg, side] of [[this.legL, 1], [this.legR, -1]] as const) {
       leg.position.set(side * 0.1, HIP_Y, 0);
-      const shin = mesh(r.limb, r.matLeg);
+      const shin = mesh(r.limb, v.matLeg);
       shin.scale.set(0.028, 0.1, 0.028);
       shin.position.y = -0.12;
-      const foot = mesh(r.sphere, r.matFoot);
+      const foot = mesh(r.sphere, v.matFoot);
       foot.scale.set(0.055, 0.032, 0.08);
       foot.position.set(0, -0.245, 0.025);
       this.legMeshes.push(shin);
@@ -473,20 +440,74 @@ export class KoreezCharacter implements CharacterView {
     return m;
   }
 
-  /** Switches to a palette colour (0 = original). Swaps shared resources only; nothing is rebuilt. */
-  setColor(index: number): void {
-    if (index === this.color) return;
-    this.color = index;
-    const v = variant(index);
+  /** Switches the body colour. Swaps shared resources only; nothing is rebuilt. */
+  setBody(id: CosmeticId<'body'>): void {
+    if (id === this.look.body || !findItem('body', id)) return;
+    this.look.body = id;
+    const v = variant(id);
     this.bodyMesh.geometry = v.body;
     this.bodyMesh.material = v.matBody;
+    this.smileMesh.material = v.matMouth;
     for (const m of this.armMeshes) m.material = v.matArm;
     for (const m of this.legMeshes) m.material = v.matLeg;
     for (const m of this.footMeshes) m.material = v.matFoot;
   }
 
+  /**
+   * Shows an appearance (Phase 3.8). Only slots that changed are touched: their accessory meshes
+   * are swapped (geometry and materials are shared, built once per item); nothing else is rebuilt.
+   */
+  setAppearance(look: Look): void {
+    this.setBody(look.body);
+    let changed = false;
+    for (const slot of ACCESSORY_SLOTS) {
+      if (look[slot] === this.look[slot]) continue;
+      changed = true;
+      (this.look as Record<string, string>)[slot] = look[slot];
+      for (const m of this.worn.get(slot) ?? []) m.removeFromParent();
+      this.worn.delete(slot);
+      const item = accessoryModel(slot, look[slot] as never);
+      if (!item) continue;
+      const mats = accessoryMaterials();
+      const meshes: Mesh[] = [];
+      const add = (parent: Object3D, geo: BufferGeometry | undefined, mat: MeshStandardMaterial) => {
+        if (!geo) return;
+        const m = new Mesh(geo, mat);
+        m.castShadow = this.shadows;
+        m.receiveShadow = false;
+        m.name = `${slot}:${look[slot]}`;
+        parent.add(m);
+        meshes.push(m);
+      };
+      add(this.bodyPivot, item.model.cloth, mats.cloth);
+      add(this.bodyPivot, item.model.shiny, mats.shiny);
+      add(this.armL, item.model.sleeve, mats.cloth);
+      add(this.armR, item.model.sleeve, mats.cloth);
+      this.worn.set(slot, meshes);
+    }
+    if (!changed) return;
+    // The leaf would poke through some hats: hidden while one of those is worn.
+    this.leafPivot.visible = !accessoryModel('hat', this.look.hat)?.def.hidesLeaf;
+    let top = -Infinity;
+    for (const meshes of this.worn.values()) {
+      for (const m of meshes) {
+        if (m.parent !== this.bodyPivot) continue;
+        m.geometry.boundingBox ?? m.geometry.computeBoundingBox();
+        top = Math.max(top, m.geometry.boundingBox!.max.y);
+      }
+    }
+    this.accessoryTop = top > -Infinity ? (BODY_BASE_Y + TOP_BOB + top * TOP_STRETCH) * CHARACTER_SCALE : 0;
+  }
+
+  /** The appearance shown now (a copy). */
+  get appearance(): Look {
+    return { ...this.look };
+  }
+
   setShadowCasting(enabled: boolean): void {
+    this.shadows = enabled;
     for (const m of this.casters) m.castShadow = enabled;
+    for (const meshes of this.worn.values()) for (const m of meshes) m.castShadow = enabled;
   }
 
   /**
