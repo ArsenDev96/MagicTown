@@ -54,8 +54,22 @@ const ease = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2
 const easeOut = (u: number) => 1 - (1 - u) ** 3;
 const clamp01 = (u: number) => Math.min(1, Math.max(0, u));
 
+/**
+ * Sound cues on the same timeline (Phase 3.11): the wobble, the snowman breaking apart, its two
+ * balls landing (at their landing spots), the slump into a pile, the rebuild and its last sparkle.
+ * `variant` picks a pitch (the head lands higher than the middle ball).
+ */
+export interface SoundCue {
+  t: number;
+  kind: 'wobble' | 'crack' | 'land' | 'slump' | 'rebuild' | 'rebuilt';
+  /** Where (snowman space). */
+  at: Vector3;
+  variant?: number;
+}
+
 export class SnowmanChoreography {
   readonly events: BurstEvent[] = [];
+  readonly sounds: SoundCue[] = [];
   private readonly motions: (Motion | null)[] = [];
   private readonly tiltAxis: Vector3;
   private readonly q = new Quaternion();
@@ -149,6 +163,19 @@ export class SnowmanChoreography {
     this.events.push({ t: SNOWMAN.rebuildAtMs + 120, at: new Vector3(0, 0.3, 0), count: 14, speed: 0.9 });
     this.events.push({ t: SNOWMAN.rebuildAtMs + SNOWMAN.rebuildMs - 120, at: new Vector3(0, BODY.head.y, 0), count: 20, speed: 1.1, sparkle: true });
     this.events.sort((a, b) => a.t - b.t);
+
+    const mid = new Vector3(0, BODY.middle.y, 0);
+    this.sounds.push({ t: 20, kind: 'wobble', at: mid, variant: seed % 2 });
+    this.sounds.push({ t: 470, kind: 'crack', at: new Vector3(0, BODY.neckY, 0) });
+    [PART.head, PART.middle].forEach((i, k) => {
+      const mo = this.motions[i];
+      // The two balls land together: the middle one a beat later, so both are heard.
+      if (mo) this.sounds.push({ t: mo.launch + mo.flight + k * 70, kind: 'land', at: mo.to.clone(), variant: k });
+    });
+    this.sounds.push({ t: 900, kind: 'slump', at: new Vector3(0, BODY.bottom.y, 0) });
+    this.sounds.push({ t: SNOWMAN.rebuildAtMs + 120, kind: 'rebuild', at: mid });
+    this.sounds.push({ t: SNOWMAN.rebuildAtMs + SNOWMAN.rebuildMs - 120, kind: 'rebuilt', at: new Vector3(0, BODY.head.y, 0) });
+    this.sounds.sort((a, b) => a.t - b.t);
   }
 
   /** Is the snowman moving at time t (ms after the click)? (Lying still in its pile is not moving.) */

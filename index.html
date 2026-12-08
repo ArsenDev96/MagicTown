@@ -39,10 +39,19 @@
           <input id="fps-toggle" type="checkbox" />
           FPS
         </label>
+        <button type="button" id="mute-btn" class="mute-btn" aria-label="Mute all sounds" aria-pressed="false">🔊</button>
         <button type="button" id="customize-btn" class="customize-btn" title="Customize character (C)" hidden><span aria-hidden="true">👕</span> Customize</button>
       </div>
 
       <div id="abilities" class="hud abilities" aria-label="Active power-ups" hidden></div>
+
+      <!-- Snowballs (Phase 3.10): count, the refill prompt near a supply point (also a button for
+           touch and mouse), and a short notice above them. -->
+      <div id="snow-toast" class="snow-toast" role="status" hidden></div>
+      <button type="button" id="refill-prompt" class="hud refill-prompt" hidden><kbd>E</kbd> <span id="refill-text">Refill snowballs</span></button>
+      <div id="snowballs" class="hud snowballs empty" title="Snowballs: refill at a snow pile (E), throw with a click" hidden>
+        <i class="snowball-icon" aria-hidden="true"></i><b id="snowball-count">0</b><span class="snowball-cap">/ 5</span>
+      </div>
 
       <pre id="stats" class="hud stats" hidden></pre>
       <div id="notice" class="hud notice" hidden></div>
@@ -70,9 +79,10 @@
         <div><b>Mouse</b>: look (click the game to capture) · <b>Wheel</b>: zoom</div>
         <div><b>Click</b>: swing axe · tag a player to score</div>
         <div>Touch a floating <b>power-up</b> to collect it</div>
+        <div><kbd>E</kbd> at a <b>snow pile</b>: snowballs · <b>Click</b>: throw</div>
         <div>Winter: click a <b>snowman</b> to knock it over</div>
         <div><kbd>Tab</kbd>: scoreboard · <kbd>Esc</kbd>: menu · <kbd>C</kbd>: customize</div>
-        <div class="muted"><kbd>F</kbd> FPS · <kbd>H</kbd> hide help</div>
+        <div class="muted"><kbd>F</kbd> FPS · <kbd>M</kbd> mute · <kbd>H</kbd> hide help</div>
       </aside>
 
       <footer class="hud credits">
@@ -118,9 +128,12 @@
             <button type="button" id="cz-reset" class="cz-btn"><span aria-hidden="true">↺</span> Reset appearance</button>
             <button type="button" id="cz-winter" class="cz-btn winter-btn" aria-pressed="true" title="Snowy Christmas Town or the classic summer town (only on this computer)"><span aria-hidden="true">❄</span> Winter Mode: <b class="toggle-state">On</b></button>
             <button type="button" id="cz-evening" class="cz-btn evening-btn" aria-pressed="false" title="Blue-hour evening or daytime (only on this computer)"><span aria-hidden="true">🌙</span> Evening Mode: <b class="toggle-state">Off</b></button>
+            <button type="button" id="cz-audio" class="cz-btn" aria-expanded="false" aria-controls="cz-audio-panel" title="Volumes and mute (saved on this computer)"><span aria-hidden="true">🔊</span> Audio</button>
             <span class="cz-spacer"></span>
             <button type="button" id="cz-cancel" class="cz-btn" hidden>Cancel</button>
             <button id="play" class="play" type="submit">Enter Town</button>
+            <!-- Audio settings (Phase 3.11): a popover above the footer, opened from the Audio button. -->
+            <div id="cz-audio-panel" class="audio-pop" role="group" aria-label="Audio settings" hidden></div>
           </footer>
         </form>
       </div>
@@ -131,6 +144,8 @@
         <button type="button" id="esc-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize character</button>
         <button type="button" id="esc-winter" class="cz-btn winter-btn" aria-pressed="true"><span aria-hidden="true">❄</span> Winter Mode: <b class="toggle-state">On</b></button>
         <button type="button" id="esc-evening" class="cz-btn evening-btn" aria-pressed="false"><span aria-hidden="true">🌙</span> Evening Mode: <b class="toggle-state">Off</b></button>
+        <button type="button" id="esc-audio" class="cz-btn" aria-expanded="false" aria-controls="esc-audio-panel"><span aria-hidden="true">🔊</span> Audio settings</button>
+        <div id="esc-audio-panel" role="group" aria-label="Audio settings" hidden></div>
       </div>
 
       <div id="loader" class="loader">

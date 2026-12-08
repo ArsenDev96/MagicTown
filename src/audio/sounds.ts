@@ -1,0 +1,393 @@
+import { bell, grains, midiHz, noise, tone } from './synth';
+
+/**
+ * Every sound effect of the game (Phase 3.11): original procedural recipes, rendered once into
+ * cached buffers (see AudioEngine). Short, soft and cartoon-like; no realistic impacts or injury
+ * sounds. Each recipe draws variant `v` with its own random numbers `r`, so repeated sounds differ
+ * a little (on top of the small pitch and volume changes applied when they are played).
+ */
+
+export type SoundBus = 'sfx' | 'ambience';
+
+export interface SoundDef {
+  /** Rendered length (s) of one variant. */
+  duration: number;
+  variants: number;
+  render(ctx: BaseAudioContext, out: AudioNode, v: number, r: () => number): void;
+  /** Play volume (rendered sounds peak at 0.9). */
+  gain: number;
+  /** Most copies of this sound playing at once (the oldest is cut for a new one). */
+  max: number;
+  /** Higher survives when the voice limit is reached (local sounds get +2). */
+  priority: number;
+  /** Positional sounds: full volume within `ref` m, silent (not played) beyond `range` m. */
+  ref: number;
+  range: number;
+  /** Random pitch (playback rate ±) and volume (±) changes per play. */
+  pitch: number;
+  vary: number;
+  bus?: SoundBus;
+  /** Sample rate it is rendered at (bright sounds need more). */
+  rate?: number;
+  /**
+   * Optional recorded variants (URLs, e.g. 'audio/sfx/step-snow-1.ogg' under public/), used
+   * instead of `render`; if one can't be loaded, the generated sound is used. None are set today.
+   */
+  files?: readonly string[];
+}
+
+type Recipe = Pick<SoundDef, 'duration' | 'variants' | 'render'> & Partial<Omit<SoundDef, 'duration' | 'variants' | 'render'>>;
+
+const DEFAULTS = { gain: 0.6, max: 4, priority: 1, ref: 3, range: 35, pitch: 0.04, vary: 0.12 };
+
+const def = (r: Recipe): SoundDef => ({ ...DEFAULTS, ...r });
+
+/** A soft low thump (a foot, a landing, a snowball section). */
+function thump(ctx: BaseAudioContext, out: AudioNode, t: number, freq: number, gain: number, decay = 0.05): void {
+  tone(ctx, out, t, { freq, freqTo: freq * 0.5, glide: decay * 1.4, gain, attack: 0.002, decay });
+}
+
+/** Rising sparkle: quick soft bell pings up a pentatonic scale. */
+function sparkle(ctx: BaseAudioContext, out: AudioNode, t: number, notes: readonly number[], step: number, gain: number, r: () => number): void {
+  notes.forEach((m, i) => bell(ctx, out, t + i * step + r() * 0.01, midiHz(m), gain * (0.7 + 0.3 * r()), 0.35, [[1, 1], [2.01, 0.2], [3.98, 0.08]], (r() - 0.5) * 0.6));
+}
+
+/** Airy whoosh: band-passed noise sweeping up then down. */
+function whoosh(ctx: BaseAudioContext, out: AudioNode, t: number, from: number, peak: number, dur: number, gain: number, r: () => number): void {
+  noise(ctx, out, t, { gain, type: 'bandpass', freq: from, freqTo: peak, sweep: dur * 0.55, q: 1.4, attack: dur * 0.45, decay: dur * 0.18, offset: r() * 1.5 });
+}
+
+export const SOUNDS = {
+  // --- Footsteps (Phase 3.11 §2): four surfaces plus gravel; four variants each. -----------
+  'step-asphalt': def({
+    duration: 0.16, variants: 4, gain: 0.32, max: 8, range: 22, ref: 2, pitch: 0.06,
+    render(ctx, out, _v, r) {
+      noise(ctx, out, 0.002, { gain: 0.55, type: 'bandpass', freq: 1500 + r() * 600, q: 1.1, decay: 0.022, offset: r() * 1.5 });
+      noise(ctx, out, 0.014, { gain: 0.14, type: 'highpass', freq: 4200, decay: 0.012, offset: r() * 1.5 });
+      thump(ctx, out, 0.002, 140 + r() * 30, 0.5, 0.035);
+    },
+  }),
+  'step-grass': def({
+    duration: 0.2, variants: 4, gain: 0.3, max: 8, range: 22, ref: 2, pitch: 0.06,
+    render(ctx, out, _v, r) {
+      grains(ctx, out, 0.004, 0.09, 8 + Math.floor(r() * 4), r, { gain: 0.32, freq: 2800 + r() * 800, spread: 1, q: 0.7, decay: 0.012 });
+      noise(ctx, out, 0, { gain: 0.25, type: 'lowpass', freq: 900, decay: 0.04, offset: r() * 1.5 });
+      thump(ctx, out, 0.002, 110 + r() * 20, 0.3, 0.04);
+    },
+  }),
+  'step-gravel': def({
+    duration: 0.2, variants: 4, gain: 0.3, max: 8, range: 22, ref: 2, pitch: 0.05,
+    render(ctx, out, _v, r) {
+      grains(ctx, out, 0.002, 0.1, 11 + Math.floor(r() * 5), r, { gain: 0.45, freq: 2100 + r() * 500, spread: 0.9, q: 1.6, decay: 0.008 });
+      thump(ctx, out, 0.002, 120 + r() * 20, 0.35, 0.04);
+    },
+  }),
+  'step-snow': def({
+    duration: 0.26, variants: 4, gain: 0.34, max: 8, range: 22, ref: 2, pitch: 0.05,
+    render(ctx, out, _v, r) {
+      // Squeaky crunch: a dense burst of tiny clicks, then a soft compressing "whump".
+      grains(ctx, out, 0.004, 0.15, 20 + Math.floor(r() * 8), r, { gain: 0.36, freq: 1700 + r() * 500, spread: 0.7, q: 1.1, decay: 0.007 });
+      noise(ctx, out, 0.01, { gain: 0.32, type: 'lowpass', freq: 650, decay: 0.06, offset: r() * 1.5 });
+      thump(ctx, out, 0.006, 115 + r() * 15, 0.22, 0.05);
+    },
+  }),
+  'step-roof': def({
+    duration: 0.2, variants: 4, gain: 0.3, max: 8, range: 22, ref: 2, pitch: 0.06,
+    render(ctx, out, _v, r) {
+      // Hollow wooden tap (roof shingles, benches, crates).
+      const f = 230 + r() * 50;
+      tone(ctx, out, 0.002, { type: 'triangle', freq: f, freqTo: f * 0.85, glide: 0.05, gain: 0.45, decay: 0.035 });
+      tone(ctx, out, 0.002, { freq: f * 2.3, gain: 0.12, decay: 0.018 });
+      noise(ctx, out, 0.002, { gain: 0.3, type: 'bandpass', freq: 950 + r() * 200, q: 2.5, decay: 0.025, offset: r() * 1.5 });
+    },
+  }),
+
+  // --- Jumping and landing. ----------------------------------------------------------------
+  jump: def({
+    duration: 0.3, variants: 3, gain: 0.32, max: 4, range: 25, priority: 2,
+    render(ctx, out, _v, r) {
+      tone(ctx, out, 0, { freq: 260 + r() * 30, freqTo: 600 + r() * 60, glide: 0.12, gain: 0.5, attack: 0.008, hold: 0.04, decay: 0.05, vibrato: [22, 0.015] });
+      whoosh(ctx, out, 0, 500, 1800, 0.16, 0.2, r);
+    },
+  }),
+  'jump-super': def({
+    duration: 0.6, variants: 2, gain: 0.4, max: 3, range: 30, priority: 3,
+    render(ctx, out, _v, r) {
+      // A springy "boing" that climbs higher.
+      tone(ctx, out, 0, { freq: 180, freqTo: 880 + r() * 80, glide: 0.24, gain: 0.55, attack: 0.006, hold: 0.12, decay: 0.12, vibrato: [16, 0.05] });
+      whoosh(ctx, out, 0.02, 400, 2600, 0.3, 0.22, r);
+    },
+  }),
+  land: def({
+    duration: 0.22, variants: 3, gain: 0.34, max: 4, range: 22, priority: 2,
+    render(ctx, out, _v, r) {
+      thump(ctx, out, 0, 130 + r() * 20, 0.7, 0.06);
+      noise(ctx, out, 0, { gain: 0.35, type: 'lowpass', freq: 700, decay: 0.045, offset: r() * 1.5 });
+    },
+  }),
+  'land-snow': def({
+    duration: 0.3, variants: 3, gain: 0.36, max: 4, range: 22, priority: 2,
+    render(ctx, out, _v, r) {
+      thump(ctx, out, 0, 115 + r() * 15, 0.5, 0.06);
+      grains(ctx, out, 0, 0.18, 26, r, { gain: 0.4, freq: 1600, spread: 0.7, decay: 0.008 });
+      noise(ctx, out, 0, { gain: 0.35, type: 'lowpass', freq: 600, decay: 0.08, offset: r() * 1.5 });
+    },
+  }),
+
+  // --- Axe and Flame Blaster. ---------------------------------------------------------------
+  swing: def({
+    duration: 0.36, variants: 3, gain: 0.4, max: 4, range: 28, priority: 3,
+    render(ctx, out, _v, r) {
+      whoosh(ctx, out, 0.02, 500 + r() * 100, 2200 + r() * 400, 0.24, 0.8, r);
+      noise(ctx, out, 0.11, { gain: 0.25, type: 'bandpass', freq: 1400, freqTo: 700, sweep: 0.12, q: 1, decay: 0.05, offset: r() * 1.5 });
+    },
+  }),
+  'flame-puff': def({
+    duration: 0.7, variants: 3, gain: 0.42, max: 4, range: 32, priority: 3,
+    render(ctx, out, _v, r) {
+      // Magical "fwoosh": a soft roar sweeping up, crackles and a few twinkles.
+      noise(ctx, out, 0, { gain: 0.7, type: 'lowpass', freq: 300, freqTo: 2600, sweep: 0.18, q: 2, attack: 0.05, hold: 0.08, decay: 0.12, offset: r() * 1.5 });
+      grains(ctx, out, 0.05, 0.35, 10, r, { gain: 0.25, freq: 3000, spread: 1.2, q: 3, decay: 0.006 });
+      sparkle(ctx, out, 0.08, [84, 88, 91].map((m) => m + Math.floor(r() * 3)), 0.05, 0.16, r);
+    },
+  }),
+  'flame-get': def({
+    duration: 1.0, variants: 1, gain: 0.5, max: 2, range: 35, priority: 4,
+    render(ctx, out, _v, r) {
+      noise(ctx, out, 0, { gain: 0.5, type: 'bandpass', freq: 300, freqTo: 3000, sweep: 0.35, q: 1.5, attack: 0.25, decay: 0.12, offset: r() * 1.5 });
+      sparkle(ctx, out, 0.2, [72, 76, 79, 84, 88], 0.06, 0.35, r);
+      tone(ctx, out, 0.2, { freq: midiHz(60), gain: 0.18, attack: 0.05, hold: 0.2, decay: 0.2, type: 'triangle' });
+    },
+  }),
+
+  // --- Knockout game. -----------------------------------------------------------------------
+  'ko-bonk': def({
+    duration: 1.1, variants: 2, gain: 0.55, max: 3, range: 40, priority: 5,
+    render(ctx, out, v, r) {
+      // Cartoon "bonk" (a hollow wood block), a wobbly spring, then little stars twinkling.
+      tone(ctx, out, 0, { freq: 620 + v * 40, freqTo: 420, glide: 0.08, gain: 0.7, decay: 0.05, type: 'triangle' });
+      tone(ctx, out, 0, { freq: 1350, gain: 0.2, decay: 0.02 });
+      tone(ctx, out, 0.05, { freq: 190, gain: 0.35, attack: 0.01, hold: 0.1, decay: 0.15, vibrato: [17, 0.12] });
+      [91, 88, 93, 89].forEach((m, i) => bell(ctx, out, 0.28 + i * 0.12, midiHz(m + Math.floor(r() * 2)), 0.16, 0.28, [[1, 1], [3.01, 0.12]], i % 2 ? 0.4 : -0.4));
+    },
+  }),
+  'ko-score': def({
+    duration: 0.7, variants: 1, gain: 0.4, max: 2, priority: 5,
+    render(ctx, out, _v, r) {
+      sparkle(ctx, out, 0, [79, 84, 88], 0.08, 0.45, r);
+    },
+  }),
+  respawn: def({
+    duration: 1.0, variants: 1, gain: 0.42, max: 3, range: 35, priority: 4,
+    render(ctx, out, _v, r) {
+      tone(ctx, out, 0, { freq: 330, freqTo: 990, glide: 0.4, gain: 0.25, attack: 0.1, hold: 0.25, decay: 0.12, vibrato: [7, 0.01] });
+      sparkle(ctx, out, 0.12, [67, 72, 74, 79, 84], 0.07, 0.3, r);
+    },
+  }),
+
+  // --- Power-ups: distinct cues per ability. ------------------------------------------------
+  'pickup-speed': def({
+    duration: 0.55, variants: 1, gain: 0.42, max: 2, range: 35, priority: 4,
+    render(ctx, out, _v, r) {
+      // Zippy double sweep up.
+      tone(ctx, out, 0, { type: 'square', freq: 300, freqTo: 1200, glide: 0.12, gain: 0.12, decay: 0.04, hold: 0.1 });
+      tone(ctx, out, 0.13, { type: 'square', freq: 500, freqTo: 1800, glide: 0.12, gain: 0.12, decay: 0.06, hold: 0.1 });
+      whoosh(ctx, out, 0, 800, 4000, 0.3, 0.3, r);
+    },
+  }),
+  'pickup-jump': def({
+    duration: 0.7, variants: 1, gain: 0.38, max: 2, range: 35, priority: 4,
+    render(ctx, out) {
+      // Spring "boing".
+      tone(ctx, out, 0, { freq: 150, freqTo: 460, glide: 0.18, gain: 0.6, attack: 0.005, hold: 0.25, decay: 0.12, vibrato: [14, 0.08] });
+      tone(ctx, out, 0, { type: 'triangle', freq: 300, freqTo: 920, glide: 0.18, gain: 0.15, hold: 0.2, decay: 0.1 });
+    },
+  }),
+  'pickup-shield': def({
+    duration: 1.0, variants: 1, gain: 0.45, max: 2, range: 35, priority: 4,
+    render(ctx, out, _v, r) {
+      // A warm bubble "whoom" and a bright chime.
+      tone(ctx, out, 0, { freq: 196, freqTo: 262, glide: 0.25, gain: 0.35, attack: 0.12, hold: 0.15, decay: 0.2 });
+      tone(ctx, out, 0, { freq: 294, freqTo: 392, glide: 0.25, gain: 0.2, attack: 0.12, hold: 0.15, decay: 0.2 });
+      bell(ctx, out, 0.18, midiHz(79), 0.3, 0.5, undefined, -0.2);
+      bell(ctx, out, 0.26, midiHz(86), 0.22, 0.5, undefined, 0.2);
+      noise(ctx, out, 0, { gain: 0.08, type: 'highpass', freq: 5000, attack: 0.1, decay: 0.15, offset: r() * 1.5 });
+    },
+  }),
+  'pickup-mystery': def({
+    duration: 1.2, variants: 1, gain: 0.45, max: 2, range: 35, priority: 4,
+    render(ctx, out, _v, r) {
+      // Music-box "ta-da": an arpeggio, then the chord.
+      [72, 76, 79].forEach((m, i) => bell(ctx, out, i * 0.09, midiHz(m), 0.35, 0.35, [[1, 1], [2, 0.3], [3, 0.1]]));
+      [72, 76, 79, 84].forEach((m) => bell(ctx, out, 0.33, midiHz(m), 0.25, 0.7, [[1, 1], [2, 0.3], [3, 0.1]], (r() - 0.5) * 0.5));
+    },
+  }),
+  'powerup-end': def({
+    duration: 0.6, variants: 1, gain: 0.36, max: 2, priority: 3,
+    render(ctx, out) {
+      tone(ctx, out, 0, { freq: midiHz(76), freqTo: midiHz(74), glide: 0.1, gain: 0.4, attack: 0.02, hold: 0.06, decay: 0.07 });
+      tone(ctx, out, 0.16, { freq: midiHz(71), freqTo: midiHz(67), glide: 0.18, gain: 0.4, attack: 0.02, hold: 0.08, decay: 0.12 });
+    },
+  }),
+
+  // --- Snowballs (Phase 3.10 gameplay). -----------------------------------------------------
+  'snow-scoop': def({
+    duration: 0.45, variants: 2, gain: 0.42, max: 3, range: 25, priority: 3,
+    render(ctx, out, _v, r) {
+      // Scooping snow: a rising crunchy scrape, then two pats.
+      grains(ctx, out, 0, 0.22, 30, r, { gain: 0.35, freq: 1500, spread: 0.6, decay: 0.008 });
+      noise(ctx, out, 0, { gain: 0.3, type: 'bandpass', freq: 600, freqTo: 1600, sweep: 0.2, q: 1, attack: 0.08, decay: 0.05, offset: r() * 1.5 });
+      thump(ctx, out, 0.25, 170, 0.35, 0.03);
+      thump(ctx, out, 0.34, 190, 0.3, 0.03);
+    },
+  }),
+  refilled: def({
+    duration: 0.7, variants: 1, gain: 0.32, max: 2, priority: 3,
+    render(ctx, out, _v, r) {
+      sparkle(ctx, out, 0, [79, 83, 86], 0.07, 0.4, r);
+    },
+  }),
+  'snow-full': def({
+    duration: 0.35, variants: 1, gain: 0.26, max: 1, priority: 2,
+    render(ctx, out) {
+      tone(ctx, out, 0, { freq: midiHz(72), gain: 0.4, attack: 0.01, hold: 0.04, decay: 0.04 });
+      tone(ctx, out, 0.11, { freq: midiHz(72), gain: 0.4, attack: 0.01, hold: 0.04, decay: 0.05 });
+    },
+  }),
+  'snow-empty': def({
+    duration: 0.55, variants: 1, gain: 0.28, max: 1, priority: 2,
+    render(ctx, out) {
+      [76, 72, 69].forEach((m, i) => tone(ctx, out, i * 0.11, { freq: midiHz(m), gain: 0.4, attack: 0.01, hold: 0.03, decay: 0.05, type: 'triangle' }));
+    },
+  }),
+  toss: def({
+    duration: 0.3, variants: 3, gain: 0.36, max: 4, range: 28, priority: 3,
+    render(ctx, out, _v, r) {
+      whoosh(ctx, out, 0, 900 + r() * 200, 3000, 0.16, 0.7, r);
+      tone(ctx, out, 0, { freq: 420 + r() * 40, freqTo: 560, glide: 0.05, gain: 0.18, decay: 0.03 });
+    },
+  }),
+  'snow-puff': def({
+    duration: 0.35, variants: 4, gain: 0.34, max: 5, range: 28, priority: 2,
+    render(ctx, out, _v, r) {
+      // Soft "poof".
+      noise(ctx, out, 0, { gain: 0.6, type: 'lowpass', freq: 1400 + r() * 400, freqTo: 400, sweep: 0.15, q: 0.7, attack: 0.008, decay: 0.07, offset: r() * 1.5 });
+      grains(ctx, out, 0, 0.08, 10, r, { gain: 0.25, freq: 2200, decay: 0.006 });
+    },
+  }),
+  'snow-hit': def({
+    duration: 0.6, variants: 2, gain: 0.45, max: 3, range: 35, priority: 4,
+    render(ctx, out, _v, r) {
+      // A bigger "poof" with a playful "boop" and a sparkle; never an impact or a cry.
+      noise(ctx, out, 0, { gain: 0.7, type: 'lowpass', freq: 1800, freqTo: 500, sweep: 0.2, q: 0.8, attack: 0.006, decay: 0.09, offset: r() * 1.5 });
+      tone(ctx, out, 0, { freq: 700, freqTo: 330, glide: 0.12, gain: 0.3, decay: 0.07 });
+      sparkle(ctx, out, 0.08, [88, 91], 0.06, 0.18, r);
+    },
+  }),
+
+  // --- Snowmen (Phase 3.9.5 decorations). ---------------------------------------------------
+  'snowman-wobble': def({
+    duration: 0.65, variants: 2, gain: 0.32, max: 3, range: 30, priority: 2,
+    render(ctx, out, v, r) {
+      // A comic wobble and a soft creak of packed snow.
+      tone(ctx, out, 0, { freq: 240 + v * 30, gain: 0.3, attack: 0.04, hold: 0.25, decay: 0.12, vibrato: [6.4, 0.08], type: 'triangle' });
+      grains(ctx, out, 0.05, 0.4, 16, r, { gain: 0.18, freq: 900, spread: 0.4, q: 3, decay: 0.01 });
+    },
+  }),
+  'snowman-crack': def({
+    duration: 0.6, variants: 2, gain: 0.45, max: 3, range: 35, priority: 3,
+    render(ctx, out, _v, r) {
+      // The snowman comes apart: a crumbly "crumph".
+      grains(ctx, out, 0, 0.28, 40, r, { gain: 0.4, freq: 1300, spread: 0.8, decay: 0.01 });
+      noise(ctx, out, 0, { gain: 0.45, type: 'lowpass', freq: 500, decay: 0.12, offset: r() * 1.5 });
+      thump(ctx, out, 0.01, 95, 0.4, 0.08);
+    },
+  }),
+  'snowman-land': def({
+    duration: 0.35, variants: 3, gain: 0.4, max: 4, range: 30, priority: 2,
+    render(ctx, out, v, r) {
+      // A section of the snowman plops onto the ground.
+      thump(ctx, out, 0, 140 - v * 20, 0.6, 0.06);
+      noise(ctx, out, 0, { gain: 0.4, type: 'lowpass', freq: 900, freqTo: 300, sweep: 0.1, decay: 0.06, offset: r() * 1.5 });
+      grains(ctx, out, 0, 0.1, 12, r, { gain: 0.2, freq: 1800, decay: 0.006 });
+    },
+  }),
+  'snowman-slump': def({
+    duration: 0.9, variants: 1, gain: 0.35, max: 2, range: 30, priority: 2,
+    render(ctx, out, _v, r) {
+      grains(ctx, out, 0, 0.6, 50, r, { gain: 0.25, freq: 1100, spread: 0.6, decay: 0.012 });
+      noise(ctx, out, 0, { gain: 0.3, type: 'lowpass', freq: 350, attack: 0.05, hold: 0.2, decay: 0.15, offset: r() * 1.5 });
+    },
+  }),
+  'snowman-rebuild': def({
+    duration: 1.8, variants: 1, gain: 0.3, max: 2, range: 30, priority: 2,
+    render(ctx, out, _v, r) {
+      // Magic swirl: snow drifting back together.
+      noise(ctx, out, 0, { gain: 0.35, type: 'bandpass', freq: 400, freqTo: 2400, sweep: 1.3, q: 2, attack: 0.6, hold: 0.5, decay: 0.2, offset: r() * 1.5 });
+      tone(ctx, out, 0.2, { freq: 392, freqTo: 784, glide: 1.2, gain: 0.12, attack: 0.4, hold: 0.7, decay: 0.15, vibrato: [5, 0.01] });
+      sparkle(ctx, out, 0.3, [79, 84, 86, 91, 88, 93], 0.18, 0.14, r);
+    },
+  }),
+  'snowman-rebuilt': def({
+    duration: 1.0, variants: 1, gain: 0.32, max: 2, range: 30, priority: 2,
+    render(ctx, out, _v, r) {
+      sparkle(ctx, out, 0, [84, 88, 91, 96], 0.07, 0.35, r);
+    },
+  }),
+
+  // --- Ambience one-shots (played on the ambience channel). ---------------------------------
+  'bird-chirp': def({
+    duration: 1.4, variants: 5, gain: 0.3, max: 2, bus: 'ambience', pitch: 0.08, rate: 24000,
+    render(ctx, out, v, r) {
+      const base = 2400 + v * 350 + r() * 300;
+      const n = 2 + Math.floor(r() * 4);
+      let t = 0;
+      for (let i = 0; i < n; i++) {
+        const up = r() < 0.6;
+        const f0 = base * (up ? 0.85 : 1.25), f1 = base * (up ? 1.35 : 0.8);
+        tone(ctx, out, t, { freq: f0, freqTo: f1, glide: 0.06 + r() * 0.04, gain: 0.5, attack: 0.008, hold: 0.03, decay: 0.02, vibrato: [40 + r() * 20, 0.02] });
+        t += 0.1 + r() * 0.12;
+      }
+    },
+  }),
+  owl: def({
+    duration: 1.8, variants: 2, gain: 0.26, max: 1, bus: 'ambience', pitch: 0.03,
+    render(ctx, out, v) {
+      const f = 370 - v * 30;
+      tone(ctx, out, 0, { freq: f, freqTo: f * 0.94, glide: 0.25, gain: 0.5, attack: 0.08, hold: 0.12, decay: 0.08 });
+      tone(ctx, out, 0.55, { freq: f * 1.02, freqTo: f * 0.92, glide: 0.4, gain: 0.45, attack: 0.1, hold: 0.25, decay: 0.12 });
+      if (v === 1) tone(ctx, out, 1.15, { freq: f, freqTo: f * 0.9, glide: 0.3, gain: 0.35, attack: 0.08, hold: 0.12, decay: 0.1 });
+    },
+  }),
+  jingle: def({
+    duration: 1.4, variants: 3, gain: 0.2, max: 1, bus: 'ambience', pitch: 0.03, rate: 32000,
+    render(ctx, out, v, r) {
+      // Distant sleigh bells: a few shakes of small metallic pings.
+      const shakes = 3 + v;
+      for (let s = 0; s < shakes; s++) {
+        const t = s * 0.22 + r() * 0.03;
+        for (let i = 0; i < 6; i++) {
+          bell(ctx, out, t + r() * 0.05, 3600 + r() * 2400, 0.12, 0.09, [[1, 1], [1.47, 0.5], [2.09, 0.25]], (r() - 0.5) * 0.4);
+        }
+        noise(ctx, out, t, { gain: 0.06, type: 'highpass', freq: 6000, decay: 0.03, offset: r() * 1.5 });
+      }
+    },
+  }),
+  'town-bell': def({
+    duration: 5, variants: 3, gain: 0.22, max: 2, bus: 'ambience', pitch: 0.01,
+    render(ctx, out, v) {
+      // Distant church bell: inharmonic partials with a long ring, softened by distance.
+      const f = midiHz([55, 59, 62][v]);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2600;
+      lp.connect(out);
+      bell(ctx, lp, 0, f, 0.6, 1.6, [[0.5, 0.5], [1, 1], [1.19, 0.4], [1.5, 0.3], [2, 0.35], [2.5, 0.12], [3, 0.08]]);
+    },
+  }),
+} satisfies Record<string, SoundDef>;
+
+export type SoundId = keyof typeof SOUNDS;
+
+/** Footstep sound per surface. */
+export type StepSurface = 'asphalt' | 'grass' | 'gravel' | 'snow' | 'roof';

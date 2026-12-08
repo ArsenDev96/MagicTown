@@ -16,11 +16,17 @@
  *                    powerup:taken  TakenMessage       someone collected one (Phase 3.5, to everyone)
  *                    player:look    LookMessage        another player changed their appearance (Phase 3.8)
  *                    snowman:state  SnowmanMessage     a snowman was knocked over (Phase 3.9.5, to everyone)
+ *                    snowball:refilled RefilledMessage someone refilled at a supply point (Phase 3.10, to everyone)
+ *                    snowball:thrown ThrownMessage     someone threw a snowball (Phase 3.10, to everyone, thrower included)
+ *                    snowball:hit   SnowHitMessage     a snowball hit a player (Phase 3.10, to everyone; player:ko follows)
+ *                    snowball:count number             your snowball count, after a refused refill or throw (Phase 3.10)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
  *                    player:look    LookWire           your new appearance (Phase 3.8)
  *                    snowman:hit    number             you clicked this snowman (its id; Phase 3.9.5)
+ *                    snowball:refill number            refill at this supply point (its id; Phase 3.10)
+ *                    snowball:throw ThrowPayload       you threw a snowball (Phase 3.10)
  *
  * Movement travels as small tuples to keep the per-message JSON short.
  *
@@ -61,6 +67,16 @@
  * Snowmen (Phase 3.9.5, shared/snowmen.ts): a click sends `snowman:hit`; the server accepts it while
  * that snowman stands and the player is near it, and tells everyone when it fell ([id, ms ago]).
  * Active snowmen travel in world:init for late joiners. Purely decorative: no score.
+ *
+ * Snowballs (Phase 3.10, shared/snowballs.ts): every player's count is server state (PlayerInfo.snow,
+ * kept over a reconnect, emptied by a knockout). `snowball:refill` near a supply point fills it up;
+ * `snowball:throw` [counter, yaw, stop] spends one. The server flies the snowball itself along the
+ * shared arc from the thrower's last reported position and tags the first taggable player it meets
+ * (knockout, scores and respawn exactly like the axe). `stop` is how far the thrower's page says the
+ * snowball gets before a wall or the ground: the server doesn't know the map, so it only caps it at the
+ * range. Everyone draws the flight from snowball:thrown; misses end on their own at `stop`. Anything
+ * invalid, too fast, out of reach or without snowballs is ignored; a refused throw or refill is answered
+ * with the sender's real count (snowball:count) so its page never drifts.
  */
 
 import type { LookWire } from './cosmetics.ts';
@@ -121,6 +137,8 @@ export interface PlayerInfo {
   protect: number;
   /** ms left of each power-up ability: [speed, jump, shield, flame] (Phase 3.5/3.6); 0 = not active. */
   abilities: AbilityTimes;
+  /** Snowballs carried (Phase 3.10); missing from older servers (= 0). */
+  snow?: number;
 }
 
 /** [player id, their new appearance] (Phase 3.8). */
@@ -138,6 +156,24 @@ export type TakenMessage = [id: number, by: PlayerId, ability: AbilityKind, dura
 /** A snowman was knocked over `elapsedMs` ago (Phase 3.9.5): [snowman id, elapsed ms]. */
 export type SnowmanMessage = [id: number, elapsedMs: number];
 
+/**
+ * Client → server throw (Phase 3.10): [throw counter (only used to ignore duplicates), aim yaw
+ * (rad, the horizontal direction of the throw), metres along the path before a wall or the ground].
+ */
+export type ThrowPayload = [seq: number, yaw: number, stop: number];
+
+/**
+ * A snowball is flying (Phase 3.10): [snowball id, thrower id, thrower's throw counter, path origin
+ * x, y, z (the thrower's feet), yaw, stop (m), snowballs the thrower has left, ms since the throw].
+ */
+export type ThrownMessage = [id: number, by: PlayerId, seq: number, x: number, y: number, z: number, yaw: number, stop: number, left: number, elapsedMs: number];
+
+/** Snowball `id` hit player `victim` at (x, y, z) (Phase 3.10). A player:ko for the victim follows. */
+export type SnowHitMessage = [id: number, victim: PlayerId, x: number, y: number, z: number];
+
+/** Player `id` refilled at supply point `supply` and now carries `count` snowballs (Phase 3.10). */
+export type RefilledMessage = [id: PlayerId, supply: number, count: number];
+
 export interface WorldInit {
   you: PlayerInfo;
   /** Everyone else currently connected. */
@@ -149,6 +185,8 @@ export interface WorldInit {
   flameRange: number;
   /** Snowmen in the middle of a collapse/rebuild (Phase 3.9.5); missing from older servers. */
   snowmen?: SnowmanMessage[];
+  /** Snowballs in flight right now (Phase 3.10); missing from older servers. */
+  snowballs?: ThrownMessage[];
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -176,6 +214,10 @@ export interface ServerToClientEvents {
   'powerup:taken': (msg: TakenMessage) => void;
   'player:look': (msg: LookMessage) => void;
   'snowman:state': (msg: SnowmanMessage) => void;
+  'snowball:refilled': (msg: RefilledMessage) => void;
+  'snowball:thrown': (msg: ThrownMessage) => void;
+  'snowball:hit': (msg: SnowHitMessage) => void;
+  'snowball:count': (count: number) => void;
 }
 
 export interface ClientToServerEvents {
@@ -184,6 +226,8 @@ export interface ClientToServerEvents {
   'powerup:collect': (id: number) => void;
   'player:look': (look: LookWire) => void;
   'snowman:hit': (id: number) => void;
+  'snowball:refill': (id: number) => void;
+  'snowball:throw': (msg: ThrowPayload) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------

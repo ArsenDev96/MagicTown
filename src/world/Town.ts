@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { CollisionWorld, type BoxCollider } from './CollisionWorld';
 import { Heightfield } from './Heightfield';
+import { SurfaceMap } from './SurfaceMap';
 
 export interface ModelStats {
   fileBytes: number;
@@ -36,6 +37,8 @@ export interface Town {
   spawnYaw: number;
   stats: ModelStats;
   textures: Texture[];
+  /** What the walkable ground is made of (Phase 3.11, footstep sounds). */
+  surfaces: SurfaceMap;
 }
 
 export interface LoadProgress {
@@ -168,6 +171,7 @@ export async function loadTown(
     Math.ceil(sceneBox.max.x), Math.ceil(sceneBox.max.z),
     0.5,
   );
+  const surfaces = new SurfaceMap(heightfield.minX, heightfield.minZ, heightfield.maxX, heightfield.maxZ, heightfield.cell);
   // Keep a margin from the outer edge of the ground plane.
   const collision = new CollisionWorld({
     minX: sceneBox.min.x + 2, minZ: sceneBox.min.z + 2,
@@ -215,6 +219,7 @@ export async function loadTown(
     if (WALKABLE_GROUPS.has(group)) {
       mesh.castShadow = false;
       heightfield.rasterize(mesh);
+      surfaces.rasterize(mesh, SurfaceMap.kindOf(matName));
       return;
     }
 
@@ -247,6 +252,7 @@ export async function loadTown(
       const box = new Box3().setFromObject(mesh);
       if (box.max.y - box.min.y < STEP_HEIGHT && box.min.y < 0.5) {
         heightfield.rasterize(mesh);
+        surfaces.rasterize(mesh, 'hard'); // porch floors, plates
         mesh.castShadow = false;
         return;
       }
@@ -276,6 +282,7 @@ export async function loadTown(
   });
 
   heightfield.finalize(0);
+  surfaces.finalize();
   collision.build();
 
   // Ceiling grid for jumping (Phase 3.2): the lowest roof, overhang or canopy surface more
@@ -302,6 +309,7 @@ export async function loadTown(
     spawn,
     spawnYaw: PLAYER_SPAWN.yaw,
     textures: texList,
+    surfaces,
     stats: {
       fileBytes: buffer.byteLength,
       meshes,

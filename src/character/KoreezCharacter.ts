@@ -23,7 +23,9 @@ import {
 } from 'three';
 import { DEFAULT_LOOK, findItem, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import { SWING_DURATION_MS } from '../../shared/protocol';
+import { SNOWBALLS } from '../../shared/snowballs.ts';
 import { FLAME_EMIT } from '../fx/MagicFlames';
+import { snowballGeometry, snowballMaterial } from '../fx/snowballArt';
 import { BODY_PALETTES } from './cosmetics/bodyColors';
 import { accessoryMaterials } from './cosmetics/kit';
 import { ACCESSORY_SLOTS, accessoryModel } from './cosmetics/registry';
@@ -265,6 +267,20 @@ const AIM_PITCH = -0.04;
 /** Hand turn while aiming, so the nozzle points straight ahead rather than out to the side. */
 const AIM_YAW = 0.17;
 
+// --- Snowballs (Phase 3.10) ---------------------------------------------------------
+
+/** What the right hand holds: the Flame Blaster wins, then a snowball while any are carried, else the axe. */
+export type HeldItem = 'axe' | 'blaster' | 'snowball';
+/** Overhand throw length (s). The snowball leaves the hand at RELEASE_U. */
+export const THROW_DURATION = 0.42;
+const RELEASE_U = SNOWBALLS.releaseMs / 1000 / THROW_DURATION;
+// Throw keyframes over u ∈ [0, 1]: quick wind-up (arm up and back, body twists away), the arm
+// whips forward through the release, follow-through down in front, then recovery.
+const K_THROW_ARM = [0, -0.9, 0.17, -3.0, RELEASE_U, -1.55, 0.42, -0.45, 0.6, -0.65];
+const K_THROW_SPLAY = [0, -0.42, 0.17, -0.62, RELEASE_U, -0.3, 0.6, -0.36];
+const K_THROW_TWIST = [0, 0, 0.17, 0.38, 0.34, -0.26, 0.62, -0.1, 1, 0];
+const K_THROW_LEAN = [0, 0, 0.17, -0.12, 0.34, 0.17, 0.62, 0.06, 1, 0];
+
 export class KoreezCharacter implements CharacterView {
   readonly object = new Group();
   walkSpeedRef = 4.2;
@@ -282,8 +298,16 @@ export class KoreezCharacter implements CharacterView {
   /** Holds the Flame Blaster in the same hand (built on first use). */
   private readonly blasterPivot = new Group();
   private nozzle: Object3D | null = null;
-  /** 0 = axe in hand, 1 = Flame Blaster in hand; in between while swapping. */
-  private gadget = 0;
+  /** Holds a snowball in the same hand (Phase 3.10, built on first use). */
+  private readonly snowballPivot = new Group();
+  private snowballMesh: Mesh | null = null;
+  /**
+   * Item in hand (popping in, or fully in once `swap` reaches 1) and the one shrinking away during a
+   * swap. `swap` 0 → 0.5: the old item shrinks; 0.5 → 1: the new one pops in.
+   */
+  private held: HeldItem = 'axe';
+  private prevHeld: HeldItem = 'axe';
+  private swap = 1;
   /** How far the arm is raised into the aiming pose (eased; follows the flame puffs). */
   private aim = 0;
   private down = false;
@@ -304,6 +328,17 @@ export class KoreezCharacter implements CharacterView {
   /** Highest point of the worn accessories above the feet (m), with room for the animations; 0 = none. */
   accessoryTop = 0;
 
+  /**
+   * Sound cues (Phase 3.11), counted by the animation itself so the sounds match what is drawn,
+   * for the local and remote characters alike: a foot meets the ground (twice per stride cycle,
+   * while walking on the ground), a jump takes off, the character lands (`landSpeed`: m/s down).
+   * Listeners compare the counters with the last values they saw.
+   */
+  steps = 0;
+  jumps = 0;
+  landings = 0;
+  landSpeed = 0;
+  private stepIndex = 0;
   private phase = 0;
   private walk = 0;
   /** Jump / sprint animation state (Phase 3.2). */
@@ -410,6 +445,10 @@ export class KoreezCharacter implements CharacterView {
     this.blasterPivot.rotation.set(BLASTER_REST, 0, 0.42);
     this.blasterPivot.visible = false;
     this.armR.add(this.blasterPivot);
+    // Snowball (Phase 3.10) cupped in the same hand, a little in front of it.
+    this.snowballPivot.position.set(0, -0.255, 0.03);
+    this.snowballPivot.visible = false;
+    this.armR.add(this.snowballPivot);
 
     // Legs: pivot at hip, rounded feet.
     for (const [leg, side] of [[this.legL, 1], [this.legR, -1]] as const) {
@@ -515,7 +554,7 @@ export class KoreezCharacter implements CharacterView {
    * False when the gadget is not in hand. Uses the pose from the latest `update`.
    */
   flameOrigin(pos: Vector3, dir: Vector3): boolean {
-    if (!this.nozzle || !this.blasterPivot.visible || this.gadget < 0.75 || this.down) return false;
+    if (!this.nozzle || !this.blasterPivot.visible || this.held !== 'blaster' || this.swap < 0.75 || this.down) return false;
     this.nozzle.updateWorldMatrix(true, false);
     const e = this.nozzle.matrixWorld.elements;
     pos.set(e[12], e[13], e[14]);
@@ -524,30 +563,48 @@ export class KoreezCharacter implements CharacterView {
   }
 
   /** Which accessory is in hand (tests and debugging). */
-  get accessory(): 'axe' | 'blaster' | 'swapping' {
-    return this.gadget <= 0 ? 'axe' : this.gadget >= 1 ? 'blaster' : 'swapping';
+  get accessory(): HeldItem | 'swapping' {
+    return this.swap < 1 ? 'swapping' : this.held;
   }
 
-  /** Swaps the axe and the Flame Blaster (shrink, then pop in with a little overshoot). */
-  private updateGadget(state: PlayerState, dt: number): void {
-    const target = state.blaster > 0 ? 1 : 0;
-    if (this.gadget === target) return;
-    // Knocked out (hidden): swap at once instead of animating unseen.
-    const step = state.down ? 1 : dt / GADGET_SWAP;
-    this.gadget = target > this.gadget ? Math.min(1, this.gadget + step) : Math.max(0, this.gadget - step);
-    if (this.gadget > 0 && !this.nozzle) {
+  /**
+   * Swaps what the hand holds (shrink the old item, then pop the new one in with a little overshoot):
+   * the Flame Blaster while it lasts, else a snowball while any are carried (and until a throw that
+   * used the last one has finished), else the axe.
+   */
+  private updateItems(state: PlayerState, dt: number): void {
+    const throwing = this.held === 'snowball' && state.throwTime < THROW_DURATION;
+    const target: HeldItem = state.blaster > 0 ? 'blaster' : state.snowballs > 0 || throwing ? 'snowball' : 'axe';
+    if (target !== this.held) {
+      if (this.swap < 0.5 && target === this.prevHeld) this.swap = 1; // changed its mind while the old one was shrinking
+      else if (this.swap >= 0.5) { this.prevHeld = this.held; this.swap = 0; }
+      this.held = target;
+    }
+    if (this.swap < 1) {
+      // Knocked out (hidden): swap at once instead of animating unseen.
+      this.swap = state.down ? 1 : Math.min(1, this.swap + dt / GADGET_SWAP);
+      if (this.swap >= 1) this.prevHeld = this.held;
+    }
+    if ((this.held === 'blaster' || this.prevHeld === 'blaster') && !this.nozzle) {
       const b = createFlameBlaster();
       this.blasterPivot.add(b.object);
       this.nozzle = b.nozzle;
     }
-    const g = this.gadget;
-    const axe = 1 - smooth(0, 0.5, g);
-    const pop = smooth(0.5, 1, g);
-    const blaster = pop + 0.25 * Math.sin(pop * Math.PI); // swells a little past full size, then settles
-    this.axePivot.visible = axe > 0.001;
-    this.axePivot.scale.setScalar(Math.max(0.001, axe));
-    this.blasterPivot.visible = blaster > 0.001;
-    this.blasterPivot.scale.setScalar(Math.max(0.001, blaster));
+    if ((this.held === 'snowball' || this.prevHeld === 'snowball') && !this.snowballMesh) {
+      this.snowballMesh = new Mesh(snowballGeometry(), snowballMaterial());
+      this.snowballMesh.scale.setScalar(SNOWBALLS.radius / CHARACTER_SCALE);
+      this.snowballMesh.castShadow = false;
+      this.snowballPivot.add(this.snowballMesh);
+    }
+    const pop = smooth(0.5, 1, this.swap);
+    const popIn = pop + 0.25 * Math.sin(pop * Math.PI); // swells a little past full size, then settles
+    const shrink = 1 - smooth(0, 0.5, this.swap);
+    const scaleOf = (item: HeldItem) => (item === this.held ? popIn : item === this.prevHeld ? shrink : 0);
+    for (const [item, pivot] of [['axe', this.axePivot], ['blaster', this.blasterPivot], ['snowball', this.snowballPivot]] as const) {
+      const k = scaleOf(item);
+      pivot.visible = k > 0.001;
+      pivot.scale.setScalar(Math.max(0.001, k));
+    }
   }
 
   update(state: PlayerState, dt: number): void {
@@ -564,10 +621,13 @@ export class KoreezCharacter implements CharacterView {
       // squash here instead, since the crouch happens before their first airborne message.
       this.takeoffKick = this.lastCrouch > 0 ? 0 : 1;
       this.takeoffT = 0;
+      if (state.vy > 1) this.jumps++; // a jump, not stepping off a ledge
     }
     if (!airborne && this.wasAirborne) {
       this.landT = 0;
       this.landAmp = Math.min(1, Math.max(0.35, -this.lastVy / 6)); // harder landings squash more
+      this.landSpeed = Math.max(0, -this.lastVy);
+      this.landings++;
     }
     this.wasAirborne = airborne;
     this.lastVy = state.vy;
@@ -585,16 +645,25 @@ export class KoreezCharacter implements CharacterView {
     // One stride cycle (two steps) per ~1.1 m travelled (longer strides when sprinting, so the
     // cadence rises ~1.3x rather than 1.55x): feet don't slide. Legs pause in the air.
     if (!airborne) this.phase = (this.phase + (speed * dt * Math.PI * 2) / (1.1 + 0.35 * sp)) % (Math.PI * 200);
+    // A foot is planted at the low point of the bob (phase = π/2 + kπ): one footstep per crossing.
+    const stepIndex = Math.floor(this.phase / Math.PI - 0.5);
+    if (stepIndex !== this.stepIndex) {
+      this.stepIndex = stepIndex;
+      if (!airborne && !state.down && speed > 0.6 && this.walk > 0.3) this.steps++;
+    }
     this.time += dt;
     this.down = state.down;
-    this.updateGadget(state, dt);
+    this.updateItems(state, dt);
     // With the Flame Blaster in hand the click puffs a flame (aiming pose) instead of a chop.
-    const holding = this.gadget >= 0.5;
+    const holding = this.held === 'blaster' && this.swap >= 0.5;
     const puffing = holding && state.swingTime < FLAME_EMIT;
     this.aim = damp(this.aim, puffing ? 1 : 0, puffing ? 18 : 7, dt);
     const swingU = state.swingTime / SWING_DURATION;
     const swinging = swingU < 1 && !holding;
-    this.idleTime = speed < 0.05 && !swinging && !airborne ? this.idleTime + dt : 0;
+    // Snowball throw (Phase 3.10): only with a snowball in hand.
+    const throwU = state.throwTime / THROW_DURATION;
+    const throwingNow = throwU < 1 && this.held === 'snowball';
+    this.idleTime = speed < 0.05 && !swinging && !throwingNow && !airborne ? this.idleTime + dt : 0;
 
     const w = this.walk;
     const s = Math.sin(this.phase);
@@ -684,8 +753,25 @@ export class KoreezCharacter implements CharacterView {
       this.bodyPivot.scale.y -= q * 0.075;
       this.leafPivot.rotation.z += q * 0.35;
       squint = q > 0.4;
-    } else {
+    } else if (!throwingNow) {
       this.bodyPivot.rotation.y = 0;
+    }
+
+    // Overhand snowball throw: the arm winds up behind the head, whips forward through the release
+    // and follows through; the body twists into it. The snowball leaves the hand at the release and
+    // a new one appears in the hand at the end (if any are left).
+    if (throwingNow) {
+      const u = throwU;
+      const k = smooth(0, 0.1, u) * (1 - smooth(0.6, 1, u));
+      this.armR.rotation.x += (curve(K_THROW_ARM, u) - this.armR.rotation.x) * k;
+      this.armR.rotation.z += (curve(K_THROW_SPLAY, u) - this.armR.rotation.z) * k;
+      this.bodyPivot.rotation.y = curve(K_THROW_TWIST, u);
+      this.bodyPivot.rotation.x += curve(K_THROW_LEAN, u);
+      if (u >= RELEASE_U && this.snowballPivot.visible) {
+        const again = state.snowballs > 0 ? smooth(0.72, 1, u) : 0;
+        this.snowballPivot.visible = again > 0.001;
+        this.snowballPivot.scale.setScalar(Math.max(0.001, again * this.snowballPivot.scale.x));
+      }
     }
 
     // Flame Blaster puff: the right arm comes up to point the gadget forward, which stays level

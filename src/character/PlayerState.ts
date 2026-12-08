@@ -38,6 +38,13 @@ export interface PlayerState {
    * replaces the axe, and a swing (`swingTime`) is shown as a flame puff instead of a chop.
    */
   blaster: number;
+  /**
+   * Snowballs (Phase 3.10): how many are carried (while any are, and no Flame Blaster, one is held
+   * in the throwing hand instead of the axe), and seconds since the last throw started (same
+   * convention as `swingTime`: NO_SWING = none).
+   */
+  snowballs: number;
+  throwTime: number;
 }
 
 /** `swingTime` value meaning "no swing in progress". */
@@ -60,6 +67,8 @@ export function createPlayerState(id: string, x: number, y: number, z: number, y
     ground: y,
     crouch: 0,
     blaster: 0,
+    snowballs: 0,
+    throwTime: NO_SWING,
   };
 }
 
@@ -81,5 +90,7 @@ export function serializePlayerState(s: PlayerState): PlayerState {
     ground: s.ground,
     crouch: s.crouch,
     blaster: s.blaster,
+    snowballs: s.snowballs,
+    throwTime: s.throwTime,
   };
 }

@@ -9,6 +9,7 @@
  * MAX_POWERUPS (power-ups lying in the town at once, default from shared/powerups.ts),
  * POWERUP_KINDS (testing: only these collectible kinds appear, e.g. "flame,mystery"; default all),
  * FLAME_RANGE (the Flame Blaster's tagging reach in m, for balancing; default from shared/powerups.ts).
+ * Snowball balance (Phase 3.10: range, speed, capacity, cooldowns) is in shared/snowballs.ts.
  */
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -50,6 +51,7 @@ import {
   parseResume,
   parseSession,
   parseSwing,
+  wrapAngle,
   type ClientToServerEvents,
   type CollectibleMessage,
   type KnockoutMessage,
@@ -57,13 +59,18 @@ import {
   type MovedMessage,
   type PlayerId,
   type PlayerInfo,
+  type RefilledMessage,
   type RespawnMessage,
   type ServerToClientEvents,
+  type SnowHitMessage,
+  type ThrownMessage,
   type SwungMessage,
   type SnowmanMessage,
   type TakenMessage,
 } from '../shared/protocol.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
+import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
+import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 
 const DEV = process.argv.includes('--dev');
 const HOST = process.env.HOST ?? (DEV ? '127.0.0.1' : '0.0.0.0');
@@ -207,6 +214,10 @@ interface PlayerRecord {
   lookAt: number;
   lookPending: LookWire | null;
   lookTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Snowballs (Phase 3.10; the count itself is `info.snow`): last throw counter seen, when the last throw and refill were accepted (ms). */
+  throwSeq: number;
+  throwAt: number;
+  refillAt: number;
 }
 
 /** What a page keeps when it drops and reconnects (or refreshes) within RESERVATION_MS. */
@@ -222,6 +233,8 @@ interface Reservation {
   respawnAt: number;
   /** Ability end times (ms): they keep running while away, so a reconnect never extends them. */
   abilityUntil: AbilityTimes;
+  /** Snowballs carried (Phase 3.10): kept, like the scores. */
+  snow: number;
 }
 
 /** Nickname, appearance and scores kept for a page that drops and reconnects within this window. */
@@ -421,6 +434,7 @@ function knockout(rec: PlayerRecord, best: PlayerRecord, now: number): void {
   a.ko++;
   v.out++;
   v.vx = 0; v.vz = 0; v.vy = 0;
+  v.snow = 0; // a knockout empties the snowball pockets (clients do the same on player:ko)
   best.respawnAt = now + RESPAWN_MS;
   best.protectUntil = 0;
   clearAbilities(best);
@@ -527,6 +541,99 @@ function canReach(info: PlayerInfo, s: (typeof POWERUP_POINTS)[number]): boolean
   return Math.hypot(info.x - s.x, info.z - s.z) <= COLLECTIBLES.serverReach && dy >= -COLLECTIBLES.serverBelow && dy <= COLLECTIBLES.serverAbove;
 }
 
+// --- Snowballs (Phase 3.10): the server flies every snowball and decides hits ---------------
+
+/** A snowball in flight. Its path: from the thrower's feet (ox, oy, oz) offset to the throwing hand, along (dx, dz). */
+interface Flight {
+  id: number;
+  owner: PlayerRecord;
+  seq: number;
+  ox: number; oy: number; oz: number;
+  yaw: number;
+  /** Start of the path line (the hand's side offset applied) and its direction (unit). */
+  bx: number; bz: number;
+  dx: number; dz: number;
+  /** Metres along the path where it ends (wall or ground, as the thrower's page measured it; at most the range). */
+  stop: number;
+  /** When the throw arrived and when the snowball leaves the hand (ms). */
+  thrownAt: number;
+  releaseAt: number;
+  /** Metres along the path already checked for hits. */
+  s: number;
+}
+
+const flights = new Map<number, Flight>();
+let nextFlightId = 1;
+let flightTimer: ReturnType<typeof setInterval> | undefined;
+
+function thrownMessage(f: Flight, now: number): ThrownMessage {
+  return [f.id, f.owner.info.id, f.seq, f.ox, f.oy, f.oz, f.yaw, f.stop, f.owner.info.snow ?? 0, now - f.thrownAt];
+}
+
+/**
+ * The first taggable player (not the thrower) the snowball meets between `s0` and `s1` metres
+ * along its path: its centre within hitRadius of the path (horizontally) and the snowball at body
+ * height there. Swept, so a fast snowball never skips anyone between two ticks. Latest reported
+ * positions, like the axe and the flame.
+ */
+function flightTarget(f: Flight, s0: number, s1: number, now: number): { p: PlayerRecord; s: number } | null {
+  let best: PlayerRecord | null = null;
+  let bestS = Infinity;
+  const handY = f.oy + SNOWBALLS.handUp;
+  for (const p of players.values()) {
+    if (p === f.owner || !taggable(p, now) || p.info.seq < 0) continue;
+    const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, handY, s0, s1, p.info.x, p.info.y, p.info.z);
+    if (s < 0 || s >= bestS) continue;
+    best = p;
+    bestS = s;
+  }
+  return best ? { p: best, s: bestS } : null;
+}
+
+/** Advances every snowball to now: hits end it (one knockout per snowball), the end of its path removes it. */
+function flightTick(): void {
+  const now = Date.now();
+  for (const f of flights.values()) {
+    if (players.get(f.owner.info.id) !== f.owner) { flights.delete(f.id); continue; } // thrower left: no one to score
+    if (now < f.releaseAt) continue;
+    const s1 = Math.min(f.stop, SNOWBALLS.handAhead + (SNOWBALLS.speed * (now - f.releaseAt)) / 1000);
+    const hit = flightTarget(f, f.s, s1, now);
+    if (hit) {
+      flights.delete(f.id); // synchronous: never scores twice
+      const x = f.bx + f.dx * hit.s, z = f.bz + f.dz * hit.s;
+      const msg: SnowHitMessage = [f.id, hit.p.info.id, x, f.oy + SNOWBALLS.handUp + snowballHeight(hit.s), z];
+      io.emit('snowball:hit', msg);
+      knockout(f.owner, hit.p, now);
+      continue;
+    }
+    f.s = s1;
+    if (s1 >= f.stop || now - f.releaseAt > SNOWBALL_MAX_FLIGHT_S * 1000 + 100) flights.delete(f.id);
+  }
+  if (flights.size === 0) {
+    clearInterval(flightTimer);
+    flightTimer = undefined;
+  }
+}
+
+function launch(rec: PlayerRecord, seq: number, yaw: number, stop: number, now: number): Flight {
+  const a = rec.info;
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  // The character's +x is (cos yaw, -sin yaw); the throwing hand is on its right (handSide < 0).
+  const f: Flight = {
+    id: nextFlightId++, owner: rec, seq, ox: a.x, oy: a.y, oz: a.z, yaw,
+    bx: a.x + Math.cos(yaw) * SNOWBALLS.handSide, bz: a.z - Math.sin(yaw) * SNOWBALLS.handSide,
+    dx, dz, stop: Math.max(SNOWBALLS.handAhead, stop), thrownAt: now, releaseAt: now + SNOWBALLS.releaseMs, s: SNOWBALLS.handAhead,
+  };
+  flights.set(f.id, f);
+  flightTimer ??= setInterval(flightTick, SNOWBALLS.tickMs);
+  return f;
+}
+
+/** Snowball flights in progress, for late joiners. */
+function activeFlights(now: number): ThrownMessage[] {
+  return [...flights.values()].map((f) => thrownMessage(f, now));
+}
+
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(http, {
   path: '/socket.io',
   serveClient: false,
@@ -563,7 +670,7 @@ io.on('connection', (socket) => {
       if (p.session === session) {
         reserved = {
           name: p.info.name, requested: p.requested, look: p.lookPending ?? p.info.look, ko: p.info.ko, out: p.info.out,
-          respawnAt: p.respawnAt, abilityUntil: [...p.abilityUntil],
+          respawnAt: p.respawnAt, abilityUntil: [...p.abilityUntil], snow: p.info.snow ?? 0,
         };
         p.socket.disconnect(true);
       }
@@ -601,6 +708,8 @@ io.on('connection', (socket) => {
     down: 0,
     protect: 0,
     abilities: [0, 0, 0, 0],
+    // Snowballs carried before a refresh or a dropped connection are kept (none if knocked out meanwhile).
+    snow: reserved && reserved.respawnAt === 0 ? Math.min(SNOWBALLS.capacity, reserved.snow) : 0,
   };
   const now = Date.now();
   const others = [...players.values()].map((p) => wire(p, now));
@@ -609,6 +718,7 @@ io.on('connection', (socket) => {
     respawnAt: 0, protectUntil: 0, respawnTimer: undefined,
     flameFrom: 0, flameUntil: 0, flameReach: 0, flameTagged: false, flameTimer: undefined,
     lookAt: 0, lookPending: null, lookTimer: undefined,
+    throwSeq: -1, throwAt: 0, refillAt: 0,
     // Abilities picked up before a refresh or a dropped connection keep their original end times.
     abilityUntil: reserved ? [...reserved.abilityUntil] : [0, 0, 0, 0],
   };
@@ -627,6 +737,7 @@ io.on('connection', (socket) => {
     powerups: [...collectibles.values()].map(collectibleMessage),
     flameRange: FLAME_RANGE,
     snowmen: activeSnowmen(now),
+    snowballs: activeFlights(now),
   });
   socket.broadcast.emit('player:joined', wire(rec, now));
   io.emit('world:count', players.size);
@@ -755,6 +866,56 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Snowballs (Phase 3.10). Refill: a placed player in play, near the supply point (by the last
+  // reported position, with some slack), not full, at most once per refillMinIntervalMs. Throw: a
+  // new throw counter, in play, at least one snowball, not faster than throwMinIntervalMs. Malformed
+  // payloads and unknown ids are ignored silently; any other refusal is answered with the real count.
+  socket.on('snowball:refill', (payload) => {
+    try {
+      const now = Date.now();
+      if (!takeToken(now)) return;
+      const sid = parseSupplyId(payload, SNOWBALL_POINTS.length);
+      if (sid === null || players.get(id) !== rec || info.seq < 0) return;
+      const spot = SNOWBALL_POINTS[sid];
+      const near = Math.hypot(info.x - spot.x, info.z - spot.z) <= SNOWBALLS.supplyReach + SNOWBALLS.supplySlack
+        && Math.abs(info.y - spot.y) <= SNOWBALLS.supplyRise + 0.3;
+      const snow = info.snow ?? 0;
+      if (rec.respawnAt > 0 || !near || snow >= SNOWBALLS.capacity || now - rec.refillAt < SNOWBALLS.refillMinIntervalMs) {
+        socket.emit('snowball:count', snow);
+        return;
+      }
+      rec.refillAt = now;
+      info.snow = SNOWBALLS.capacity;
+      const msg: RefilledMessage = [id, sid, info.snow];
+      io.emit('snowball:refilled', msg);
+    } catch (err) {
+      console.warn(`[mp] bad message from #${id}:`, err);
+    }
+  });
+
+  socket.on('snowball:throw', (payload) => {
+    try {
+      const now = Date.now();
+      if (!takeToken(now)) return;
+      const parsed = parseThrow(payload);
+      if (!parsed || players.get(id) !== rec || info.seq < 0) return;
+      const [seq, yaw, stop] = parsed;
+      if (seq <= rec.throwSeq) return; // duplicate or out of date
+      rec.throwSeq = seq;
+      const snow = info.snow ?? 0;
+      if (rec.respawnAt > 0 || snow <= 0 || now - rec.throwAt < SNOWBALLS.throwMinIntervalMs) {
+        socket.emit('snowball:count', snow);
+        return;
+      }
+      info.snow = snow - 1;
+      rec.throwAt = now;
+      rec.protectUntil = 0; // throwing ends your own spawn protection, like swinging (clients do the same)
+      io.emit('snowball:thrown', thrownMessage(launch(rec, seq, wrapAngle(yaw), stop, now), now));
+    } catch (err) {
+      console.warn(`[mp] bad message from #${id}:`, err);
+    }
+  });
+
   socket.on('disconnect', (reason) => {
     if (players.get(id) !== rec) return;
     players.delete(id);
@@ -763,7 +924,7 @@ io.on('connection', (socket) => {
     if (session) {
       reservations.set(session, {
         name: info.name, requested, look: rec.lookPending ?? info.look, ko: info.ko, out: info.out, respawnAt: rec.respawnAt,
-        abilityUntil: [...rec.abilityUntil], until: Date.now() + RESERVATION_MS,
+        abilityUntil: [...rec.abilityUntil], snow: info.snow ?? 0, until: Date.now() + RESERVATION_MS,
       });
     }
     io.emit('player:left', id);

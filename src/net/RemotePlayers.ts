@@ -97,6 +97,9 @@ class RemotePlayer {
   readonly effects = new AbilityEffects();
   /** Flame Blaster puffs (Phase 3.6). */
   readonly flame = createFlameEmitter();
+  /** Snowballs carried (Phase 3.10) and when the latest throw arrived (local s). */
+  snow = 0;
+  throwAt = -NO_SWING;
 
   /** Label state (Phase 3.7): displayed at all, on screen last frame, behind an obstacle. */
   labelShown = false;
@@ -135,6 +138,8 @@ class RemotePlayer {
     this.state.swingTime = NO_SWING;
     this.down = info.down > 0;
     this.protectUntil = info.protect > 0 ? now + info.protect / 1000 : 0;
+    this.snow = info.snow ?? 0;
+    this.throwAt = -NO_SWING;
     for (let i = 0; i < this.abilityUntil.length; i++) {
       const left = info.abilities?.[i] ?? 0;
       this.abilityUntil[i] = left > 0 ? now + left / 1000 : 0;
@@ -269,13 +274,27 @@ export class RemotePlayers {
     r.tvy = m[8] ?? 0;
   }
 
-  /** Starts a remote player's swing animation now (the message arrives ~one network delay late). */
-  applySwing(m: SwungMessage, now: number): void {
+  /**
+   * Starts a remote player's swing animation now (the message arrives ~one network delay late).
+   * Returns false for an unknown player, a duplicate or an out-of-date swing (nothing to show).
+   */
+  applySwing(m: SwungMessage, now: number): boolean {
     const r = this.players.get(m[0]);
-    if (!r || m[1] <= r.swingSeq) return; // unknown player, duplicate or out of date
+    if (!r || m[1] <= r.swingSeq) return false;
     r.swingSeq = m[1];
     r.swingAt = now;
     r.protectUntil = 0; // swinging ends spawn protection (the server does the same)
+    return true;
+  }
+
+  /** Whether remote player `id` has ability `index` (ABILITY_KINDS order) at `now`. */
+  hasAbility(id: PlayerId, index: number, now: number): boolean {
+    return (this.players.get(id)?.abilityUntil[index] ?? 0) > now;
+  }
+
+  /** Visits every remote character in play (Phase 3.11: their footsteps, jumps and landings). */
+  forEachCharacter(visit: (c: { id: number; character: KoreezCharacter; state: PlayerState }) => void): void {
+    for (const r of this.players.values()) if (!r.down) visit(r);
   }
 
   /** Where a remote player is displayed (null if unknown). */
@@ -289,6 +308,7 @@ export class RemotePlayers {
     if (!r) return null;
     r.down = true;
     r.protectUntil = 0;
+    r.snow = 0; // a knockout empties the snowball pockets
     r.abilityUntil.fill(0); // abilities end when tagged
     r.tvx = r.tvz = 0;
     return r.state.position;
@@ -320,6 +340,36 @@ export class RemotePlayers {
   setLook(id: PlayerId, look: Look): void {
     this.players.get(id)?.setLook(look);
   }
+
+  /** Snowballs (Phase 3.10): a remote player's count changed (refill, or the server's word). */
+  setSnow(id: PlayerId, count: number): void {
+    const r = this.players.get(id);
+    if (r) r.snow = count;
+  }
+
+  /** A remote player threw a snowball (arrived now, `elapsed` s after the throw): the throw plays, they have `left`. */
+  applyThrow(id: PlayerId, left: number, now: number, elapsed: number): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    r.snow = left;
+    r.throwAt = now - elapsed;
+    r.protectUntil = 0; // throwing ends spawn protection (the server does the same)
+  }
+
+  /**
+   * Visits every remote player a snowball could hit right now (Phase 3.10, for drawing hits): in
+   * play, not protected, not shielded; `skip` (the thrower) excluded. Feet positions as displayed.
+   */
+  forEachTarget(skip: PlayerId, now: number, visit: (t: { id: number; x: number; y: number; z: number }) => void): void {
+    const t = this.target;
+    for (const r of this.players.values()) {
+      if (r.id === skip || r.down || r.protectUntil > now || r.abilityUntil[2] > now) continue;
+      t.id = r.id; t.x = r.state.position.x; t.y = r.state.position.y; t.z = r.state.position.z;
+      visit(t);
+    }
+  }
+
+  private readonly target = { id: 0, x: 0, y: 0, z: 0 };
 
   /** A remote player got a power-up ability (index in ABILITY_KINDS) until `until` (local s). */
   setAbility(id: PlayerId, index: number, until: number): void {
@@ -423,6 +473,8 @@ export class RemotePlayers {
       s.protectTime = Math.max(0, r.protectUntil - now);
       const u = r.abilityUntil;
       s.blaster = Math.max(0, u[3] - now);
+      s.snowballs = r.snow;
+      s.throwTime = Math.min(now - r.throwAt, NO_SWING);
       r.updateLabelLift(now);
       r.character.update(s, dt);
       r.effects.update(s, u[0] - now, u[1] - now, u[2] - now, now);
@@ -498,7 +550,7 @@ export class RemotePlayers {
   }
 
   /** Debug/test view of the remote players. */
-  describe(): { id: PlayerId; name: string; look: Look; accessoryTop: number; x: number; y: number; z: number; yaw: number; speed: number; anim: string; label: boolean; labelOpacity: number; labelScale: number; labelHeight: number; swingSeq: number; swingTime: number; down: boolean; visible: boolean; protectTime: number; airborne: boolean; vy: number; abilities: number[]; effects: { bubble: boolean; badges: number }; accessory: string; flaming: boolean }[] {
+  describe(): { id: PlayerId; name: string; look: Look; accessoryTop: number; x: number; y: number; z: number; yaw: number; speed: number; anim: string; label: boolean; labelOpacity: number; labelScale: number; labelHeight: number; swingSeq: number; swingTime: number; down: boolean; visible: boolean; protectTime: number; airborne: boolean; vy: number; abilities: number[]; effects: { bubble: boolean; badges: number }; accessory: string; flaming: boolean; snow: number }[] {
     return [...this.players.values()].map((r) => ({
       id: r.id,
       name: r.label.textContent ?? '',
@@ -525,6 +577,7 @@ export class RemotePlayers {
       effects: r.effects.describe(),
       accessory: r.character.accessory,
       flaming: r.flame.level > 0.5,
+      snow: r.snow,
     }));
   }
 }

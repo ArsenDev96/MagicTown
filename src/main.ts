@@ -1,12 +1,12 @@
 import './style.css';
-import { PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3 } from 'three';
+import { Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3 } from 'three';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
 import { KoreezCharacter } from './character/KoreezCharacter';
 import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
 import { applyPreset, PRESETS, type Look } from '../shared/cosmetics.ts';
 import { PlayerController } from './character/PlayerController';
-import { createPlayerState, serializePlayerState } from './character/PlayerState';
+import { createPlayerState, NO_SWING, serializePlayerState } from './character/PlayerState';
 import { KeyboardInput } from './controls/KeyboardInput';
 import { MouseInput } from './controls/MouseInput';
 import { AdaptiveQuality, type AdaptiveConfig } from './core/AdaptiveQuality';
@@ -21,6 +21,11 @@ import {
 } from './core/quality';
 import { RenderContext } from './core/RenderContext';
 import { ABILITY_KINDS, COLLECTIBLES, POWERUPS } from '../shared/powerups.ts';
+import { wrapAngle } from '../shared/protocol';
+import { SNOWBALLS, snowballHeight } from '../shared/snowballs.ts';
+import { Snowballs, type SnowTarget } from './fx/Snowballs';
+import { snowballGeometry, snowballMaterial } from './fx/snowballArt';
+import { SnowballSupplies } from './world/SnowballSupplies';
 import { AbilityEffects } from './fx/AbilityEffects';
 import { Collectibles } from './fx/Collectibles';
 import { createFlameEmitter, MagicFlames } from './fx/MagicFlames';
@@ -45,6 +50,10 @@ import { EveningTown } from './world/atmosphere/EveningTown';
 import { FX } from './world/atmosphere/glowFx';
 import { Snowfall } from './world/atmosphere/Snowfall';
 import { SettingToggle } from './ui/SettingToggle';
+import { AudioSettingsStore } from './audio/audioSettings';
+import { GameAudio } from './audio/GameAudio';
+import { SOUNDS, type SoundId } from './audio/sounds';
+import { AudioSettingsPanel, bindMuteButton } from './ui/AudioSettingsPanel';
 import { loadTownWithFallback, MissingAssetError, setTextureAnisotropy, type Town } from './world/Town';
 
 const BASE = import.meta.env.BASE_URL;
@@ -115,6 +124,17 @@ async function start(): Promise<void> {
   scene.add(town.root);
   console.info('[Koreez Town] map', mapUrl, town.stats);
 
+  // Audio (Phase 3.11): starts silent; the first click, tap or key press turns it on (browser
+  // autoplay rules). Settings are saved on this computer. If Web Audio is missing or fails, the
+  // game simply has no sound.
+  const audioStore = new AudioSettingsStore();
+  const audio = new GameAudio(audioStore, { surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
+  bindMuteButton(document.getElementById('mute-btn') as HTMLButtonElement, audioStore);
+  const audioPanels = [
+    new AudioSettingsPanel(document.getElementById('cz-audio-panel')!, document.getElementById('cz-audio') as HTMLButtonElement, audioStore),
+    new AudioSettingsPanel(document.getElementById('esc-audio-panel')!, document.getElementById('esc-audio') as HTMLButtonElement, audioStore),
+  ];
+
   // Seasonal environment (Phase 3.9): Christmas Town is a local, reversible visual layer over the
   // same town (same geometry, collisions and multiplayer state). Switched live, never reloads.
   // Phase 3.9.3–3.9.4: snowfall with Winter Mode, and an independent Evening Mode (blue-hour
@@ -125,6 +145,10 @@ async function start(): Promise<void> {
   scene.add(snow.object);
   const evening = new EveningTown(town);
   scene.add(evening.object);
+  // Snowball supply points (Phase 3.10): same spots and function in both looks; Winter Mode only
+  // changes how they're drawn (snow piles or supply crates).
+  const supplies = new SnowballSupplies(town.heightfield);
+  scene.add(supplies.object);
   const winterToggle = new SettingToggle('winter-toggle', ['esc-winter', 'cz-winter']);
   const eveningToggle = new SettingToggle('evening-toggle', ['esc-evening', 'cz-evening']);
   let environment: EnvironmentId = initialEnvironment();
@@ -133,9 +157,11 @@ async function start(): Promise<void> {
     environment = next;
     christmas.setEnabled(next === 'christmas');
     snow.setEnabled(next === 'christmas');
+    supplies.setWinter(next === 'christmas');
     env.setLook(next, eveningOn, instant);
     ctx.renderer.shadowMap.needsUpdate = true; // cached shadows: roof snow and decorations change
     winterToggle.set(next === 'christmas');
+    audio.setScene(next, eveningOn); // ambience and music crossfade
     if (save) saveEnvironment(next);
   };
   const setEvening = (on: boolean, save: boolean, instant = false) => {
@@ -147,6 +173,7 @@ async function start(): Promise<void> {
       christmas.setEvening(env.evening);
     }
     eveningToggle.set(on);
+    audio.setScene(environment, on);
     if (save) saveEvening(on);
   };
   setEnvironment(environment, false, true);
@@ -189,8 +216,14 @@ async function start(): Promise<void> {
   const mouse = new MouseInput(app);
   keyboard.onPress('KeyF', () => hud.toggleFps());
   keyboard.onPress('KeyH', () => hud.toggleHelp());
-  // Axe swing: left click (cursor captured). The controller applies the cooldown.
-  mouse.onClick = () => controller.requestSwing();
+  keyboard.onPress('KeyM', () => audioStore.toggleMuted());
+  // Primary action, left click (cursor captured): the Flame Blaster while it lasts, else a snowball
+  // throw while any are carried (Phase 3.10), else the axe swing. The controller applies the axe's
+  // cooldown; requestThrow the throw's.
+  mouse.onClick = () => {
+    if (net.abilityLeft(3) <= 0 && net.snow > 0) requestThrow();
+    else controller.requestSwing();
+  };
   // Snowmen (Phase 3.9.5): a click on a standing snowman nearby knocks it over, for everyone (the
   // server decides; while offline it just plays here). Only in Christmas Town; no score.
   const pickRay = new Raycaster();
@@ -236,6 +269,29 @@ async function start(): Promise<void> {
   };
   welcome.onCancel = () => mouse.capture(); // nothing was applied: the character never changed
 
+  // Snowballs in the air and their puffs (Phase 3.10; the throw and refill logic is further down).
+  /** Height of whatever is under (x, z) at or below y: ground, a prop's top or a roof. */
+  const floorAt = (x: number, z: number, y: number) =>
+    Math.max(town.heightfield.sample(x, z), town.collision.surfaceBelow(x, z, y, 0), town.collision.roofBelow(x, z, y, 0.02));
+  /** Our id for drawing (-2 while offline). */
+  const meId = () => net.you?.id ?? -2;
+  const localTarget: SnowTarget = { id: 0, x: 0, y: 0, z: 0 };
+  let frameNow = 0;
+  const snowballs = new Snowballs(floorAt, (owner, visit) => {
+    remotes.forEachTarget(owner, frameNow, visit);
+    // The local player, if a remote snowball can tag us right now.
+    const g = net.game;
+    if (owner !== meId() && playing && !g.down && g.protectUntil <= frameNow && net.abilityLeft(2, frameNow) <= 0) {
+      localTarget.id = meId();
+      localTarget.x = state.position.x; localTarget.y = state.position.y; localTarget.z = state.position.z;
+      visit(localTarget);
+    }
+  });
+  scene.add(...snowballs.objects);
+  // Sounds where snowballs end (Phase 3.11), and the snowmen's collapse and rebuild cues.
+  snowballs.onPuff = (kind, x, y, z) => audio.puff(kind, x, y, z);
+  christmas.snowmen.onSound = (kind, x, y, z, variant) => audio.snowman(kind, x, y, z, variant);
+
   // Quality: fixed presets, or Auto (adaptive resolution + feature fallback).
   const perf = new PerfMonitor();
   let auto: AdaptiveQuality | null = null;
@@ -247,6 +303,7 @@ async function start(): Promise<void> {
     ctx.setRenderScale(scale);
     env.applyQuality(preset);
     flames.setLevel(level);
+    snowballs.setLevel(level);
     christmas.setQuality(level);
     snow.setLevel(level);
     const dynamicShadows = preset.shadowUpdate === 'dynamic';
@@ -305,11 +362,96 @@ async function start(): Promise<void> {
   const localFlame = createFlameEmitter();
   remotes.flames = flames;
   flames.obstacles = town.collision; // the flame stops at walls (Phase 3.6.1)
+
+  // --- Snowballs (Phase 3.10) -------------------------------------------------------------
+  /**
+   * How far a snowball thrown from feet (x, y, z) towards `yaw` gets before a wall, a trunk, a
+   * large prop, a roof or the ground (m along its path from the thrower's centre, at most the range).
+   * Sent with the throw: the server can't see the map.
+   */
+  const snowballStop = (x: number, y: number, z: number, yaw: number): number => {
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const bx = x + Math.cos(yaw) * SNOWBALLS.handSide, bz = z - Math.sin(yaw) * SNOWBALLS.handSide;
+    const handY = y + SNOWBALLS.handUp;
+    const STEP = 0.4;
+    for (let s = 0; s < SNOWBALLS.range; ) {
+      const s2 = Math.min(SNOWBALLS.range, s + STEP);
+      // Walls etc. at the segment's mean height (the arc changes little over 0.4 m).
+      const hit = town.collision.raycastSolid(bx + dx * s, handY + snowballHeight((s + s2) / 2), bz + dz * s, dx, dz, s2 - s);
+      if (hit < s2 - s) return s + hit;
+      const y2 = handY + snowballHeight(s2);
+      if (y2 - SNOWBALLS.radius < floorAt(bx + dx * s2, bz + dz * s2, y2)) return s2; // the ground, a roof or a prop's top
+      s = s2;
+    }
+    return SNOWBALLS.range;
+  };
+  let throwReadyAt = 0;
+  let localThrows = 0;
+  /**
+   * Throws a snowball where the camera looks (horizontally), turning the character that way. Drawn
+   * at once; the server decides whether it hits. Offline it just flies here.
+   */
+  const requestThrow = (aimYaw?: number): { seq: number; stop: number } | null => {
+    const t = performance.now() / 1000;
+    if (!playing || !controller.enabled || net.snow <= 0 || t < throwReadyAt) return null;
+    throwReadyAt = t + SNOWBALLS.throwCooldownMs / 1000;
+    const yaw = wrapAngle(aimYaw ?? follow.yaw + Math.PI); // the camera looks along yaw + π
+    state.yaw = yaw;
+    state.throwTime = 0;
+    const p = state.position;
+    const stop = Math.round(snowballStop(p.x, p.y, p.z, yaw) * 100) / 100;
+    let seq = net.throwSnowball(yaw, stop);
+    if (seq < 0) {
+      net.snow = Math.max(0, net.snow - 1); // offline: kept here
+      seq = -1 - ++localThrows;
+    }
+    snowballs.launch(-1, meId(), seq, p.x, p.y, p.z, yaw, stop, SNOWBALLS.releaseMs / 1000, t);
+    audio.toss(); // once, now (the server's echo of our throw is silent)
+    if (net.snow === 0) {
+      hud.snowToast('Out of snowballs: refill at a snow pile', true);
+      audio.inventory('empty');
+    }
+    return { seq, stop };
+  };
+  /** Supply point in reach this frame (-1: none). */
+  let nearSupply = -1;
+  let refillReadyAt = 0;
+  /** E, or the prompt button: refill at the supply in reach (a short cooldown stops accidental spam). */
+  const tryRefill = (): boolean => {
+    if (!playing || welcome.visible || welcome.editing || net.game.down || nearSupply < 0) return false;
+    if (net.snow >= SNOWBALLS.capacity) {
+      hud.snowToast('Snowballs full', true);
+      audio.inventory('full');
+      return false;
+    }
+    const t = performance.now() / 1000;
+    if (t < refillReadyAt) return false;
+    refillReadyAt = t + SNOWBALLS.refillCooldownMs / 1000;
+    if (!net.refill(nearSupply)) {
+      // Offline: refill here.
+      net.snow = SNOWBALLS.capacity;
+      const s = supplies.position(nearSupply)!;
+      snowballs.refillPuff(s.x, s.y, s.z);
+      hud.snowToast('Snowballs refilled!');
+      audio.refill(true, null);
+    }
+    return true;
+  };
+  keyboard.onPress('KeyE', () => void tryRefill());
+  hud.onRefillClick(() => {
+    tryRefill();
+    if (lockHint) mouse.capture(); // back to the game after a click on the prompt
+  });
+  const releaseIn = (elapsedMs: number) => SNOWBALLS.releaseMs / 1000 - elapsedMs / 1000;
   const nameOf = (id: number) => isolate(net.roster.get(id)?.name ?? 'Someone');
+  let wasConnected = false;
   const net: Multiplayer = new Multiplayer(state, remotes, {
     onStatus: (status, count, you) => {
       hud.setConnection(status, count, you ? { name: you.name, swatch: bodySwatch(look.body) } : null);
       scoreVersion = -1; // refresh the personal score
+      // Lost the server: sounds following remote players stop (music and ambience go on).
+      if (wasConnected && status !== 'connected') audio.disconnected();
+      wasConnected = status === 'connected';
     },
     onWelcome: (you, first) => {
       // The server made the name unique: say so once (kept as is on refreshes and reconnects).
@@ -327,10 +469,15 @@ async function start(): Promise<void> {
     // Knockout game: stars where the tagged player stood, and a line in the feed.
     onKnockout: (victim, by) => {
       const me = net.you?.id;
+      const t = performance.now() / 1000;
       const p = victim === me ? state.position : remotes.positionOf(victim);
-      if (p) stars.play(p.x, p.y, p.z, performance.now() / 1000);
-      const text =
-        by === me ? `You tagged ${nameOf(victim)}! ★` : victim === me ? `${nameOf(by)} tagged you` : `${nameOf(by)} tagged ${nameOf(victim)}`;
+      if (p) stars.play(p.x, p.y, p.z, t);
+      audio.knockout(p, victim === me, by === me);
+      // Phase 3.10: a knockout right after a snowball hit on the same player was that snowball.
+      const ball = net.lastSnowHit.victim === victim && t - net.lastSnowHit.at < 1;
+      const text = ball
+        ? by === me ? `You hit ${nameOf(victim)} with a snowball! ★` : victim === me ? `${nameOf(by)} hit you with a snowball` : `${nameOf(by)} snowballed ${nameOf(victim)}`
+        : by === me ? `You tagged ${nameOf(victim)}! ★` : victim === me ? `${nameOf(by)} tagged you` : `${nameOf(by)} tagged ${nameOf(victim)}`;
       hud.feed(text, by === me || victim === me);
     },
     onLocalRespawn: (x, z, yaw) => {
@@ -339,13 +486,40 @@ async function start(): Promise<void> {
       state.velocity.x = state.velocity.z = 0;
       follow.placeBehind(yaw);
       follow.snap();
+      audio.respawn(null, true);
     },
+    onRemoteRespawn: (_id, x, z) => audio.respawn({ x, y: town.heightfield.sample(x, z), z }, false),
+    onRemoteSwing: (id) => audio.remoteSwing(() => remotes.positionOf(id), remotes.hasAbility(id, 3, performance.now() / 1000)),
     onPowerupsReset: (list) => collectibles.sync(list),
     onSnowmenReset: (list) => christmas.snowmen.reset(list),
     onSnowman: (id, elapsedMs) => void christmas.snowmen.knock(id, elapsedMs),
+    // Snowballs (Phase 3.10).
+    onSnowballsReset: (list) => {
+      const t = performance.now() / 1000;
+      snowballs.clear();
+      for (const m of list) snowballs.launch(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], releaseIn(m[9]), t);
+    },
+    onSnowballThrown: (m, mine) => {
+      // Our own is drawn since the click: it only gets its server id (never drawn twice).
+      if (mine) snowballs.confirm(m[1], m[2], m[0]);
+      else {
+        snowballs.launch(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], releaseIn(m[9]), performance.now() / 1000);
+        audio.toss({ x: m[3], y: m[4] + 1, z: m[5] });
+      }
+    },
+    onSnowballHit: ([id, victim, x, y, z]) => snowballs.serverHit(id, victim, x, y, z),
+    onRefilled: (_id, supply, _count, mine) => {
+      const s = supplies.position(supply);
+      if (s) snowballs.refillPuff(s.x, s.y, s.z);
+      if (mine) hud.snowToast('Snowballs refilled!');
+      audio.refill(mine, s);
+    },
     onPowerupSpawned: (c) => collectibles.add(c),
     onPowerupTaken: (id, was, by, ability, durationMs) => {
+      // Heard at the pickup spot (the taker's interpolated position can still lag behind).
+      const spot = collectibles.list.get(id);
       collectibles.collect(id, performance.now() / 1000);
+      audio.powerup(ability, was, by === net.you?.id, spot ? { x: spot.x, y: spot.y, z: spot.z } : remotes.positionOf(by));
       const name = POWERUP_NAMES[ability];
       const what = was === 'mystery' ? `Mystery Box: ${name}` : name;
       const tip = ability === 'flame' ? ' Click for magic flames' : '';
@@ -365,6 +539,7 @@ async function start(): Promise<void> {
     look = chosen;
     character.setAppearance(look);
     playing = true;
+    audioPanels[0].setOpen(false);
     mouse.capture(); // still inside the Play click / Enter press
     hud.setLockHint(lockHint && !mouse.locked);
     follow.placeBehind(state.yaw);
@@ -379,7 +554,11 @@ async function start(): Promise<void> {
     const x = p.x + Math.cos(yaw) * f.nozzleSide, z = p.z - Math.sin(yaw) * f.nozzleSide;
     return town.collision.raycastSolid(x, p.y + f.nozzleUp, z, Math.sin(yaw), Math.cos(yaw), net.flameRange);
   };
-  controller.onSwing = () => net.sendSwing(net.abilityLeft(3) > 0 ? flameReach() : undefined);
+  controller.onSwing = () => {
+    const blaster = net.abilityLeft(3) > 0;
+    net.sendSwing(blaster ? flameReach() : undefined);
+    audio.swing(blaster);
+  };
 
   // Compile shaders before revealing the scene to avoid a first-frame hitch.
   env.update(character.object.position);
@@ -388,6 +567,12 @@ async function start(): Promise<void> {
   const warm = collectibles.warmup();
   const warmFx = new AbilityEffects();
   warm.add(createFlameBlaster().object);
+  // Snowballs (Phase 3.10): the held one, the flying ones (instanced) and their puffs.
+  warm.add(new Mesh(snowballGeometry(), snowballMaterial()));
+  snowballs.mesh.count = 1;
+  snowballs.mesh.visible = snowballs.bursts.object.visible = true;
+  supplies.winter.visible = supplies.classic.visible = true;
+  supplies.highlight(0, 0);
   // Accessory materials (Phase 3.8), so the first costumed player to appear doesn't cause a hitch.
   const warmKoreez = new KoreezCharacter();
   warmKoreez.setAppearance(applyPreset(look, PRESETS.find((p) => p.id === 'santa')!));
@@ -411,6 +596,9 @@ async function start(): Promise<void> {
   evening.setAmount(env.evening);
   christmas.setEvening(env.evening);
   scene.remove(warm, warmFx.object);
+  snowballs.clear();
+  supplies.setWinter(environment === 'christmas');
+  supplies.highlight(-1, 0);
   // The welcome screen's 3D preview has its own lights: compile it too before revealing it.
   welcome.show(loadNickname(), look);
   await welcome.preview.compile(ctx.renderer);
@@ -424,6 +612,14 @@ async function start(): Promise<void> {
             'Choose Auto or Low graphics for smoother movement.',
     );
   }
+
+  // Effects are generated in the background now that the town is shown (footsteps first).
+  audio.prepare();
+  // Audio review (Phase 3.11): `?soundboard` lists every sound, track and ambience preset.
+  if (new URLSearchParams(location.search).has('soundboard')) void import('./ui/SoundBoard').then((m) => m.openSoundBoard(audio));
+  const localAudio = { id: -1, character, state };
+  const remoteAudio = (visit: Parameters<typeof remotes.forEachCharacter>[0]) => remotes.forEachCharacter(visit);
+  let audioBroken = false;
 
   const escMenu = { el: document.getElementById('esc-menu')!, shown: false };
   const customizeBtn = { el: document.getElementById('customize-btn')!, shown: false };
@@ -454,6 +650,10 @@ async function start(): Promise<void> {
     // Power-ups (server-timed): the controller eases into and out of the speed boost itself.
     for (let i = 0; i < abilityLeft.length; i++) abilityLeft[i] = net.abilityLeft(i, now);
     state.blaster = abilityLeft[3];
+    // Snowballs (Phase 3.10): held while any are carried (the Flame Blaster wins); the throw's clock.
+    state.snowballs = playing ? net.snow : 0;
+    state.throwTime = Math.min(state.throwTime + dt, NO_SWING);
+    frameNow = now;
     controller.speedMultiplier = abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1;
     controller.jumpHeight = abilityLeft[1] > 0 ? POWERUPS.jump.jumpHeight : 0;
 
@@ -473,6 +673,20 @@ async function start(): Promise<void> {
     flames.range = net.flameRange;
     flames.follow(localFlame, character, state, dt, true);
     remotes.update(dt, now);
+    // Sounds (Phase 3.11): footsteps, jumps, landings, power-ups running out, moving sources,
+    // ambience one-shots. Heard from the character, panned as the camera looks.
+    if (!audioBroken) {
+      try {
+        audio.update(state.position, follow.yaw + Math.PI, playing ? localAudio : null, remoteAudio, abilityLeft, game.down);
+      } catch (err) {
+        audioBroken = true; // never let sound stop the game
+        console.warn('[Koreez Town] audio disabled after an error', err);
+      }
+    }
+    snowballs.update(now, dt);
+    // Supply point in reach: the ring under it and the prompt.
+    nearSupply = playing && !game.down && !customizing ? supplies.inReach(state.position.x, state.position.y, state.position.z) : -1;
+    supplies.highlight(nearSupply, now);
     stars.update(now);
     follow.update(dt, cameraFollow(), town.collision, town.heightfield);
     collectibles.update(now, camera.position.x, camera.position.z);
@@ -499,6 +713,8 @@ async function start(): Promise<void> {
     // HUD (DOM touched only when something changed).
     hud.setKnockout(game.by, game.down ? Math.ceil(game.respawnAt - now) : null);
     hud.setAbilities(abilityLeft, net.abilities.total);
+    hud.setSnowballs(playing ? net.snow : null, SNOWBALLS.capacity);
+    hud.setRefillPrompt(nearSupply < 0 ? null : net.snow >= SNOWBALLS.capacity ? 'full' : 'refill');
     if (scoreVersion !== net.rosterVersion) {
       scoreVersion = net.rosterVersion;
       const me = net.me;
@@ -509,6 +725,8 @@ async function start(): Promise<void> {
     if (menu !== escMenu.shown) {
       escMenu.shown = menu;
       escMenu.el.hidden = !menu;
+      audio.setPaused(menu); // music and ambience quieter while paused
+      if (!menu) audioPanels[1].setOpen(false);
     }
     const canCustomize = playing && !welcome.visible;
     if (canCustomize !== customizeBtn.shown) {
@@ -618,6 +836,26 @@ async function start(): Promise<void> {
       fx: { time: FX.uTime.value, evening: FX.uEvening.value, scale: FX.uScale.value },
     }),
     setEvening: (on: boolean, save = false) => setEvening(!!on, save),
+    /** Snowballs (Phase 3.10): our count, the supply in reach, supplies, flights, what the hand holds. */
+    snowballs: () => ({
+      count: net.snow,
+      capacity: SNOWBALLS.capacity,
+      near: nearSupply,
+      prompt: !document.getElementById('refill-prompt')!.hidden,
+      hud: document.getElementById('snowballs')!.hidden ? null : document.getElementById('snowballs')!.textContent,
+      supplies: supplies.describe(),
+      flights: snowballs.describe(),
+      held: character.accessory,
+      throwTime: state.throwTime,
+      online: net.online,
+    }),
+    /** Throws as a click would (optionally towards `yaw` instead of the camera); null if it can't. */
+    throwSnowball: (yaw?: number) => requestThrow(yaw),
+    /** Presses E: refills at the supply in reach. */
+    refill: () => tryRefill(),
+    /** Where a snowball from (x, y, z) towards yaw would stop (m), as a throw measures it. */
+    snowballStop: (x: number, y: number, z: number, yaw: number) => snowballStop(x, y, z, yaw),
+    supplyPosition: (id: number) => supplies.position(id),
     /** Interactive snowmen (Phase 3.9.5): state, triangles, puffs, pose updates. */
     snowmen: () => christmas.snowmen.describe(),
     /** Clicks at client (x, y), or the screen centre without arguments, as the mouse would; returns the snowman id hit or -1. */
@@ -629,6 +867,56 @@ async function start(): Promise<void> {
       const v = new Vector3(p.x, p.y + 1.2, p.z).project(camera);
       const rect = ctx.renderer.domElement.getBoundingClientRect();
       return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height, onScreen: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 };
+    },
+    /** Audio (Phase 3.11): engine state and counters, music, ambience, footsteps, what played. */
+    audio: () => audio.describe(),
+    audioSettings: () => ({ ...audioStore.settings }),
+    setAudio: (patch: Partial<Record<'master' | 'sfx' | 'music' | 'ambience', number>> & { muted?: boolean; defaults?: boolean }) => {
+      if (patch.defaults) audioStore.restoreDefaults();
+      for (const k of ['master', 'sfx', 'music', 'ambience'] as const) if (typeof patch[k] === 'number') audioStore.setVolume(k, patch[k]!);
+      if (typeof patch.muted === 'boolean') audioStore.setMuted(patch.muted);
+    },
+    /** Plays a sound as the game would (at (x, y, z) if given); true if it started. */
+    playSound: (id: SoundId, at?: { x: number; y: number; z: number }) => {
+      if (!(id in SOUNDS)) throw new Error(`Unknown sound "${id}"`);
+      return audio.engine.play(id, at ? { at } : { local: true });
+    },
+    /** Volume factor and pan a positional sound `id` at (x, y, z) would get now. */
+    audioSpatial: (id: SoundId, x: number, y: number, z: number) => {
+      const d = SOUNDS[id];
+      return audio.engine.spatial(x, y, z, d.ref, d.range, { gain: 0, pan: 0, dist: 0 });
+    },
+    /** Footstep surface at (x, z), standing at height y (default: the ground). */
+    surfaceAt: (x: number, z: number, y?: number) => audio.surfaceAt(x, y ?? town.heightfield.sample(x, z), z),
+    surfaceCounts: () => ({ ...town.surfaces.counts }),
+    /** Decodes an audio file into the cache (optional assets); resolves to its duration (s). */
+    loadAudioFile: async (url: string) => (await audio.engine.loadFile(url)).duration,
+    /** Rendered levels of every sound effect (dBFS at play gain). */
+    audioLevels: () => audio.engine.levels(),
+    /**
+     * Seamless-loop check of the music and ambience beds playing now: the jump from the last
+     * sample back to the first, against the typical sample-to-sample change in the loop.
+     */
+    audioSeams: () => {
+      const list = [
+        ...(audio.music.playingBuffer ? [{ name: `music:${audio.music.describe().playing}`, b: audio.music.playingBuffer }] : []),
+        ...audio.ambience.buffers.map((b, i) => ({ name: `ambience:${audio.ambience.describe().playing}:${i}`, b })),
+      ];
+      return list.map(({ name, b }) => {
+        let jump = 0, typical = 0, max = 0;
+        for (let c = 0; c < b.numberOfChannels; c++) {
+          const d = b.getChannelData(c);
+          jump = Math.max(jump, Math.abs(d[d.length - 1] - d[0]));
+          let s = 0;
+          for (let i = 1; i < d.length; i++) {
+            const v = Math.abs(d[i] - d[i - 1]);
+            s += v;
+            if (v > max) max = v;
+          }
+          typical = Math.max(typical, s / (d.length - 1));
+        }
+        return { name, seconds: Math.round(b.duration * 100) / 100, rate: b.sampleRate, jump: +jump.toFixed(5), typical: +typical.toFixed(5), maxStep: +max.toFixed(5) };
+      });
     },
     scene,
     presets: QUALITY_PRESETS,

@@ -14,7 +14,7 @@ import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS } from '../../../../shared/sno
 import type { QualityLevel } from '../../../core/quality';
 import type { Heightfield } from '../../Heightfield';
 import { SnowBursts } from './SnowBursts';
-import { SnowmanChoreography } from './snowmanAnim';
+import { SnowmanChoreography, type SoundCue } from './snowmanAnim';
 import { buildSnowman, disposeSnowmanTemplates, PART_COUNT, type SnowmanStyle } from './snowmanModel';
 
 /**
@@ -87,6 +87,8 @@ export interface SnowmenStats {
   bursts: number;
   /** Poses computed since load (for tests: no work while idle). */
   poseUpdates: number;
+  /** Sound cues fired since load (Phase 3.11). */
+  soundCues: number;
 }
 
 export class InteractiveSnowmen {
@@ -98,6 +100,9 @@ export class InteractiveSnowmen {
   private detail = true;
   private built = false;
   private poseUpdates = 0;
+  /** Sound cues of the collapse and rebuild (Phase 3.11): called once each, at the snowman's part. */
+  onSound: ((kind: SoundCue['kind'], x: number, y: number, z: number, variant?: number) => void) | null = null;
+  private soundCues = 0;
   private readonly v = new Vector3();
   private readonly hitPoint = new Vector3();
 
@@ -210,6 +215,16 @@ export class InteractiveSnowmen {
           this.bursts.burst(w, e.count, e.speed, it.floorY, e.sparkle);
         }
       }
+      // Sound cues (Phase 3.11), with the same rule: each plays once, and not if long past.
+      if (this.onSound) {
+        for (const s of it.choreo.sounds) {
+          if (s.t > prev && s.t <= t && t - s.t < 250) {
+            const w = this.v.copy(s.at).applyMatrix4(it.mesh.matrixWorld);
+            this.onSound(s.kind, w.x, w.y, w.z, s.variant);
+            this.soundCues++;
+          }
+        }
+      }
       it.lastT = t;
     }
     this.bursts.update(Math.min(dt, 0.05));
@@ -255,6 +270,7 @@ export class InteractiveSnowmen {
       trianglesEach: { full: this.items.map((i) => tris(i.full)), low: this.items.map((i) => tris(i.low)) },
       bursts: this.bursts.active,
       poseUpdates: this.poseUpdates,
+      soundCues: this.soundCues,
     };
   }
 

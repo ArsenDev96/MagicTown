@@ -256,6 +256,65 @@ export class Hud {
     }
   }
 
+  // --- Snowballs (Phase 3.10) -------------------------------------------------------
+
+  private snowShown = -1;
+  private toastTimers: number[] = [];
+
+  /** Snowball count ("3 / 5"); `null` hides it (not playing). Touches the DOM only on change. */
+  setSnowballs(count: number | null, capacity: number): void {
+    const key = count === null ? -1 : count;
+    if (key === this.snowShown) return;
+    const el = $('snowballs');
+    const grew = count !== null && this.snowShown >= 0 && count > this.snowShown;
+    this.snowShown = key;
+    el.hidden = count === null;
+    if (count === null) return;
+    $('snowball-count').textContent = String(count);
+    el.lastElementChild!.textContent = `/ ${capacity}`;
+    el.classList.toggle('empty', count === 0);
+    if (grew) {
+      el.classList.remove('bump');
+      void el.offsetWidth; // restart the animation
+      el.classList.add('bump');
+    }
+  }
+
+  private promptShown: string | null = null;
+
+  /** The refill prompt near a supply point (`null` hides it); `full`: already carrying the most. */
+  setRefillPrompt(state: 'refill' | 'full' | null): void {
+    if (state === this.promptShown) return;
+    this.promptShown = state;
+    const el = $('refill-prompt');
+    el.hidden = state === null;
+    if (!state) return;
+    el.classList.toggle('full', state === 'full');
+    $('refill-text').textContent = state === 'full' ? 'Snowballs full' : 'Refill snowballs';
+  }
+
+  onRefillClick(fn: () => void): void {
+    const el = $('refill-prompt');
+    el.addEventListener('click', () => {
+      fn();
+      el.blur(); // keys go back to the game
+    });
+  }
+
+  /** Short notice above the snowball count ("Snowballs refilled"); `muted` for hints. Fades after a moment. */
+  snowToast(text: string, muted = false): void {
+    const el = $('snow-toast');
+    for (const t of this.toastTimers) window.clearTimeout(t);
+    el.textContent = text;
+    el.classList.toggle('muted', muted);
+    el.classList.remove('fade');
+    el.hidden = false;
+    this.toastTimers = [
+      window.setTimeout(() => el.classList.add('fade'), 1400),
+      window.setTimeout(() => { el.hidden = true; }, 1800),
+    ];
+  }
+
   setLockHint(visible: boolean): void {
     $('lock-hint').hidden = !visible;
   }

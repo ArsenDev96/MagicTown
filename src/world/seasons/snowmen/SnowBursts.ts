@@ -19,7 +19,6 @@ import { rng } from '../decorBatch';
 
 /** Pool size per quality; a burst's particle count is scaled to it (Low ≈ 40%). */
 export const BURST_POOL: Record<QualityLevel, number> = { low: 64, medium: 160, high: 240 };
-const MAX = BURST_POOL.high;
 const GRAVITY = -5.5;
 const DRAG = 1.6;
 
@@ -40,6 +39,7 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform float uEvening;
+uniform vec3 uSparkle;
 varying float vAlpha;
 varying float vSparkle;
 void main() {
@@ -50,33 +50,60 @@ void main() {
   a *= vAlpha;
   if (a < 0.01) discard;
   vec3 snow = mix(vec3(1.0), vec3(0.78, 0.83, 0.94), uEvening);
-  vec3 c = mix(snow, vec3(1.0, 0.95, 0.78), vSparkle);
+  vec3 c = mix(snow, uSparkle, vSparkle);
   gl_FragColor = vec4(c, a);
   #include <colorspace_fragment>
 }`;
 
+/** Per-burst options (Phase 3.10). */
+export interface BurstOptions {
+  /** Lifetime and size multipliers (default 1). */
+  life?: number;
+  size?: number;
+  /** Emit exactly `count` particles instead of scaling it to the quality's pool (trails). */
+  exact?: boolean;
+}
+
 export class SnowBursts {
   readonly object: Points;
-  private readonly pos = new Float32Array(MAX * 3);
-  private readonly vel = new Float32Array(MAX * 3);
-  private readonly data = new Float32Array(MAX * 3);
-  private readonly age = new Float32Array(MAX);
-  private readonly life = new Float32Array(MAX);
-  private readonly size = new Float32Array(MAX);
-  private readonly floor = new Float32Array(MAX);
+  private readonly max: number;
+  private readonly pos: Float32Array;
+  private readonly vel: Float32Array;
+  private readonly data: Float32Array;
+  private readonly age: Float32Array;
+  private readonly life: Float32Array;
+  private readonly size: Float32Array;
+  private readonly floor: Float32Array;
   private readonly material: ShaderMaterial;
   private readonly rand = rng(4242);
-  private capacity = BURST_POOL.medium;
+  private capacity: number;
   private next = 0;
   private alive = 0;
 
-  constructor() {
+  /**
+   * `pool`: particles per quality (the snowmen's BURST_POOL by default). `sparkle`: colour of the
+   * sparkle particles (warm gold for the snowmen; Phase 3.10's snowballs use an icy blue).
+   */
+  constructor(
+    private readonly pool: Record<QualityLevel, number> = BURST_POOL,
+    sparkle: [number, number, number] = [1, 0.95, 0.78],
+    name = 'snowman-bursts',
+  ) {
+    const MAX = (this.max = pool.high);
+    this.capacity = pool.medium;
+    this.pos = new Float32Array(MAX * 3);
+    this.vel = new Float32Array(MAX * 3);
+    this.data = new Float32Array(MAX * 3);
+    this.age = new Float32Array(MAX);
+    this.life = new Float32Array(MAX);
+    this.size = new Float32Array(MAX);
+    this.floor = new Float32Array(MAX);
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(this.pos, 3));
     geo.setAttribute('aData', new BufferAttribute(this.data, 3));
     this.material = new ShaderMaterial({
       name: 'koreez_snow_bursts',
-      uniforms: { uScale: FX.uScale, uEvening: FX.uEvening },
+      uniforms: { uScale: FX.uScale, uEvening: FX.uEvening, uSparkle: { value: sparkle } },
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,
@@ -84,7 +111,7 @@ export class SnowBursts {
       blending: NormalBlending,
     });
     this.object = new Points(geo, this.material);
-    this.object.name = 'snowman-bursts';
+    this.object.name = name;
     this.object.frustumCulled = false; // a handful of particles, positions change every frame
     this.object.matrixAutoUpdate = false;
     this.object.renderOrder = 7;
@@ -92,16 +119,17 @@ export class SnowBursts {
   }
 
   setLevel(level: QualityLevel): void {
-    this.capacity = BURST_POOL[level];
+    this.capacity = this.pool[level];
     this.object.geometry.setDrawRange(0, this.capacity);
     // Particles beyond the new pool size are retired.
-    for (let i = this.capacity; i < MAX; i++) this.life[i] = 0;
+    for (let i = this.capacity; i < this.max; i++) this.life[i] = 0;
     this.next %= this.capacity;
   }
 
   /** A puff of `count` particles (at High; scaled to the pool) from `at` (world), lying down at `floorY`. */
-  burst(at: Vector3, count: number, speed: number, floorY: number, sparkle = false): void {
-    const n = Math.max(3, Math.round((count * this.capacity) / MAX));
+  burst(at: Vector3, count: number, speed: number, floorY: number, sparkle = false, o?: BurstOptions): void {
+    const n = o?.exact ? count : Math.max(3, Math.round((count * this.capacity) / this.max));
+    const lifeK = o?.life ?? 1, sizeK = o?.size ?? 1;
     const r = this.rand;
     for (let k = 0; k < n; k++) {
       const i = this.next;
@@ -116,8 +144,8 @@ export class SnowBursts {
       this.vel[i * 3 + 1] = up * s * (sparkle ? 0.8 : 1.3);
       this.vel[i * 3 + 2] = Math.sin(a) * s;
       this.age[i] = 0;
-      this.life[i] = sparkle ? 0.7 + r() * 0.5 : 0.75 + r() * 0.6;
-      this.size[i] = sparkle ? 0.09 + r() * 0.06 : 0.05 + r() * 0.09;
+      this.life[i] = (sparkle ? 0.7 + r() * 0.5 : 0.75 + r() * 0.6) * lifeK;
+      this.size[i] = (sparkle ? 0.09 + r() * 0.06 : 0.05 + r() * 0.09) * sizeK;
       this.floor[i] = floorY + 0.03;
       this.data[i * 3 + 2] = sparkle ? 1 : 0;
     }

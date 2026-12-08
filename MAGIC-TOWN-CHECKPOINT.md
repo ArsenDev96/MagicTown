@@ -1,4 +1,4 @@
-# MagicTown (Koreez Town) — development checkpoint after Phase 3.9.5
+# MagicTown (Koreez Town) — development checkpoint after Phase 3.11
 
 **Checkpoint date:** 2026-12-08. **Branch:** `main`, remote
 `https://github.com/ArsenDev96/MagicTown.git`. **App version:** `koreez-town` 0.2.0.
@@ -9,9 +9,18 @@ what's built, how it fits together, how to set up a machine, how to test, and wh
 - [`README.md`](README.md) holds the detailed notes for every phase.
 - [`tools/tests/README.md`](tools/tests/README.md) describes the regression tests.
 
-**Status:** Phase 3.9.5 (Christmas decoration improvements and interactive snowmen) is
-**complete**: implemented, tested and documented. **Nothing after Phase 3.9.5 has been
-started.** Everything under "Recommended next phases" is **planned, not implemented**.
+**Previous checkpoint:** commit `9db9004` (Phase 3.9.5). **This checkpoint:** Phase 3.11,
+committed as `feat: add snowball gameplay, audio system and phase 3.11 checkpoint`. It holds
+Phase 3.10 (snowball tag) and Phase 3.11 (sound) together.
+
+**Status:**
+- Phases 3.10 and 3.11 are **implemented, tested and documented**.
+- **The regression suite does not fully pass.** Six checks fail in the older suites (section
+  13).
+- **The sound has not been reviewed by ear.** That review is still pending (open the game with
+  `?soundboard`).
+- **Nothing after Phase 3.11 has been started.** Everything in section 18 under "Planned" is
+  **planned, not implemented**.
 
 ---
 
@@ -34,7 +43,9 @@ started.** Everything under "Recommended next phases" is **planned, not implemen
 | 3.8 | Character customization and the Christmas Collection | ✅ done |
 | 3.9 | Christmas Town and Winter Mode | ✅ done |
 | 3.9.3–3.9.4 | Animated environment (snowfall, glowing lights) and Evening Mode | ✅ done |
-| **3.9.5** | **Better Christmas decorations; interactive snowmen synchronized in multiplayer** | ✅ **done (this checkpoint)** |
+| 3.9.5 | Better Christmas decorations; interactive snowmen synchronized in multiplayer | ✅ done |
+| 3.10 | Snow piles / supply crates and snowball tag, server-authoritative | ✅ done |
+| **3.11** | **Sound effects, positional sound, ambience, music, sound settings** | ✅ **done (this checkpoint); listening review pending** |
 
 ---
 
@@ -44,7 +55,7 @@ started.** Everything under "Recommended next phases" is **planned, not implemen
 - **Browser:** Vite 8 + TypeScript 7 + three.js r187 + plain HTML/CSS.
 - **Server:** Node.js + Socket.IO 4.8, run directly as TypeScript (Node's type stripping).
 - No frameworks, physics engine, database or accounts. Everything is procedural apart from
-  the town GLB.
+  the town GLB, including every sound (Web Audio API, no audio files).
 
 ```
 index.html            page shell: canvas, HUD, welcome/customize screens, pause menu, credits
@@ -53,16 +64,19 @@ src/core/             renderer wrapper, quality presets (quality.ts), Auto quali
 src/world/            GLB loading (Town.ts), ground heightfield, collision world, sky/light/fog (Environment.ts)
 src/world/seasons/    Christmas Town layer: winter materials, roof snow, road snow, decorations, batching
 src/world/seasons/snowmen/   interactive snowmen: model, rig, choreography, snow puffs (Phase 3.9.5)
+src/world/SnowballSupplies.ts  the 12 snow piles / supply crates (Phase 3.10)
 src/world/atmosphere/ snowfall, animated glow, lit windows, Evening Mode layer (Phases 3.9.3–3.9.4)
 src/character/        player state, movement controller, mascot, axe, cosmetics
 src/camera/           third-person orbit camera with collision avoidance
 src/controls/         keyboard, mouse (Pointer Lock), touch
 src/net/              Socket.IO client, remote players, interpolation
-src/fx/               knockout stars, power-up and flame effects
-src/ui/               HUD, welcome/customize screens, setting toggles
-shared/               code used by both browser and server: protocol, nicknames, cosmetics, power-ups, snowmen, spawn spots
+src/fx/               knockout stars, power-up and flame effects, flying snowballs and their puffs (Phase 3.10)
+src/ui/               HUD, welcome/customize screens, setting toggles, sound settings panel, soundboard
+src/audio/            sound (Phase 3.11): Web Audio engine, 37 generated effects, music, ambience, game hooks
+shared/               code used by both browser and server: protocol, nicknames, cosmetics, power-ups, snowmen, snowballs, spawn and supply spots
 server/index.ts       the multiplayer server (HTTP + Socket.IO, in-memory state)
 public/models/        town.glb (original) and town-optimized.glb (KTX2), both unchanged since Phase 1.1
+public/audio/         place for future audio files (only a README today)
 tools/                dev launcher, benchmark, bots, spot generators, texture optimization, tests/
 docs/screenshots/     review screenshots per phase
 ```
@@ -80,6 +94,12 @@ docs/screenshots/     review screenshots per phase
   - It never changes collisions or gameplay.
 - **Interactive snowmen** are separate from the static batches: one rigged mesh per snowman,
   plus a shared pool of snow-puff particles.
+- **Snowball supplies** are one merged mesh per look (snow piles / crates), shown by Winter
+  Mode. Flying snowballs are one InstancedMesh with one pooled particle object.
+- **Sound** (Phase 3.11) uses one Web Audio engine. It starts on the first click or key press
+  and is silent if Web Audio is missing. It has its own render queue and voice limits. Every
+  sound is generated in the browser, and nothing about sound goes over the network (see
+  section 9).
 
 ### Multiplayer server
 
@@ -87,7 +107,7 @@ docs/screenshots/     review screenshots per phase
   on `127.0.0.1:3001`. Vite proxies `/socket.io`.
 - **Production:** `npm start` runs one server that serves `dist/` and Socket.IO on one
   origin. The port is `PORT` (default 3000); it listens on `HOST` (default `0.0.0.0`).
-- **State** is in memory only: players, scores, power-ups and fallen snowmen are forgotten
+- **State** is in memory only: players, scores, power-ups, snowball counts and fallen snowmen are forgotten
   on restart.
 - **Validation and trust.** The server checks payloads, rate limits, reach and facing.
   Positions are client-reported; there's no anti-cheat, by design.
@@ -119,6 +139,21 @@ looks: Classic or Christmas, each by day or evening.
 | Evening Mode | off (`DEFAULT_EVENING`, same file) | `koreez-town.evening.v1` | `?evening=1\|0` |
 | Map | optimized, falls back to original | — | `?map=optimized\|original` |
 | Nickname / appearance | — | `koreez-town.nickname` / `koreez-town.look` | — |
+| Sound volumes and mute | master 80 %, effects 75 %, music 30 %, ambience 40 %, not muted (`AUDIO_DEFAULTS` in `src/audio/audioSettings.ts`) | `koreez-town.audio` | — |
+| Review soundboard | hidden | — | `?soundboard` |
+
+**Controls** (full table in `README.md`, "Controls"):
+
+| Input | Action |
+|---|---|
+| `W A S D` / arrows, `Shift`, `Space` | move (camera-relative), sprint, jump |
+| Click the game, then move the mouse | capture the cursor, turn the camera; `Esc` releases it and opens the pause menu |
+| Left click (captured) / tap | swing the axe; with a Flame Blaster, puff the flame; carrying snowballs, throw one |
+| `E` near a snow pile / crate | refill to 5 snowballs (or click the prompt) |
+| `C` / **Customize** | change appearance |
+| `M` / 🔊 (top bar) | mute / unmute all sound |
+| **Audio** (welcome) / **Audio settings** (pause menu) | volume sliders, Mute all, Restore defaults |
+| Hold `Tab`; `F`; `H`; mouse wheel | scoreboard; FPS stats; controls help; zoom |
 
 ---
 
@@ -201,14 +236,146 @@ them 10–20 s later. All numbers are in `shared/powerups.ts`.
   | `rebuildMs` | 1800 |
   | `reach` | 9 (the server allows reach + 3 m) |
 
-## 8. Multiplayer protocol
+## 8. Snowball tag (Phase 3.10)
+
+- **Supplies.** 12 fixed spots (`shared/snowball-points.ts`, generated by
+  `tools/snowball-points.mjs`) on sidewalks around the four quadrants, at least 25 m apart and
+  away from respawn points, power-ups and decorations. Winter Mode on: a snow pile with
+  stacked snowballs. Off: a wooden crate of snowballs with a blue sign. Same spots, reach and
+  rules; no collision.
+- **Refill.** `E` (or the on-screen prompt) within 2.2 m fills up to 5. The HUD shows
+  "3 / 5" at the bottom centre, a prompt near a supply, and "Snowballs refilled!".
+- **Throw.** Left click / tap while carrying any. Priority: **Flame Blaster > snowball > axe**.
+  The snowball replaces the axe in the hand while you carry any.
+- **Flight.** 17 m/s, up to 12 m, a low arc (peak 1.23 m above the feet), a pure function of
+  the distance flown, so the server and every browser agree.
+- **Hits.** A hit knocks the player out exactly like an axe tag (same score, stars,
+  respawn). Spawn protection and shields block it. Walls stop it (the thrower's page measures
+  them and sends the stop distance). Being knocked out empties your snowballs; a reconnect
+  within 30 s keeps them.
+- **Code.**
+  - `shared/snowballs.ts`: every constant (`SNOWBALLS`), the arc, the hit sweep and payload
+    parsing.
+  - `server/index.ts`: counts, refill/throw validation, flights stepped every 25 ms, hits.
+  - `src/fx/Snowballs.ts`: drawn flights (InstancedMesh), trails and puffs (pooled
+    `SnowBursts`), drawn hit prediction.
+  - `src/world/SnowballSupplies.ts`: the piles, crates and "refill here" ring.
+  - `src/character/KoreezCharacter.ts`: held item (axe / blaster / snowball) and the throw
+    animation.
+  - `src/ui/Hud.ts`: the count, the refill prompt and the notices.
+- **Multiplayer.** The server decides every refill, throw and hit, and keeps each player's
+  count. Each page draws flights from `snowball:thrown` with the server's start time, so
+  everyone sees the same arc; late joiners get the snowballs in the air in `world:init`.
+  Messages are listed in section 10.
+- **Classic and Winter Mode.** Both looks play the same game at the same 12 spots (snow piles
+  or crates). Winter Mode is a local preference, so players in either look play together.
+  Switching it mid-flight keeps the snowball flying and the count.
+- **Equipment priority.** Flame Blaster > snowball > axe. With a Flame Blaster the click puffs
+  flame and the snowballs are kept; the snowball comes back after it. With none left, the click
+  swings the axe.
+- **Reconnection.** The count is kept within the existing 30 s reconnect window (0 if the
+  player was knocked out when they left).
+- **Performance and tests:** sections 13 and 14. **Limitations:** section 16.
+
+## 9. Sound and music (Phase 3.11)
+
+- **Engine** (`src/audio/AudioEngine.ts`).
+  - It creates the `AudioContext` on the first trusted click, tap or key press. Before that,
+    and if Web Audio fails, the game is silent and runs normally.
+  - Buses: sfx, music and ambience feed the master, then a limiter.
+  - Voices: at most 24, at most 3 of them ambient. Each sound has its own limit, and the
+    lowest-priority voice is cut first.
+  - Effects are rendered once into a cache, one render at a time.
+- **37 effects** (`src/audio/sounds.ts`), all synthesised, with 1 to 5 variants and random
+  pitch and volume:
+  - footsteps on asphalt, grass, gravel, snow and roofs;
+  - jump, Super Jump and landings;
+  - swing and Flame Blaster;
+  - knockout bonk, score chime and respawn;
+  - one cue per power-up, plus the end cue;
+  - snowball scoop, refilled, full, toss, puff, hit and empty;
+  - six snowman cues;
+  - four ambient one-shots.
+- **Footsteps** follow each character's walk-animation phase (`KoreezCharacter.steps`, `jumps`
+  and `landings`). The surface comes from `src/world/SurfaceMap.ts`, a 0.5 m grid of the
+  walkable material. In Winter Mode every surface is snow except the road.
+- **Positional sound.**
+  - The listener is the local character, and panning follows the camera.
+  - Full volume within 2–3 m, then quieter with distance, silent at the range (22–40 m).
+    Sounds beyond it are not started.
+  - Remote footsteps come only from players within 24 m.
+  - Your own sounds play when you act; the server's echo of them is silent.
+- **Music** (`src/audio/Music.ts`): two original pieces, *Sunny Steps* (Classic) and *Lantern
+  Waltz* (Christmas), each with a day and an evening arrangement. Each track is rendered into
+  a seamless loop and crossfaded over about 3 s. At most two tracks are cached, and stale
+  queued renders are skipped.
+- **Ambience** (`src/audio/Ambience.ts`): one preset per look.
+  - Beds: wind (and crickets in the evening).
+  - One-shots: birds, an owl, sleigh bells or a church bell.
+- **Settings** (`src/audio/audioSettings.ts`, `src/ui/AudioSettingsPanel.ts`).
+  - Master 80 %, effects 75 %, music 30 %, ambience 40 %, Mute all, Restore defaults.
+  - They are on the welcome screen (**Audio**) and in the pause menu (**Audio settings**).
+  - The 🔊 button in the top bar and the `M` key toggle mute.
+  - Settings are saved in `localStorage` (`koreez-town.audio`).
+- **Lifecycle.**
+  - The pause menu ducks music and ambience to 45 %.
+  - A hidden tab suspends the context and drops new sounds.
+  - Disconnecting stops sounds that follow remote players. Loops are never doubled.
+- **Assets.** No files; 0 bytes of audio download.
+  - [docs/AUDIO-ATTRIBUTION.md](docs/AUDIO-ATTRIBUTION.md) lists every sound as original.
+  - [public/audio/README.md](public/audio/README.md) explains how to add recorded files (a
+    `files` list on a sound).
+- **Browser start-up.** Browsers allow sound only after a user gesture. The engine listens
+  for the first trusted `pointerdown`, `pointerup`, `keydown`, `touchend` or `click` and only
+  then creates and resumes the context, so nothing plays on the welcome screen until it is
+  clicked. Effects are generated in the background once the town is shown, footsteps first.
+- **Cache and resources.**
+  - Effects: rendered once, about 5.5 MB decoded, kept for the session.
+  - Music: 6.4–7.1 MB per decoded track, at most **two** cached (least recently used goes).
+    Only finished tracks are cached, a request for a track already being rendered reuses that
+    render, and a queued render for a look already left is skipped.
+  - Beds: wind about 2 MB, crickets about 1 MB.
+  - Total decoded audio: about 15 MB with one look, at most about 24 MB.
+  - Audio files (if any are added): fetched and decoded once, then cached.
+- **Soundboard.** Open the game with `?soundboard` (for example
+  `http://localhost:5173/?soundboard`), enter the town and click once. A panel (top left)
+  plays every effect, each music track and each ambience preset. It is a separate 0.95 kB chunk,
+  loaded only with that parameter.
+- **Source files:**
+  - `src/audio/AudioEngine.ts`: context, buses, voices, render queue, file cache.
+  - `src/audio/synth.ts`: synthesis helpers (oscillators, noise, envelopes, reverb).
+  - `src/audio/sounds.ts`: the 37 effect definitions.
+  - `src/audio/Music.ts`, `src/audio/Ambience.ts`: music and ambience.
+  - `src/audio/GameAudio.ts`: game hooks (who hears what, where).
+  - `src/audio/audioSettings.ts`, `src/ui/AudioSettingsPanel.ts`, `src/ui/SoundBoard.ts`.
+  - `src/world/SurfaceMap.ts`: footstep surfaces.
+- **Performance:** section 14. **Limitations:** section 16.
+- **Review.** The sound has **not** been reviewed by ear yet. The tests check behaviour only.
+
+## 10. Multiplayer protocol
 
 The full list is in `shared/protocol.ts`.
-- **Client → server:** `player:move`, `player:swing`, `player:look`, `powerup:collect` and
-  `snowman:hit`.
+- **Client → server:** `player:move`, `player:swing`, `player:look`, `powerup:collect`,
+  `snowman:hit`, `snowball:refill` and `snowball:throw`.
 - **Server → client:** `world:init`, `world:count`, `player:left`, `player:ko`,
-  `player:respawn`, `powerup:spawned`, `powerup:taken` and `snowman:state`, plus the
+  `player:respawn`, `powerup:spawned`, `powerup:taken`, `snowman:state`,
+  `snowball:refilled`, `snowball:thrown`, `snowball:hit` and `snowball:count`, plus the
   existing player updates.
+
+**Phase 3.10 changes:**
+- **`snowball:refill`** (client → server): supply id. Accepted within 3.5 m (2.2 m reach +
+  slack) of the supply, not knocked out, not full, at most once per 0.9 s. Then
+  **`snowball:refilled`** `[playerId, supplyId, count]` goes to everyone.
+- **`snowball:throw`** (client → server): `[seq, yaw, stop]`. Accepted with at least one
+  snowball, not knocked out, a new `seq`, at most once per 0.3 s; `stop` is capped at 12 m.
+  Then **`snowball:thrown`** `[id, by, seq, x, y, z, yaw, stop, left, elapsedMs]` goes to
+  everyone.
+- **`snowball:hit`** (server → everyone): `[id, victim, x, y, z]`, followed by the usual
+  `player:ko`.
+- **`snowball:count`** (server → sender): the real count, after a refused refill or throw.
+- **`PlayerInfo.snow`** (every player's count) and **`WorldInit.snowballs?`** (snowballs in
+  the air, for late joiners). Both optional, so older servers still work.
+- Every new message goes through the existing rate limit; invalid ones are ignored.
 
 **Phase 3.9.5 changes:**
 - **`snowman:hit`** (client → server, payload: snowman id).
@@ -220,8 +387,10 @@ The full list is in `shared/protocol.ts`.
   optional, so older servers still work.
 - Connections without a valid nickname (`auth.name`) are refused with `bad-name`. This is
   unchanged since Phase 3.4.
+- **Phase 3.11 adds no events, fields or messages.** Each page plays sounds from the events it
+  already receives. There is no audio over the WebSocket.
 
-## 9. Configuration
+## 11. Configuration
 
 | Variable | Where | Default | Meaning |
 |---|---|---|---|
@@ -234,14 +403,18 @@ The full list is in `shared/protocol.ts`.
 | `FLAME_RANGE` | server | from `shared/powerups.ts` (3.6) | Flame Blaster tagging reach (m) |
 | `CHROME` | tests, benchmark | installed Chrome | path to `chrome.exe` for the browser tests |
 
-Gameplay constants live in `shared/` (`powerups.ts`, `snowmen.ts`, `protocol.ts` limits),
+Gameplay constants live in `shared/` (`powerups.ts`, `snowmen.ts`, `snowballs.ts`, `protocol.ts` limits),
 movement tuning in `DEFAULT_TUNING` (`src/character/PlayerController.ts`), and the Christmas
-defaults in `src/world/seasons/environmentMode.ts`. There are no `.env` files and no
+defaults in `src/world/seasons/environmentMode.ts`.
+Sound settings are saved per browser (`localStorage` key `koreez-town.audio`). Their defaults
+are `AUDIO_DEFAULTS` in `src/audio/audioSettings.ts`. The voice limits are at the top of
+`src/audio/AudioEngine.ts`, and each sound's volume, limit and range is in
+`src/audio/sounds.ts`. There are no `.env` files and no
 secrets.
 
 ---
 
-## 10. Setting up another computer
+## 12. Setting up another computer
 
 ### Requirements
 
@@ -304,7 +477,25 @@ npm start         # production: serves dist/ + Socket.IO on http://localhost:300
 
 ### Regression tests
 
-See [`tools/tests/README.md`](tools/tests/README.md). In short:
+See [`tools/tests/README.md`](tools/tests/README.md) for details.
+
+- **Node.js** 22.18 or newer (tested with 22.22.3).
+- **Browser:** Google Chrome, installed normally. `playwright-core` downloads no browser: the
+  scripts use the installed Chrome, or the `chrome.exe` named by `CHROME`.
+- **Test dependencies:** `playwright-core` 1.65.2, installed with `--no-save` (not in
+  `package.json`). `socket.io-client` is already a project dependency. The shared helper is
+  `tools/tests/chrome.mjs`.
+- **Environment variables:**
+
+  | Variable | Set for | Used by |
+  |---|---|---|
+  | `CHROME` | the test script (optional) | every suite: path to `chrome.exe` |
+  | `PORT` | the production server | `snowballs.mjs`, `audio.mjs` (3310 in the commands below) |
+  | `MAX_POWERUPS` | the server | `snowballs.mjs`, `audio.mjs`: 46 fills every power-up spot |
+  | `POWERUP_KINDS` | the server | `snowballs.mjs`: `shield,flame` |
+
+- Each script takes its URLs and quality as arguments; there are no machine-specific paths.
+  Screenshot folders such as `test-shots/` are ignored by git.
 
 ```powershell
 npm install --no-save playwright-core@1.65.2   # test-only dependency, not in package.json
@@ -314,6 +505,30 @@ node tools/tests/winter-mode.mjs http://localhost:5173/ test-shots/winter
 node tools/tests/atmosphere.mjs  http://localhost:5173/ test-shots/atmosphere
 node tools/tests/snowmen.mjs     http://localhost:5173/ http://127.0.0.1:3001 medium
 ```
+
+The snowball suite runs against the production build, with power-ups limited so it can pick up
+a shield and a Flame Blaster straight away:
+
+```powershell
+npm run build
+$env:PORT=3310; $env:POWERUP_KINDS='shield,flame'; $env:MAX_POWERUPS=46; npm start   # terminal 1
+node tools/tests/snowballs.mjs http://localhost:3310/ http://localhost:3310 medium   # terminal 2
+```
+
+The audio suite (Phase 3.11) also runs against the production build, with every power-up
+spot filled:
+
+```powershell
+npm run build
+$env:PORT=3310; $env:MAX_POWERUPS=46; npm start                  # terminal 1
+node tools/tests/audio.mjs http://localhost:3310/ medium        # terminal 2 (or low / high)
+```
+
+**Weak GPUs.** `winter-mode.mjs`, `atmosphere.mjs` and `snowmen.mjs` open several pages in
+one Chrome. On an AMD Radeon HD 5450 (ANGLE/D3D11) the second page never finishes compiling
+its shaders while the first one renders, so those suites stall there. Their timing checks also
+assume a fast GPU. `snowballs.mjs` and `audio.mjs` start one Chrome per page. On a fast GPU
+(the RTX 4060 PC) all suites ran as committed.
 
 To benchmark, first build and serve the production build (`npm run build`, then `npm start`),
 then run:
@@ -326,7 +541,63 @@ The benchmark also needs `playwright-core`.
 
 ---
 
-## 11. Test results at this checkpoint
+## 13. Test results at this checkpoint
+
+**Latest results (Phase 3.11)**, headless Chrome on the AMD Radeon HD 5450 PC (ANGLE/D3D11).
+**The regression suite does not fully pass: six checks fail** (below).
+
+| Suite | Result |
+|---|---|
+| `tools/tests/audio.mjs` (production build, new) | **69/69** on Low, Medium and High |
+| `tools/tests/snowballs.mjs` (production build) | **48/48** on Medium |
+| `tools/tests/winter-mode.mjs` (dev build) | **22/22** |
+| `tools/tests/snowmen.mjs` (dev build, Medium) | **27/30** (29/30 with sound muted) |
+| `tools/tests/atmosphere.mjs` (dev build) | **38/41** (39/41 with sound muted) |
+| `tools/tests/movement.mjs` | not run again for Phase 3.11 (Phase 3.10 result below) |
+| `npm run build` (both typechecks + Vite) | **passes**; 1,064.2 kB JS (310.1 kB gzipped), over Vite's 900 kB warning |
+
+**The six failing checks.** "Confirmed" is what the logs show. "Suspected" is an
+explanation that wasn't proven.
+
+| # | Suite: check | What the log shows (confirmed) | Suspected cause |
+|---|---|---|---|
+| 1 | snowmen: "still down before 10 s" | the check ran 16.4–17.0 s after the click, after the snowman had rebuilt. It fails muted too, and failed the same way in Phase 3.10 | the suite's earlier steps are slow on this GPU (hardware timing), not a game fault |
+| 2 | snowmen: "Winter OFF: snowmen hidden, puffs dropped, state kept" | the snowman had already rebuilt when checked (`a0: null`). Passes muted, where it was 0.2 s from the limit | sound rendering at page start adds about 1 s of CPU, which pushes this timing over its limit (hardware timing) |
+| 3 | snowmen: "heap stable (< 8 MB growth)" | 56.8 → 66.1 MB (+9.3 MB). Passes muted (+0.7 MB) | a second cached music track (6.4–7.1 MB measured per track, at most two cached) after the suite switches looks: the audio cache limit, not a leak. `audio.mjs` confirms no growth over 1,200 more sounds |
+| 4 | atmosphere: "150 switches: JS heap stable (< 2 MB growth)" | 74.6 → 81.0 MB (+6.4 MB). Passes muted (+0.2 MB) | the same second cached music track |
+| 5 | atmosphere: "Evening switch is a smooth fade of ~0.8 s" | the fade lasted 791–799 ms, the right length, but with 15 intermediate frames (the check wants more than 20). It fails muted too, and failed in Phase 3.10 | about 19 FPS on this GPU during the fade (hardware) |
+| 6 | atmosphere: "environment switches send no new network messages" | one new raw frame starting `{"` while switching, in both runs. In the muted run the full frame was logged: `{"type":"ping"}`, Vite's dev-server keep-alive, not a game message. It failed the same way in Phase 3.10 | the sound-on run's frame is the same ping (its full text wasn't logged). On the production server there's no Vite socket |
+
+- **No assertions were weakened.** The old suites' files are unchanged. Their limits (heap
+  growth, timings) predate sound and remain as they were.
+- **How the dev-build suites were run.** On this GPU they stall with several pages in one
+  Chrome, so they ran from temporary copies that start one Chrome per page (the same change as
+  `snowballs.mjs`), as in Phase 3.10. They also added an optional muted mode for the comparison
+  runs and more detail in three failure messages (elapsed time, flags, the frame's text). No
+  assertion was changed. The copies are not in the repository.
+- **Not yet confirmed on fast hardware.** On the RTX 4060 PC the Phase 3.9.5 build passed all
+  of these suites. The Phase 3.10 and 3.11 builds haven't been run there, so failures 1, 2
+  and 5 being hardware timing only is likely but unproven. Failure 6 is a dev-server effect.
+- **Only behaviour is tested.** `audio.mjs` checks what plays, where, how loud, how often, and
+  that nothing builds up. **Whether the sounds and music are pleasant was not tested: the
+  manual listening review is pending** (`?soundboard`).
+
+**Run for Phase 3.10**, headless Chrome on a PC with an AMD Radeon HD 5450 (ANGLE/D3D11):
+
+| Suite | Result |
+|---|---|
+| `tools/tests/snowballs.mjs` (production build) | **48/48** on Medium and on Low |
+| `tools/tests/winter-mode.mjs` | **22/22** |
+| `tools/tests/snowmen.mjs` (Medium) | **29/30**: "still down before 10 s" was checked 15 s after the click, because the suite's own steps are slow on this GPU |
+| `tools/tests/atmosphere.mjs` | **39/41**: the 0.8 s Evening fade ran at ~20 FPS (16 frames, the check wants > 20), and Vite's own `{"type":"ping"}` counted as a new network message on the dev server |
+| `tools/tests/movement.mjs` | same wall stop and roof walk in both modes; the bench jump varies by timing (one run in three missed the bench in Christmas Town) |
+| `npm run build` (both typechecks + Vite) | passes; 1,012.5 kB JS (293.5 kB gzipped), over Vite's 900 kB warning |
+
+On this GPU, a second page in the same headless Chrome never finishes compiling its shaders
+while the first page renders (the Phase 3.9.5 build does the same). So the snowball suite
+starts one browser per page, and the older suites were run with the same change in temporary
+copies; the files in the repo are unchanged. The three misses above are environment limits,
+not regressions.
 
 **Run for Phase 3.9.5**, headless Chrome on an RTX 4060 PC, against the dev server:
 
@@ -351,9 +622,37 @@ Snowmen suite highlights:
   errors.
 
 Earlier phases' results are recorded in `README.md`. Their test scripts weren't preserved
-(see section 14).
+(see section 17).
 
-## 12. Performance (production build, route benchmark, compared with Phase 3.9.4)
+## 14. Performance (production build, route benchmark)
+
+**Phase 3.11, AMD Radeon HD 5450, Christmas Day.** The same build was benchmarked with sound
+on and with sound muted, alternating, two runs each:
+
+| Quality | Sound on: avg FPS / p95 frame / draw calls / JS heap | Muted |
+|---|---|---|
+| Low | 59.8–60.0 / 16.8 ms / 94–98 / 46.7 MB | 60.0 / 16.8 ms / 97–98 / 38.6 MB |
+| Medium | 33.2–34.2 / 33.4–33.5 ms / 104 / 46.8 MB | 30.7–34.3 / 33.4–66.6 ms / 104 / 38.7 MB |
+
+- **Frame rate and draw calls:** no measurable change.
+- **JS heap:** about 8 MB more, the decoded audio (effects 5.5 MB, one music track about
+  7 MB).
+- **Main thread:** building a music track costs at most one 57–67 ms task, once per look,
+  when the look changes. Rendering runs on the audio thread: 1.7–5.9 s per track, about 1 s
+  for all the effects.
+
+**Phase 3.10, AMD Radeon HD 5450, Medium** (the Phase 3.9.5 build measured in the same
+session, same server settings):
+
+| Look | Phase 3.9.5: draw calls / triangles / JS heap / avg FPS | Phase 3.10 |
+|---|---|---|
+| Christmas Day | 100 / 102.2k / 31.5 MB / 34.8 | 104 / 110.1k / 32.6 MB / 34.7 |
+| Classic Day | 80 / 29.8k / 23.6 MB / 39.0 | 83 / 39.1k / 24.8 MB / 38.3 |
+
+The supplies cost 7.6k (piles) / 9.2k (crates) triangles in all, and 1 / 2 draw calls plus
+shadows. Flying snowballs and puffs add 1 draw call each, only while something is in the air.
+
+**Phase 3.9.5, compared with Phase 3.9.4:**
 
 **GPU, RTX 4060.** 60 FPS in every run (vsync cap).
 
@@ -370,10 +669,10 @@ Earlier phases' results are recorded in `README.md`. Their test scripts weren't 
 | Phase 3.9.4 | 22.7 | 94 | 55.1k |
 | Phase 3.9.5 | 23.1 | 97 | 56.2k |
 
-**Weak hardware.** Physical weak-GPU numbers exist only up to Phase 1.1 (AMD HD 5450). See
-section 13.
+**Weak hardware.** Phases 3.10 and 3.11 were measured on the HD 5450 (above); Phases 1.2–3.9.5 were not.
+See section 16.
 
-## 13. Screenshots
+## 15. Screenshots
 
 All are in `docs/screenshots/`:
 
@@ -385,8 +684,10 @@ All are in `docs/screenshots/`:
 | `phase3/christmas-town/` | Phase 3.9: Christmas Town and Winter Mode |
 | `phase3/christmas-atmosphere/` | Phases 3.9.3–3.9.4: the four looks, snowfall, Evening Mode |
 | `phase3/christmas-decorations/` | Phase 3.9.5: before/after pairs `01`–`09`, collapse sequence `10`–`14` (standing, collapsing, snow pile, rebuilding, rebuilt), a Low-quality fallen snowman (`15`) |
+| `phase3/snowballs/` | Phase 3.10: winter snow pile, classic supply crate, refilling, HUD count, holding a snowball, in flight, hit, snowball fight, Winter Mode off, Low quality |
+| `phase3/audio/` | Phase 3.11: sound settings on the welcome screen and in the pause menu, the HUD mute button (on / muted), the review soundboard |
 
-## 14. Known limitations
+## 16. Known limitations
 
 These are recorded and accepted for now. Nothing here is being fixed in this checkpoint.
 
@@ -401,21 +702,43 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
   Fallen snowmen are forgotten when the server restarts.
 - **The pause menu covers the screen centre while the cursor is free.** A snowman behind it
   can't be clicked until the cursor is captured.
+- **Snowballs:**
+  - aim is horizontal only (no pitch), so you can't lob onto a roof;
+  - the thrower's page measures walls (the server only caps the range);
+  - no axe while carrying snowballs;
+  - drawn hits are a prediction: rarely a puff shows on a player the server didn't hit;
+  - supplies never run out.
+- **Sound:**
+  - **Not approved by listening.** Every sound is synthesised (a friendly toy-synth
+    character), and no one has reviewed it by ear yet.
+  - **Music starts late.** On a weaker PC the procedural music begins several seconds after
+    the first click, and a look's track is rendered on the first switch to it (1.7–5.9 s on
+    the HD 5450).
+  - **Memory.** The audio caches raise memory use: decoded audio takes 15–24 MB, and switching
+    looks caches a second music track (about 7 MB). This is what trips the old suites' heap
+    checks.
+  - **Simple positioning.** Walls don't block or muffle sound (no occlusion), no Doppler,
+    stereo panning only.
+  - **Snowy pavements.** Winter footsteps count pavements as snow.
+  - **Remote hops.** A very short remote hop can be missed.
 - **Some cosmetic combinations clip.** Every item can be worn with every other one: a cape
   with a back item, or the Santa beard with a bow tie or bandana.
 - **Overhead nicknames can overlap** when players stand side by side far away. Labels hide
   only behind the coarse building and camera boxes, not behind fences or cars.
 - **Weak physical GPU testing is incomplete.**
-  - Only the Phase 1.1 build was measured on a weak physical GPU (HD 5450).
+  - Only the Phase 1.1, 3.10 and 3.11 builds were measured on a weak physical GPU (HD 5450).
   - Phases 3.9–3.9.5 were measured on an RTX 4060 and on SwiftShader.
   - A modern office iGPU (Intel UHD/Iris Xe, AMD Vega) and HiDPI displays were never
     measured.
-- **Vite bundle-size warning.** 995.6 kB minified, over the 900 kB warning limit. There's no
-  code splitting.
+- **Vite bundle-size warning.** 1,064.2 kB minified, over the 900 kB warning limit. The
+  sound code adds 51.7 kB. Only the soundboard is split off.
 - **Multiplayer was tested on one PC only.** Multiple browser windows, including over the
-  LAN IP. Real multi-computer play over Wi-Fi hasn't been tested.
+  LAN IP. Real multi-computer play over Wi-Fi hasn't been tested, including snowball fights
+  and positional sound between physical computers.
+- **Six regression checks fail** on the HD 5450 test PC (section 13). Three (two timing, one
+  network) also fail muted; three (two heap, one timing) fail only with sound on.
 - **Trust.** Positions are client-reported. There's no lag compensation or anti-cheat, and
-  the Flame Blaster's wall check is reported by the sender.
+  the Flame Blaster's and the snowballs' wall checks are reported by the sender.
 - **Christmas Town visuals:**
   - snow falls through porch roofs;
   - windows vary per facade, not per window;
@@ -423,7 +746,7 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
   - feet sink about 10 cm into the roof snow.
 - **One-time costs:** building the Christmas layer on the first switch from a Classic start
   (60–110 ms); compiling the other snow material set on the first Low ↔ other switch.
-- **State is in memory only.** Scores, power-ups and snowmen reset when the server restarts.
+- **State is in memory only.** Scores, power-ups, snowball counts and snowmen reset when the server restarts.
 - **No HTTPS.** Use it on a trusted local network only.
 - **Nickname edge cases.** Mixed-script look-alikes count as different names, and length
   counts code points.
@@ -431,15 +754,32 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
 Each phase's full list is in `README.md` (`### Phase … limitations`) and `## Known
 limitations`.
 
-## 15. Outstanding issues
+## 17. Outstanding issues
 
 These aren't bugs in the game, but they're worth knowing:
 
 - **Test scripts for Phases 1–3.8 were not preserved.** They lived in temporary folders that
   no longer exist. Only their results in `README.md` remain. Regression coverage for those
-  phases relies on the four preserved suites, `tools/benchmark.mjs` and manual play.
-- **No automated test runner or CI.** The suites are run by hand against the dev server, one
-  at a time.
+  phases relies on the five preserved suites, `tools/benchmark.mjs` and manual play.
+- **No automated test runner or CI.** The suites are run by hand, one at a time (the snowball
+  suite against the production build, the others against the dev server).
+- **Six failing regression checks** (section 13, with confirmed findings and suspected
+  causes):
+  - snowmen: "still down before 10 s", "Winter OFF", "heap stable";
+  - atmosphere: "Evening fade", "150 switches: JS heap", "no new network messages".
+  - **Heap checks and sound.** `snowmen.mjs` and `atmosphere.mjs` limit heap growth to 8 MB and
+    2 MB, which predates sound. Caching a second music track (about 7 MB) now exceeds them;
+    muted, they pass. Deciding between a looser limit, muting in those suites, or a smaller
+    music cache is left for later. The files and their assertions are unchanged.
+  - **Timing checks** are suspected to be hardware limits of the HD 5450 PC. Run the suites on
+    a fast GPU to confirm.
+- **Listening review pending.** Phase 3.11's sounds and music have only been tested for
+  behaviour.
+- **Physical multiplayer testing pending.** Two or more real computers on a LAN or Wi-Fi:
+  snowball fights, positional sound, reconnects.
+- **Older suites and weak GPUs.** `winter-mode.mjs`, `atmosphere.mjs` and `snowmen.mjs` open
+  several pages in one Chrome, which stalls on some GPUs (seen on an HD 5450); and their timing
+  checks assume a fast GPU. `snowballs.mjs` starts one browser per page.
 - **`playwright-core` is a manual install** (`--no-save`). `npm install` or `npm ci` removes
   it.
 - **The movement check is timing-based** (keys held for wall-clock time), so it's compared by
@@ -449,40 +789,66 @@ These aren't bugs in the game, but they're worth knowing:
 
 ---
 
-## 16. Recommended next phases (planned, not implemented)
+## 18. Development roadmap
 
-None of the following exists in the code yet.
+**Completed** (in the repository):
 
-1. **Audio system and sound effects.** Footsteps, axe swing and tag, power-up pickup, flame,
-   snowman collapse, ambient winter/evening, and a mute/volume setting.
-2. **Mini-map.** Top-down town outline, players, power-ups and points of interest.
-3. **Player communication and gestures.** Quick emotes and gestures (wave, cheer), and
-   possibly preset chat phrases.
-4. **Multiplayer game modes.** Timed rounds, team tag, capture-the-gift or snowball modes on
-   top of the knockout arena.
-5. **Additional maps.** A loader for more GLB towns, with per-map spawn and power-up spots
-   (the existing generators in `tools/` can be reused).
-6. **More interactive environment objects.** For example lamps, doors, gifts and bells. The
-   snowmen pattern (shared ids, server-timed state, pure-function animation, `world:init`
-   for late joiners) is the template.
-7. **Weak-device performance, where needed.** Measure a physical office iGPU and a weak
-   laptop first; then consider code splitting (bundle warning), a lighter Christmas layer on
-   Auto/Low, and fewer draw calls.
+- Phases 1–3.9.4: see section 1.
+- **Phase 3.9.5:** interactive Christmas decorations and snowmen (commit `9db9004`).
+- **Phase 3.10:** snowball system (this checkpoint).
+- **Phase 3.11:** audio system implementation (this checkpoint; listening review pending).
+
+**Planned** (none of this exists in the code yet):
+
+- **Phase 3.12 — Mini-map.** A top-down town outline with players, power-ups, snowball
+  supplies and points of interest.
+- **Phase 3.13 — Character gestures and emotes.** Quick gestures (wave, cheer) shown to
+  everyone, possibly with preset chat phrases.
+- **Phase 3.14 — Additional interactive decorations.** For example lamps, doors, gifts and
+  bells. The snowmen pattern (shared ids, server-timed state, pure-function animation,
+  `world:init` for late joiners) is the template.
+- **Phase 4.0 — Multiplayer game modes.** Timed rounds, team tag, capture-the-gift or
+  snowball-fight rounds, on top of the knockout arena and snowball tag.
+- **Phase 4.1 — Additional maps.** A loader for more GLB towns, with per-map spawn, power-up
+  and supply spots (the generators in `tools/` can be reused).
+- **Targeted performance and regression work.**
+  - Resolve the six failing checks (section 13): confirm the timing failures on a fast GPU, and
+    settle the heap limits with sound.
+  - Do the listening review of Phase 3.11 (`?soundboard`); replace effects with licensed
+    recordings where wanted (`files` on a sound).
+  - Measure a physical office iGPU and a weak laptop.
+  - Then consider code splitting (bundle warning), a lighter Christmas layer on Auto/Low, and
+    fewer draw calls.
 
 ---
 
-## 17. Checkpoint verification
+## 19. Checkpoint verification
 
+Checked before the Phase 3.11 commit:
+
+- **Build.** `npm run build` (client and server type checks, then Vite) passes. The only
+  warning is the existing chunk-size warning (1,064.2 kB).
 - **Map files unchanged:**
-  - `public/models/town.glb` and `town-optimized.glb` are byte-identical to the previous
-    commit (git blob `06e313f6…` and `7e5bd1ab…`);
+  - `public/models/town.glb` and `town-optimized.glb` are byte-identical to commit `9db9004`
+    (git blobs `06e313f6…` and `7e5bd1ab…`);
   - the original `town.glb` is still the untouched Sketchfab download.
-- **Attribution present.** "Low_poly Small_town" by Riyan, CC BY 4.0, is credited in the game
-  (`index.html` credits) and in `README.md`. CC BY 4.0 allows redistribution and adaptation
-  with attribution, which is given.
+- **Attribution and redistribution.** "Low_poly Small_town" by Riyan, CC BY 4.0, is credited
+  in the game (`index.html` credits) and in `README.md`. CC BY 4.0 allows redistribution and
+  adaptation with attribution, which is given. No other third-party asset is included.
+- **Audio.** No audio files and no third-party audio. Every sound and both music pieces are
+  original and generated by project code ([docs/AUDIO-ATTRIBUTION.md](docs/AUDIO-ATTRIBUTION.md)).
+  How to add recorded audio is in [public/audio/README.md](public/audio/README.md).
 - **Repository contents:**
-  - all screenshots are renders of the game;
-  - the repository is public on GitHub;
-  - no credentials, keys, `.env` files or personal data are in the repository.
-- **Lockfile.** The npm-metadata-only change to `package-lock.json` was reverted; no
-  dependency changed in this phase.
+  - all screenshots are renders of the game; the Phase 3.10 and 3.11 ones are each referenced
+    from `README.md`;
+  - no credentials, keys, `.env` files, personal data or machine-specific paths;
+  - `.gitignore` excludes `node_modules/`, `dist/`, logs, `.env*`, `test-shots/` and editor
+    folders. No temporary test captures are committed;
+  - the repository is public on GitHub.
+- **Lockfile.** `package-lock.json` and `package.json` are unchanged since `9db9004`. No
+  dependency changed in Phases 3.10 and 3.11, and `playwright-core` is still installed with
+  `--no-save`.
+- **Tests.** The six suites (`movement`, `winter-mode`, `atmosphere`, `snowmen`, `snowballs`,
+  `audio`), the two screenshot tools and the helper `tools/tests/chrome.mjs` are tracked.
+  The latest results, including the six failing checks, are in section 13. The benchmarks
+  were not run again for this checkpoint; section 14 has the Phase 3.11 figures.

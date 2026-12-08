@@ -12,8 +12,11 @@ import {
   type PlayerId,
   type PlayerInfo,
   type ServerToClientEvents,
+  type SnowHitMessage,
   type SnowmanMessage,
+  type ThrownMessage,
 } from '../../shared/protocol';
+import { SNOWBALLS } from '../../shared/snowballs.ts';
 import type { PlayerState } from '../character/PlayerState';
 import type { RemotePlayers } from './RemotePlayers';
 
@@ -44,6 +47,21 @@ export interface MultiplayerHooks {
    */
   onSnowmenReset?(list: readonly SnowmanMessage[]): void;
   onSnowman?(id: number, elapsedMs: number): void;
+  /**
+   * Snowballs (Phase 3.10). `onSnowballsReset`: the snowballs in flight when we (re)joined.
+   * `onSnowballThrown`: someone threw one (`mine`: our own, already drawn since the click).
+   * `onSnowballHit`: one hit a player (their player:ko follows). `onRefilled`: someone refilled at a
+   * supply point. `onSnowCount`: our count changed because the server says so (refused request).
+   * Counts in `snow` and on remote players are already updated.
+   */
+  onSnowballsReset?(list: readonly ThrownMessage[]): void;
+  onSnowballThrown?(msg: ThrownMessage, mine: boolean): void;
+  onSnowballHit?(msg: SnowHitMessage): void;
+  onRefilled?(id: PlayerId, supply: number, count: number, mine: boolean): void;
+  onSnowCount?(count: number): void;
+  /** Sounds (Phase 3.11): another player started a swing (shown now), or respawned at (x, z). */
+  onRemoteSwing?(id: PlayerId): void;
+  onRemoteRespawn?(id: PlayerId, x: number, z: number): void;
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -120,6 +138,15 @@ export class Multiplayer {
   readonly abilities: AbilityClock = { until: [0, 0, 0, 0], total: [0, 0, 0, 0] };
   /** Pickup requests sent (collectible id → local time), so a touch isn't sent every frame. */
   private readonly asked = new Map<number, number>();
+  /**
+   * Snowballs we carry (Phase 3.10): the server's count, lowered at once when we throw (the server
+   * confirms or corrects it). While offline the game keeps it locally.
+   */
+  snow = 0;
+  /** Our throw counter (sent with each throw; the server ignores repeats). */
+  private throwSeq = 0;
+  /** The latest snowball hit, so the knockout that follows it can say "with a snowball". */
+  lastSnowHit = { victim: -1, at: 0 };
 
   private readonly socket: Socket<ServerToClientEvents, ClientToServerEvents>;
   private session = loadSession();
@@ -180,6 +207,8 @@ export class Multiplayer {
       this.asked.clear();
       this.hooks.onPowerupsReset(list);
       this.hooks.onSnowmenReset?.(Array.isArray(msg.snowmen) ? msg.snowmen : []);
+      this.snow = Math.max(0, Math.min(SNOWBALLS.capacity, msg.you.snow ?? 0));
+      this.hooks.onSnowballsReset?.(Array.isArray(msg.snowballs) ? msg.snowballs : []);
       this.hooks.onWelcome(msg.you, !this.joined);
       this.joined = true;
       this.force = true; // publish our real position right away
@@ -197,7 +226,7 @@ export class Multiplayer {
     });
     socket.on('player:swung', (m) => {
       this.stats.received++;
-      this.remotes.applySwing(m, now());
+      if (this.remotes.applySwing(m, now())) this.hooks.onRemoteSwing?.(m[0]);
     });
     socket.on('player:left', (id) => {
       this.stats.received++;
@@ -218,6 +247,7 @@ export class Multiplayer {
         g.protectUntil = 0;
         g.by = a?.name ?? 'someone';
         this.abilities.until.fill(0); // abilities end when tagged (the server does the same)
+        this.snow = 0; // and the snowballs are dropped
       } else {
         this.remotes.knockOut(victim);
       }
@@ -235,6 +265,7 @@ export class Multiplayer {
         this.force = true; // tell everyone where we are now
       } else {
         this.remotes.respawn(m, t);
+        this.hooks.onRemoteRespawn?.(m[0], m[1], m[3]);
       }
     });
     socket.on('powerup:spawned', (c) => {
@@ -272,6 +303,34 @@ export class Multiplayer {
     socket.on('snowman:state', ([id, elapsedMs]) => {
       this.stats.received++;
       if (typeof id === 'number' && typeof elapsedMs === 'number') this.hooks.onSnowman?.(id, elapsedMs);
+    });
+    socket.on('snowball:refilled', ([id, supply, count]) => {
+      this.stats.received++;
+      if (typeof count !== 'number') return;
+      const mine = id === this.you?.id;
+      if (mine) this.snow = count;
+      else this.remotes.setSnow(id, count);
+      this.hooks.onRefilled?.(id, supply, count, mine);
+    });
+    socket.on('snowball:thrown', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 10) return;
+      const mine = m[1] === this.you?.id;
+      if (mine) this.snow = m[8];
+      else this.remotes.applyThrow(m[1], m[8], now(), m[9] / 1000);
+      this.hooks.onSnowballThrown?.(m, mine);
+    });
+    socket.on('snowball:hit', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 5) return;
+      this.lastSnowHit = { victim: m[1], at: now() };
+      this.hooks.onSnowballHit?.(m);
+    });
+    socket.on('snowball:count', (count) => {
+      this.stats.received++;
+      if (typeof count !== 'number') return;
+      this.snow = count;
+      this.hooks.onSnowCount?.(count);
     });
     socket.on('world:count', (n) => {
       this.stats.received++;
@@ -474,6 +533,40 @@ export class Multiplayer {
     this.force = true;
     this.update();
     this.socket.emit('snowman:hit', id);
+    this.stats.sent++;
+    return true;
+  }
+
+  /** Connected and in the world (snowball requests go to the server; otherwise the game plays them locally). */
+  get online(): boolean {
+    return this.joined && this.socket.connected;
+  }
+
+  /**
+   * Throws a snowball (Phase 3.10): towards `yaw`, ending `stop` m along its path (wall or ground,
+   * measured here: the server can't see the map). Our exact position goes out first, since the
+   * server starts the flight from it. Lowers our count at once; the server confirms (snowball:thrown)
+   * or corrects it (snowball:count). Returns the throw counter, or -1 if not sent (offline).
+   */
+  throwSnowball(yaw: number, stop: number): number {
+    if (!this.online || this.game.down) return -1;
+    this.game.protectUntil = 0; // throwing ends your spawn protection (the server does the same)
+    this.force = true;
+    this.update();
+    const seq = ++this.throwSeq;
+    this.socket.emit('snowball:throw', [seq, round(wrapAngle(yaw), 1000), round(stop, 100)]);
+    this.stats.sent++;
+    this.snow = Math.max(0, this.snow - 1);
+    return seq;
+  }
+
+  /** Asks to refill at supply point `id`; our exact position goes out first. False if offline (not sent). */
+  refill(id: number): boolean {
+    if (!this.online) return false;
+    if (this.game.down) return true;
+    this.force = true;
+    this.update();
+    this.socket.emit('snowball:refill', id);
     this.stats.sent++;
     return true;
   }

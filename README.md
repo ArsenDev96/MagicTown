@@ -1,4 +1,4 @@
-# Koreez Town — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen)
+# Koreez Town — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music)
 
 A lightweight 3D browser experience: walk the Koreez mascot through an existing
 low-poly town with a third-person camera, together with everyone else who opens the
@@ -71,12 +71,15 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 | Move the mouse (captured) | Rotate camera, no button needed |
 | `Esc` | Release the mouse and show the pause menu: **Back to the game** / **Customize character** |
 | `C` (or **Customize**, top right) | Change your appearance during the game; **Apply** shows it to everyone, **Cancel** / `Esc` keeps the old one |
-| Left click (captured) | Swing the axe; hitting a player in front of you tags them |
+| Left click (captured) | Swing the axe; hitting a player in front of you tags them. With a Flame Blaster: puff the flame. Carrying snowballs: throw one |
+| `E` near a snow pile / supply crate | Refill to 5 snowballs (or click/tap the prompt) |
 | Hold `Tab` | Scoreboard |
 | Touch a floating power-up | Collect it (Speed Boost, Super Jump, Protection Shield or Mystery Box) |
 | Mouse wheel | Zoom |
-| One-finger drag / tap (touch) | Rotate camera / swing |
+| One-finger drag / tap (touch) | Rotate camera / swing (or throw) |
 | `F` | Toggle FPS / rendering stats |
+| `M` (or 🔊, top right) | Mute / unmute all sound |
+| **Audio** (welcome screen) / **Audio settings** (pause menu) | Master, effects, music and ambience volumes, Mute all, Restore defaults (remembered) |
 | `H` | Hide / show the controls help |
 
 Graphics quality (Auto / Low / Medium / High) is in the top-right corner. It starts at
@@ -93,6 +96,10 @@ The credit is also shown in the app (bottom-right). The model is used unmodified
 
 Koreez mascot: procedural Three.js placeholder based on the Koreez logo
 (`references/koreez-logo.jpg`).
+
+Sound effects, ambience and music (Phase 3.11): original, generated in the browser by the
+game's own code (`src/audio/`); no recordings or third-party audio. See
+[docs/AUDIO-ATTRIBUTION.md](docs/AUDIO-ATTRIBUTION.md).
 
 ## Project layout
 
@@ -141,6 +148,17 @@ src/ui/CharacterPreview.ts    rotating 3D preview on that screen, drawn by the g
 src/ui/SettingToggle.ts       Winter and Evening Mode switches: settings checkbox, welcome and pause-menu buttons, kept in step (Phases 3.9, 3.9.4)
 src/ui/Hud.ts                 title, loader, quality selector, connection status, score, scoreboard,
                               knockout countdown, feed, FPS panel, help
+src/audio/AudioEngine.ts      Web Audio engine: unlock on a gesture, buses, voice limits, positional sound, render queue, file cache (Phase 3.11)
+src/audio/sounds.ts           the 37 sound effects: synthesis recipes, volumes, limits, ranges, variants
+src/audio/synth.ts            synthesis helpers: tones, filtered noise, grains, bells, reverb, offline rendering, seamless loops
+src/audio/Music.ts            two original pieces (day and evening arrangements), rendered into loops, crossfaded
+src/audio/Ambience.ts         four ambience presets: looping beds (wind, crickets) and occasional one-shots
+src/audio/GameAudio.ts        the game's sound: footsteps and jumps from animation, game events, look switches, pause
+src/audio/audioSettings.ts    volume settings (defaults, saved in localStorage)
+src/world/SurfaceMap.ts       footstep surface per 0.5 m cell (asphalt / grass / gravel / hard), rasterised at load
+src/ui/AudioSettingsPanel.ts  sound settings panel (welcome screen and pause menu) and the HUD mute button
+src/ui/SoundBoard.ts          `?soundboard`: every sound, track and preset on buttons, for listening reviews
+public/audio/                 place for future audio files (none today; see its README)
 ```
 
 ### Design notes
@@ -2402,6 +2420,563 @@ and a late joiner.
 - **Server restart** forgets fallen snowmen. They simply stand again.
 - **The bundle is over Vite's 900 kB warning** (995.6 kB), as before this phase.
 
+## Phase 3.10 — snow piles and snowball tag
+
+Twelve **snowball supply points** stand around town. Walk up to one and press `E` (or click or
+tap the prompt) to fill up to **5 snowballs**. While you carry any, a left click (or a tap)
+**throws one** where the camera faces. It flies on a short arc with a small snowy trail, and a
+player it reaches is **knocked out and scored exactly like an axe tag**. With Winter Mode on,
+a supply point is a little snow pile with stacked snowballs. With it off, it's a wooden crate of
+snowballs with a blue snowball sign. Both looks have the same spots, reach and rules.
+
+### Rules
+
+| | |
+|---|---|
+| Capacity | 5. A refill always fills up to 5. |
+| Refill | `E` (or the on-screen prompt) within 2.2 m of a supply, feet within 1.2 m of its height. Nothing is sent when you are already full ("Snowballs full"). The browser waits 1.5 s between refills, the server 0.9 s. Supplies never run out. |
+| Throw | Left click / tap while carrying at least one. The browser waits 0.52 s between throws, the server 0.3 s. Each throw uses one. |
+| Flight | 17 m/s horizontally, up to 12 m (0.69 s). It leaves the right hand 0.11 s after the click (the arm's wind-up), rises about 0.18 m and drops to about 0.16 m above the feet at full range. A standing player can be hit at every distance. |
+| Hit | The first player the ball passes within 0.55 m of (horizontally), between 0.15 m below their feet and 1.35 m above them (the character is 1.38 m tall with its leaf). The thrower can't hit themselves. |
+| Knockout | The existing cartoon knockout: same stars, countdown, respawn and score (+1 KO for the thrower, +1 out for the target). Spawn protection and the Protection Shield block snowballs. A knocked-out player can't be hit again. |
+| Walls | A wall, prop, roof or the ground ends the flight with a small puff, and nobody behind it is hit. |
+| Knocked out | You lose every snowball you carry. |
+| Reconnect | Your count is kept within the 30 s reconnect window (0 if you were knocked out when you left). |
+| Winter Mode | Only the look changes. A snowball in the air keeps flying, and the count is kept. |
+
+All constants live in one place, `SNOWBALLS` in `shared/snowballs.ts`, shared by the browser
+and the server.
+
+### What the left click does (priority)
+
+1. **Flame Blaster** while it lasts. The blaster is in your hand and a click puffs the flame, as
+   in Phase 3.6.1. Snowballs are kept for afterwards.
+2. **Snowball** while you carry any. The snowball replaces the axe in the right hand, and a
+   click throws. Nothing else happens on that click: no axe swing.
+3. **Axe** when you have none. The axe pops back into the hand and a click swings it, as before.
+
+The held item swaps with a short shrink-and-pop (the same one the blaster uses). A click on a
+standing snowman still knocks it over whatever you hold.
+
+### Placement (`shared/snowball-points.ts`, generated by `tools/snowball-points.mjs`)
+
+The generator flood-fills the walkable ground from the spawn and keeps only cells that are:
+- sidewalk or yard (not road), at least 1.6 m from a road but within 5 m of one;
+- open: 1.3 m clear of every collider, open sky above;
+- away from the respawn points (4 m), the spawn (8 m), power-up spots (3 m), snowmen (3.5 m),
+  the big tree (7 m), the sleigh (4.5 m), the small trees (3 m) and the gift piles (2.5 m).
+
+It then picks 3 spots per quadrant of the town by farthest-point sampling, starting next to the
+town centre. Result: 12 spots on sidewalks around the four quadrants, at least 25.2 m apart.
+The nearest respawn point is 4.0 m away and the nearest power-up spot 3.2 m. Run
+`node tools/snowball-points.mjs [url] [map.png]` (default URL `http://localhost:5173/`, with
+the dev server running) to regenerate
+the file and, optionally, draw a debug map.
+
+The supplies have **no collision**: walking, jumping and the camera are unchanged, and the
+world collision data is identical in both looks (the tests check this).
+
+### Visuals
+
+- **Snow pile** (`src/world/SnowballSupplies.ts`). Two sunken snow mounds and a pyramid of
+  3 + 2 (+1) snowballs, sometimes with one rolled off to the side. Each pile is seeded by its id,
+  so it looks the same on every computer.
+- **Supply crate.** A wooden crate with darker planks and corner posts, six snowballs heaped on
+  top, and a round blue sign with a white snowball on a post.
+- Each look is **one merged, vertex-coloured mesh** for all 12 spots (DecorBuilder, like the
+  Christmas decorations). That is 1 draw call for the piles and 2 for the crates (wood and snow
+  materials). Switching looks flips visibility only.
+- **"Refill here" ring.** A thin, softly pulsing ring on the ground under the supply in reach.
+- **Held snowball.** A small lumpy snowball (shared geometry) in the right hand. It hides at the
+  release point of the throw and regrows if you have more.
+- **Throw animation.** A quick overarm throw: arm back and over, a twist and a lean
+  (0.42 s). Remote players play it when their `snowball:thrown` arrives.
+- **Flight** (`src/fx/Snowballs.ts`). All flying snowballs are **one InstancedMesh** (one draw
+  call, hidden when none fly; at most 48 drawn). The trail, hit puffs (with a few icy sparkles),
+  wall/ground impact puffs and refill puffs share **one pooled `Points` object** (the snowman
+  `SnowBursts`, made reusable): 96 / 220 / 320 particles on Low / Medium / High. Nothing is
+  allocated per throw or per frame.
+
+### HUD
+
+- A snowball counter at the bottom centre ("3 / 5"). It shows "0 / 5" while empty and bumps
+  when the count changes.
+- Near a supply: **"E Refill snowballs"** (a button: click or tap it too), or "E Snowballs full".
+- Notifications: "Snowballs refilled!", "Snowballs full", and "Out of snowballs: refill at a
+  snow pile" right after you throw your last one. The kill feed reads
+  "You hit X with a snowball! ★", "X hit you with a snowball" and "X snowballed Y".
+- The controls help lists `E` and the throw.
+
+### Multiplayer (`shared/snowballs.ts`, `shared/protocol.ts`, `server/index.ts`)
+
+The server owns the counts, the flights and every hit.
+
+- **`snowball:refill`** (client → server): the supply id. Accepted only from a placed player
+  who isn't knocked out, within 3.5 m (2.2 m reach + 1.3 m slack for movement since the last
+  position update) and 1.5 m height of that supply, not already full, at most once per 0.9 s.
+  Then the count becomes 5 and **`snowball:refilled`** `[playerId, supplyId, count]` goes to
+  everyone. A refused refill is answered with **`snowball:count`** (the real count) to the
+  sender only.
+- **`snowball:throw`** (client → server): `[seq, yaw, stop]`.
+  - `seq` is a per-player counter (duplicates and old ones are dropped).
+  - `stop` is the distance where the thrower's page saw a wall, a prop or the ground. The
+    server caps it at the range: it doesn't know the map, the same trust model as the Flame
+    Blaster's reach.
+  - Accepted only from a placed player who isn't knocked out, with at least one snowball, at
+    most once per 0.3 s. The count drops by one, the thrower's spawn protection ends (as with a
+    swing), and **`snowball:thrown`**
+    `[id, by, seq, x, y, z, yaw, stop, left, elapsedMs]` goes to everyone. Refused throws are
+    answered with `snowball:count`.
+- **Flights on the server.** The server steps every live flight every 25 ms along the same arc
+  function (`snowballHeight`) and sweeps the segment flown against every player who can be
+  tagged (`snowballSweep`). The first one reached gets **`snowball:hit`** `[id, victim, x, y, z]`
+  to everyone, followed by the usual `player:ko`. The flight ends there, so it is scored once.
+  The timer runs only while snowballs fly.
+- **Counts.** `PlayerInfo.snow` carries every player's count (late joiners and remote held
+  items). A knockout sets it to 0.
+- **Late joiners.** `world:init` carries `snowballs: ThrownMessage[]` with every snowball still
+  in the air, with how long it has flown. Older servers omit it.
+- **Invalid input.** Bad ids, malformed payloads, `NaN` / huge numbers, unknown supplies, zero
+  snowballs and spam change nothing. Every message also goes through the existing token-bucket
+  rate limit.
+- **Prediction (drawing only).** The thrower's page starts the flight at the click. Every page
+  draws a hit where the ball meets a player who can be tagged on that page, so it never passes
+  through anyone. The knockout itself always comes from the server; a late `snowball:hit` for
+  a hit already drawn doesn't puff twice.
+- **Offline**, throws and refills still work locally (no knockouts).
+
+### Performance
+
+Route benchmark (`tools/benchmark.mjs`), production build, Medium, AMD Radeon HD 5450 (an old
+GPU, near its limit: about 33 ms per frame in both builds). The Phase 3.9.5 build (last commit)
+was built and measured in the same session on the same server settings. Nobody throws during
+the route, but the supplies are always drawn.
+
+| Look | Phase 3.9.5: draw calls / triangles / JS heap / avg FPS | Phase 3.10 |
+|---|---|---|
+| Christmas Day | 100 / 102.2k / 31.5 MB / 34.8 | 104 / 110.1k / 32.6 MB / 34.7 |
+| Classic Day | 80 / 29.8k / 23.6 MB / 39.0 | 83 / 39.1k / 24.8 MB / 38.3 |
+
+- **Triangles.** The 12 piles are 7.6k triangles and the 12 crates 9.2k (both counted when all
+  are in view; the route sees part of them).
+- **Draw calls.** +3 to +4: the supplies (1 for piles, 2 for crates) and their shadow pass. The
+  flying snowballs (1) and the puffs (1) are drawn only while something is in the air.
+- **FPS.** No measurable change (within run-to-run noise on this GPU).
+- **No growth** over 20 throws, refills and Winter switches: geometries, textures, shader
+  programs and scene objects stay the same, and the JS heap grows less than 0.2 MB (the test
+  allows 4 MB).
+- **Bundle:** 1,012.5 kB minified (+16.9 kB), 293.5 kB gzipped (+6.4 kB).
+- **No new downloads, textures or dependencies.**
+
+### Tests (one PC, headless Chrome, GPU, production build)
+
+**Snowball suite (`tools/tests/snowballs.mjs`, 48/48 on Medium and on Low).** Server:
+production build with `POWERUP_KINDS=shield,flame MAX_POWERUPS=46`. Players: two in Winter
+Mode, one Classic, a late browser and raw Socket.IO clients.
+- **Layout:** 12 supplies; piles in Winter, crates in Classic at the same spots; world collision
+  identical in both looks; HUD "0 / 5" at the start.
+- **The arc:** a standing player is inside the hit area at every distance from 0.8 to 11.9 m,
+  on the throw line and 0.4 m to either side.
+- **Refill with the real `E` key:** prompt and ring near a supply; one `snowball:refill`; 5 / 5;
+  other players see the count and the held snowball; `E` when full sends nothing; nothing away
+  from supplies.
+- **Throw with a real mouse click:** 5 → 4, one `snowball:throw`, no axe swing; others see the
+  snowball; a miss ends with a puff.
+- **Hit:** knocks the target out; +1 KO / +1 out and nothing else; one hit puff; the target's
+  count drops to 0 everywhere.
+- **Protection:** a spawn-protected target and a shielded target are not knocked out.
+- **Walls:** behind a building the stop is measured at the wall, and nobody behind it is hit.
+- **Server guards (raw clients):** a throw with 0 snowballs, 17 malformed payloads, a refill
+  from 4 m away, refill spam (≤ 1 accepted), throw spam (1 per 0.3 s) and a repeated counter
+  are all refused; a refill in reach works; the server honours the sent stop distance and caps
+  it at the range (a target at 11.5 m is hit); `snowball:hit` precedes exactly one `player:ko`;
+  a knocked-out player isn't hit again.
+- **Late joiners:** `world:init` has the snowball in flight and every count; a late browser sees
+  the remote count and held snowball.
+- **Winter Mode** off mid-flight: crates shown, the snowball keeps flying, count kept; on again
+  the same. A Classic player refills and throws the same way.
+- **Reconnect** keeps the count.
+- **Priority:** with a Flame Blaster the click puffs flame and keeps the snowballs; the snowball
+  comes back after it. With none left, the click swings the axe.
+- **Stability:** no geometry/texture/program/object growth and no heap growth over 20 throws;
+  no page errors.
+
+**Regression suites.**
+- `movement.mjs` (dev build): the same wall stop, roof walk and bench landing in both modes.
+  One run in three missed the bench in Christmas Town; this jump holds keys for wall-clock
+  time and is known to vary on a busy machine (see `tools/tests/README.md`). The other two runs
+  landed in both modes.
+- `winter-mode.mjs`: 22/22. `snowmen.mjs`: 29/30. `atmosphere.mjs`: 39/41.
+  - The three misses are environment limits on this PC, not regressions. The snowman timing
+    check came 15 s after the click because the suite's own steps took that long on this GPU.
+    The evening fade ran the right 0.8 s but at about 20 FPS (16 frames, the check wants more
+    than 20). The "no new network messages" check counted Vite's own `{"type":"ping"}` on the
+    dev server.
+- On this PC (AMD Radeon HD 5450, ANGLE/D3D11) a second page in the same headless Chrome never
+  finishes compiling its shaders while the first page renders. This happens with the Phase
+  3.9.5 build too. So the snowball suite starts one browser per page, and the older suites were
+  run with the same change in a temporary copy (the files in the repo are unchanged).
+- `npm run build` passes, including both typechecks.
+
+### Screenshots
+
+[docs/screenshots/phase3/snowballs/](docs/screenshots/phase3/snowballs/), production build,
+High (except `low-quality.png`):
+
+| Winter snow pile | Classic supply crate | Refilling |
+|---|---|---|
+| ![](docs/screenshots/phase3/snowballs/winter-snow-pile.png) | ![](docs/screenshots/phase3/snowballs/classic-supply-station.png) | ![](docs/screenshots/phase3/snowballs/refilling.png) |
+
+| HUD count | Holding a snowball | In flight |
+|---|---|---|
+| ![](docs/screenshots/phase3/snowballs/hud-snowball-count.png) | ![](docs/screenshots/phase3/snowballs/holding-snowball.png) | ![](docs/screenshots/phase3/snowballs/snowball-in-flight.png) |
+
+| Hit | Snowball fight | Winter Mode off | Low quality |
+|---|---|---|---|
+| ![](docs/screenshots/phase3/snowballs/snowball-hit.png) | ![](docs/screenshots/phase3/snowballs/snowball-fight.png) | ![](docs/screenshots/phase3/snowballs/winter-off-gameplay.png) | ![](docs/screenshots/phase3/snowballs/low-quality.png) |
+
+### Phase 3.10 limitations
+
+- **Horizontal aim only.** The throw follows the camera's direction but not its pitch: you
+  can't lob onto a roof or throw down from one. A player on a roof is hit only if the arc
+  passes through them.
+- **The thrower's page measures walls.** The server caps the stop distance at the range but
+  can't check walls. A modified client could throw through a wall (the same trust model as the
+  Flame Blaster).
+- **No melee while carrying snowballs.** The snowball replaces the axe until you have thrown
+  all of them (or are knocked out).
+- **Drawn hits are a prediction.** Rarely, a page may draw a puff on a player the server
+  didn't hit (for example one who moved on the server first). Only the server's
+  `snowball:hit` knocks anyone out.
+- **A refused throw** (the server's count was lower than the page's) still shows its ball
+  locally; the count is corrected at once by `snowball:count`.
+- **A snowball already in the air when its thrower is knocked out still scores.** If the
+  thrower disconnects, their snowballs vanish.
+- **Supplies never run out**, and there's no limit per player besides the cooldown.
+- **No sound**, as for the rest of the game. *(Sound was added in Phase 3.11.)*
+
+## Phase 3.11 — sound effects, spatial audio and music
+
+The town now has sound: footsteps that follow the walk animation and the surface underfoot,
+cartoon sounds for every game event, ambience for each of the four looks, and two original
+music pieces with a day and an evening arrangement. Sounds made by other players are heard
+where they happen, quieter with distance and to the left or right. Everything is **generated
+in the browser** by the game's own code (Web Audio API), so there are no audio downloads, no
+third-party audio and no licences to track
+([docs/AUDIO-ATTRIBUTION.md](docs/AUDIO-ATTRIBUTION.md)). Nothing new goes over the network:
+every page plays the sounds of the events it already receives.
+
+### Architecture (`src/audio/`)
+
+- **`AudioEngine`** is the one Web Audio manager.
+  - **Unlock.** It creates the `AudioContext` only on the first real click, tap or key press,
+    which is what browsers allow. Before that it is *locked* and plays nothing.
+  - **Failure.** If there is no Web Audio, or starting it fails, it stays *failed*, the game
+    runs silently, and nothing throws.
+  - **Buses.** sfx, music and ambience feed a master gain, then a soft limiter
+    (`DynamicsCompressor`), then the speakers.
+  - **Volume curve.** Slider values are squared, so 50 % sounds about half as loud. Changes
+    ramp in 60 ms, with no clicks.
+  - **Voices.**
+    - At most 24 sounds play at once, and at most 3 of them are ambience one-shots.
+    - Each sound also has its own limit (for example 8 footsteps).
+    - When a limit is reached, the oldest, lowest-priority voice is cut. Your own sounds rank
+      2 levels higher.
+    - A voice is released as soon as it ends, and a periodic sweep catches anything left over.
+  - **Rendering.** It renders each effect once, into a cache, through a queue that runs one
+    render at a time. It can also fetch and decode audio files once, into a cache.
+- **`sounds.ts`** holds the recipe for each of the 37 sound effects:
+  - the synthesis (tones, filtered noise, grains, bells);
+  - 1 to 5 variants;
+  - volume, the limit on copies playing at once, priority;
+  - for positional sounds, the full-volume distance and the range;
+  - random pitch (±1–8 %) and volume (±12 %) on each play. The same variant never plays twice
+    in a row.
+
+  Effects are rendered mono at 22.05 kHz (bird chirps at 24 kHz, sleigh bells at 32 kHz). An
+  effect can also use recorded files instead (`files`, see
+  [public/audio/README.md](public/audio/README.md)). None does today.
+- **`Music.ts`** has two original pieces:
+  - **Sunny Steps** (Classic Town): F major, 4/4, 40 s;
+  - **Lantern Waltz** (Christmas Town): G major, 3/4, 36 s.
+
+  Each piece has a day arrangement and a calmer evening one, so there are four tracks. The track
+  for the current look is rendered into a stereo 22.05 kHz loop. The last 3 s, the reverb tail,
+  are folded back onto the start, so the loop point is seamless. The music queue works like this:
+  - At most two rendered tracks stay cached.
+  - A render still waiting when the look has changed again is skipped. Switching looks
+    quickly renders only the final track.
+  - Switching looks crossfades over about 3 s.
+  - With the music at 0 %, nothing is rendered or played.
+- **`Ambience.ts`** has four presets. Each one is looping beds plus occasional one-shots at
+  random times and stereo positions:
+
+  | Look | Beds | One-shots |
+  |---|---|---|
+  | Classic Day | summer wind with rustling leaves and a far town hum | birds every 3–9 s |
+  | Classic Evening | the same wind, softer and darker, plus crickets | an owl every 16–38 s |
+  | Christmas Day | winter wind with a faint whistle | distant sleigh bells every 14–30 s, a winter bird every 12–28 s |
+  | Christmas Evening | the winter wind, softer | a distant church bell, 3–5 strokes, every 20–42 s |
+
+  The beds are 16 s (wind) and 8 s (crickets) stereo loops at 16 kHz. Presets crossfade over
+  about 3 s.
+- **`GameAudio.ts`** connects the engine to the game. It handles footsteps, jumps and landings,
+  game events, look switches, pause and disconnect. Every frame it runs inside a `try`: an
+  audio error never stops the game.
+
+### Sounds
+
+| Group | Sounds | When |
+|---|---|---|
+| Footsteps | asphalt, grass, gravel, snow, roof (4 variants each) | One per foot contact, from the walk animation's phase, so they match the animation (measured: about 6–7 a second walking, 8 sprinting). Nothing while standing, airborne or knocked out. Sprinting is louder and slightly higher, slow walking quieter. |
+| Movement | jump, Super Jump, landing, landing in snow | Take-off, and touch-down faster than 2.2 m/s (louder for bigger falls). |
+| Axe / Flame Blaster | swing whoosh, magic "fwoosh", Flame Blaster collected | Your swing at once. Other players' swings when the server relays them, following that player. |
+| Knockout | cartoon "bonk" with twinkling stars, score chime, respawn shimmer | The bonk at the tagged player, the chime for the tagger only. |
+| Power-ups | Speed Boost zip, Super Jump boing, Shield chime, Mystery Box "ta-da", Flame Blaster | One cue for the collector, positional for everyone else (at the pickup spot). A soft falling two-note when *your* power-up runs out. |
+| Snowballs | scoop + "refilled" chime, "already full", toss, puff, hit (playful "poof-boop"), "out of snowballs" | Your toss at once, never again on the server's echo. Others' tosses and refills where they are. A puff where every snowball lands. |
+| Snowmen | wobble, crack, two sections landing, slump, rebuild swirl, rebuilt sparkle | Driven by the snowman timeline every page already runs from the server's state (Phase 3.9.5). Each page plays each cue once, at the snowman. |
+| Ambience | birds, owl, sleigh bells, church bell | See the presets above. |
+
+No sound is an injury or a cry. The knockout is a cartoon bonk.
+
+**Surfaces** come from `src/world/SurfaceMap.ts`. It is a 0.5 m grid built at load from the
+town's walkable meshes, keeping the topmost one in each cell:
+
+| Material | Footstep |
+|---|---|
+| road and lines | asphalt |
+| pavement and low props | hard (heard as asphalt) |
+| grass and outer ground | grass |
+| paths | gravel |
+
+Standing more than 0.25 m above the ground means roofs, benches, crates and vehicles: a hollow
+"roof" tap. In **Winter Mode** every surface is snow except the cleared road, and roofs are
+snowy too.
+
+### Positional sound
+
+- **The listener.** It stands at your character. Left and right follow the camera's facing.
+- **Distance.** A sound plays at full volume within its reference distance (2–3 m), then gets
+  quieter in proportion to the distance. Over the last 30 % of its range it fades smoothly to
+  silence.
+- **Range.** 22 m for footsteps, 25–40 m for the rest. A sound beyond its range isn't started
+  at all, which saves voices.
+- **Panning.** Up to 80 % to one side. Sounds very close to you are panned less.
+- **Moving sources.** A sound that belongs to a moving player (a swing) follows them while it
+  plays.
+- **Remote footsteps.** Only players within 24 m are tracked.
+- **Your own sounds** (your steps, swing, toss, pickups, notices) are always centred, at full
+  volume.
+- **No duplicates.** Your actions sound when you act. The server's confirmation of your own
+  action is silent. Everything else is driven by the server's existing events. There is no
+  audio streaming and no voice chat.
+
+### Settings
+
+| | Default | |
+|---|---|---|
+| Master volume | 80 % | |
+| Sound effects | 75 % | footsteps, game events |
+| Music | 30 % | |
+| Ambience | 40 % | beds and ambient one-shots |
+| Mute all | off | also `M` in the game, and the 🔊 / 🔇 button in the top bar |
+
+- **Where.** On the welcome screen use **Audio**, at the bottom. In the pause menu use **Audio
+  settings**. Both panels show the same values and update together.
+- **Saving.** Changes apply at once, ramped, and are saved in `localStorage`
+  (`koreez-town.audio`). They are restored after a refresh or a reconnect. **Restore
+  defaults** resets the five values.
+- **Mute.** Mute keeps the channel volumes and only silences the master.
+
+### Lifecycle
+
+| Situation | Behaviour |
+|---|---|
+| First load | Effects are generated in the background while you're on the welcome screen. This needs no `AudioContext`. |
+| First click or key | Audio starts. Music and ambience fade in once their loops are ready, a few seconds after the first click on a slow PC. |
+| Pause menu (`Esc`) | Music and ambience drop to 45 %. Effects are unchanged. |
+| Hidden tab | The `AudioContext` is suspended. New sounds are dropped, not queued, so nothing bursts out on return. Positional updates stop with the game loop. |
+| Winter or Evening switch | Ambience and music crossfade to the new look. Footsteps switch surfaces at once. |
+| Disconnect | Sounds following remote players stop and their footstep counters are forgotten. Music and ambience keep playing. After the reconnect there are no duplicate loops and no stray cues. |
+
+### Sizes and memory
+
+- **Downloads.** No audio files. **0 bytes** of audio to download.
+- **Bundle.** The audio code adds 51.7 kB minified (1,064.2 kB in all, from 1,012.5 kB) and
+  16.6 kB gzipped (310.1 kB). The soundboard is a separate 1 kB chunk, loaded only with
+  `?soundboard`.
+- **Decoded audio in memory:**
+
+  | | Size |
+  |---|---|
+  | All 37 effects | 5.5 MB |
+  | One music track | 6.4–7.1 MB (at most 2 cached) |
+  | Wind bed | 2 MB |
+  | Crickets bed | 1 MB |
+  | One look, typical | about 15 MB |
+  | All four looks visited | at most about 24 MB |
+
+  This memory stays bounded: no growth over 1,200 more sounds, 24 rapid look switches, pause,
+  hidden tab and reconnect.
+
+### Performance (AMD Radeon HD 5450 PC, production build)
+
+**Route benchmark** (`tools/benchmark.mjs`, Christmas Day, the default look). Each pair was
+run alternately with sound on and with the saved settings muted:
+
+| Quality | Sound on: avg FPS / 1 % low / p95 frame / draw calls | Muted |
+|---|---|---|
+| Low (run 1 / 2) | 59.8 / 41.9 / 16.8 ms / 94 — 60.0 / 59.5 / 16.8 ms / 98 | 60.0 / 59.4 / 16.8 ms / 98 — 60.0 / 59.4 / 16.8 ms / 97 |
+| Medium (run 1 / 2) | 33.2 / 17.5 / 33.5 ms / 104 — 34.2 / 23.3 / 33.4 ms / 104 | 30.7 / 10.0 / 66.6 ms / 104 — 34.3 / 27.7 / 33.4 ms / 104 |
+
+- **Frame rate.** No measurable change. Medium is limited by this GPU in both cases.
+- **The first sound-on run on Low** had one 67 ms frame. That was the first music track being
+  built.
+- **JS heap.** About 8 MB more with sound on: the playing track and the effects.
+- **Draw calls and triangles.** Unchanged. Sound draws nothing.
+
+**CPU, measured on this PC:**
+
+| Work | Time |
+|---|---|
+| All effects, rendered | 0.8–1.4 s alone, up to 4.6 s with two pages and the game loading |
+| One music track, rendered | 1.7–5.9 s (Classic Evening fastest, Christmas Day slowest) |
+| One ambience bed, rendered | 60–380 ms |
+| Main thread, per music render | at most one task of 57–67 ms (building the note graph) |
+
+- **Where rendering runs.** On the browser's audio rendering thread, one job at a time, and
+  never during gameplay unless the look changes.
+- **No quality preset dependence.** The audio does the same on every graphics preset.
+
+### Tests (one PC, headless Chrome, GPU, production build)
+
+**Audio suite (`tools/tests/audio.mjs`, 69/69 on Low, Medium and High).** Server: production
+build with `MAX_POWERUPS=46`. Two players in their own browsers, a third page without Web
+Audio, and a reload. Each run takes about 2.3 min.
+
+- **Start-up and failure:**
+  - without Web Audio the game plays silently with no errors;
+  - nothing plays before a gesture;
+  - effects are generated before the gesture, and the first click starts the context;
+  - all 37 effects are rendered.
+- **Settings:**
+  - the defaults, and channel gains that follow the slider² curve;
+  - the welcome panel has 4 sliders, mute and restore defaults;
+  - a slider applies at once and is saved, and the pause-menu panel shows the same value;
+  - mute keeps the channel volumes, unmute and Restore defaults work;
+  - after a reload the values, sliders and mute button are restored and applied;
+  - the `M` key toggles mute.
+- **Music and ambience:**
+  - Classic Day plays its wind bed and "Sunny Steps", with exactly one music loop and one bed;
+  - the loop points are seamless: the jump at the seam is smaller than a typical step between
+    samples;
+  - Christmas Evening gets its preset and arrangement, with no extra loops after the
+    crossfade;
+  - 24 switches in 2 s settle on the right preset with no doubled loops, and only the final
+    track is rendered;
+  - at most 2 tracks stay cached;
+  - music at 0 % releases its loop.
+- **Footsteps:**
+  - on asphalt, about one per foot, stopping when the player stops;
+  - sprinting is faster and louder;
+  - a jump gives one jump and one landing sound and no steps;
+  - grass, a roof, and in Winter Mode snow everywhere except the cleared road.
+- **Snowballs:**
+  - a refill gives one scoop and one chime, and a nearby player hears the scoop;
+  - refilling when full gives one "full" notice;
+  - a throw gives one toss and one puff, heard by both players;
+  - the last snowball gives one "out of snowballs" notice.
+- **Positional sound:**
+  - a remote swing at 4 m is attenuated and panned right, or left;
+  - remote footsteps are heard;
+  - a swing 45 m away is culled;
+  - the attenuation curve is checked from 1 to 30 m.
+- **Power-ups:**
+  - shield, speed, mystery and flame each give their own cue, once for the collector and
+    positional for the other player;
+  - the Flame Blaster puff replaces the swing;
+  - the end cue plays when a power-up runs out.
+- **Knockout:** one bonk each, one score chime for the tagger, one respawn shimmer.
+- **Snowmen:** wobble, crack, two landings and slump play once each, on both pages. The
+  rebuild swirl and the sparkle play once each.
+- **Pause and hidden tab:**
+  - the pause menu ducks music and ambience and has the settings;
+  - a hidden tab suspends the context and drops new sounds, with no burst on return.
+- **Stability:**
+  - 240 sounds at once never exceed 24 voices, and every voice is released;
+  - no heap growth over 1,200 more sounds;
+  - no background renders are left running.
+- **Reconnect:** music and ambience are untouched, remote players are heard again, and no
+  stray cues play.
+- **Files and errors:** files are decoded once and cached, and there are no page errors.
+
+The suite checks what the game *does* with sound: what starts, where it is heard, how loud,
+how often, and that nothing builds up. **Whether the sounds and music are pleasant was not
+tested.** Listen with `?soundboard` (a panel with every effect, track and preset).
+
+**Regression suites:**
+
+| Suite | Build | Sound on | Muted | Notes |
+|---|---|---|---|---|
+| `snowballs.mjs` | production, Medium | 48/48 | | |
+| `winter-mode.mjs` | dev build | 22/22 | | |
+| `snowmen.mjs` | dev build | 27/30 | 29/30 | |
+| `atmosphere.mjs` | dev build | 38/41 | 39/41 | |
+
+- **The misses also seen muted** were present in Phase 3.10 too, and come from this PC:
+  - the snowman timing check runs 16 s after the click;
+  - the 0.8 s evening fade is right but has only 15 frames;
+  - Vite's own `{"type":"ping"}` is counted as a network message.
+- **Only with sound on:**
+  - **Heap checks** (snowmen < 8 MB, atmosphere < 2 MB). The growth is the second music track
+    being cached after the suites switch looks: 7 MB, bounded at two tracks. Muted, both
+    checks pass: +0.7 MB and +0.2 MB.
+  - **The snowmen "Winter OFF" check** found the snowman already rebuilt. The suite's earlier
+    steps ran longer: background audio rendering adds about 1 s of CPU at page start. The
+    muted run was only 0.2 s from the same limit.
+- **How the dev-build suites were run.** As in Phase 3.10, from temporary copies that start one
+  browser per page. The copies also had a muted option and more detail in three failure
+  messages; no assertion was changed, and the repository files are unchanged.
+- **The six misses with sound on** are listed in `MAGIC-TOWN-CHECKPOINT.md` (section 13),
+  separating what the logs confirm from what is suspected.
+- **The new file option** (`files` on a sound) was checked separately on the dev build: two
+  WAV files were used as variants, and a missing file fell back to the generated sound.
+- **Build.** `npm run build` passes, including both type checks.
+
+### Screenshots
+
+[docs/screenshots/phase3/audio/](docs/screenshots/phase3/audio/):
+
+| Welcome screen: Audio | Pause menu: Audio settings |
+|---|---|
+| ![](docs/screenshots/phase3/audio/audio-settings-welcome.png) | ![](docs/screenshots/phase3/audio/audio-settings-pause-menu.png) |
+
+| HUD: sound on | HUD: muted | Review soundboard (`?soundboard`) |
+|---|---|---|
+| ![](docs/screenshots/phase3/audio/hud-mute-on.png) | ![](docs/screenshots/phase3/audio/hud-mute-muted.png) | ![](docs/screenshots/phase3/audio/soundboard.png) |
+
+### Phase 3.11 limitations
+
+- **Quality is unreviewed.** The sounds and music are synthesised, so they sound like a
+  friendly toy synthesiser, not recordings. Whether they are pleasant hasn't been judged by
+  ear. Replace any effect with a recorded one by giving it `files`.
+- **Music starts late.** It begins a few seconds after the first click on a slow PC while its
+  loop is rendered. The first switch to each look renders that look's track in the background,
+  1.7–5.9 s on the HD 5450 PC. It costs at most one 67 ms frame, and the old track keeps
+  playing until the new one is ready.
+- **Memory.** Decoded audio takes 15–24 MB of memory. Web Audio keeps samples as 32-bit floats,
+  and the JS heap counts them.
+- **No occlusion.** Walls don't muffle sounds. There is no distance low-pass and no Doppler.
+  Panning is stereo only.
+- **Snowy surfaces.** Winter footsteps treat everything but the road as snowy, pavements
+  included.
+- **Remote landings** and jumps are inferred from the interpolated animation (15 Hz updates). A
+  very short hop may be missed.
+- **Nothing plays before the first click**, as browsers require. That includes the welcome
+  screen until something on it is clicked.
+- **Per page, not per player.** The settings are per browser, and there is no per-player
+  volume.
+
 ## Known limitations
 
 - Colliders are one oriented box per mesh. L-shaped or open structures (porch
@@ -2452,7 +3027,7 @@ koreez.cosmetics()     // builds every accessory model; triangles per item
 koreez.localCharacter  // the local KoreezCharacter (setAppearance, accessoryTop, ...)
 koreez.game()          // knockout state: { down, respawnAt, protectUntil, by, now, roster, locked }
 koreez.powerups()      // { list, abilities (s left), effects, speedMultiplier, jumpHeight, hud } (Phase 3.5),
-                       // + accessory ('axe' | 'blaster' | 'swapping'), flames (live particles, budget, puffs), flaming (Phase 3.6)
+                       // + accessory ('axe' | 'blaster' | 'snowball' (3.10) | 'swapping'), flames (live particles, budget, puffs), flaming (Phase 3.6)
                        // + flames.range, flameExtent ({ ahead, side } of the live flame, m), flameReach (wall reach a click sends) (Phase 3.6.1)
 koreez.environment()   // { id, built, enabled, triangles, meshes, ... } Christmas Town layer stats (Phase 3.9)
 koreez.setEnvironment('classic')  // or 'christmas'; not saved unless the 2nd argument is true
@@ -2461,7 +3036,23 @@ koreez.setEvening(true)  // Evening Mode on/off (0.8 s fade); not saved unless t
 koreez.snowmen()       // { built, snowmen, active: [[id, ms since the fall]], trianglesEach: { full, low }, bursts, poseUpdates } (Phase 3.9.5)
 koreez.clickSnowman(x?, y?)  // click at client (x, y), or the screen centre, as the mouse would; returns the snowman id hit or -1
 koreez.snowmanOnScreen(id)   // { x, y, onScreen }: where snowman id's middle ball is on screen (client px)
+koreez.snowballs()     // { count, capacity, near (supply id or -1), prompt, hud, supplies, flights, held, throwTime, online } (Phase 3.10)
+koreez.throwSnowball(yaw?)  // throw as a click would (towards yaw instead of the camera); null if it can't
+koreez.refill()        // press E: refill at the supply in reach; false if none in reach, full, down or too soon
+koreez.snowballStop(x, y, z, yaw)  // where a throw from (x, y, z) towards yaw would stop (m)
+koreez.supplyPosition(id)          // { x, y, z } of supply id
 koreez.scene           // the three.js scene (inspection in tests)
 koreez.renderer()      // the WebGLRenderer (info.memory, info.programs)
 koreez.world()         // { collision, ground, ceiling, spawn } (used by tools/spawn-points.mjs, tools/powerup-points.mjs)
+koreez.audio()         // { engine: { state, voices, loops, started, finished, culled, limited, stolen, dropped, peakVoices, channels, ... },
+                       //   music, ambience, steps, remotesTracked, played (count per sound), recent (last 60 plays) } (Phase 3.11)
+koreez.audioSettings() // { master, sfx, music, ambience, muted }
+koreez.setAudio({ music: 0.5 })  // change settings as the panel would (also { muted: true }, { defaults: true })
+koreez.playSound('jingle', { x, y, z }?)  // play an effect (at a position, or as your own); true if it started
+koreez.audioSpatial(id, x, y, z)  // { gain, pan, dist } a positional sound there would get now
+koreez.surfaceAt(x, z, y?)        // footstep surface there ('asphalt' | 'grass' | 'gravel' | 'snow' | 'roof')
+koreez.surfaceCounts()            // cells per ground kind in the surface map
+koreez.audioLevels()   // peak / RMS dBFS of every rendered effect at its play volume
+koreez.audioSeams()    // loop-point check of the music and ambience beds playing now
+koreez.loadAudioFile(url)         // fetch + decode once into the cache; resolves to the duration (s)
 ```
