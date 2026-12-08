@@ -2,7 +2,7 @@ import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { wrapAngle, type MovedMessage, type PlayerId, type PlayerInfo, type RespawnMessage, type SwungMessage } from '../../shared/protocol';
 import { sanitizeLook, type Look } from '../../shared/cosmetics.ts';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
-import { KoreezCharacter } from '../character/KoreezCharacter';
+import { PlayerCharacter } from '../character/PlayerCharacter';
 import { DEFAULT_TUNING, jumpPhysics } from '../character/PlayerController';
 import { createPlayerState, NO_SWING, type PlayerState } from '../character/PlayerState';
 import { AbilityEffects } from '../fx/AbilityEffects';
@@ -65,7 +65,7 @@ const MAX_AIR_PREDICTION = 1.2;
 const Y_CORRECTION_RATE = 20;
 
 class RemotePlayer {
-  readonly character = new KoreezCharacter();
+  readonly character = new PlayerCharacter();
   readonly state: PlayerState = createPlayerState('', 0, 0, 0, 0);
   readonly label = document.createElement('div');
   private readonly dot = document.createElement('i');
@@ -201,7 +201,7 @@ class RemotePlayer {
 }
 
 /**
- * Remote Koreez characters driven by network updates. Objects are pooled and
+ * Remote characters (aliens and zombies) driven by network updates. Objects are pooled and
  * reused: movement updates only change target numbers, never the scene graph.
  */
 export class RemotePlayers {
@@ -293,7 +293,7 @@ export class RemotePlayers {
   }
 
   /** Visits every remote character in play (Phase 3.11: their footsteps, jumps and landings). */
-  forEachCharacter(visit: (c: { id: number; character: KoreezCharacter; state: PlayerState }) => void): void {
+  forEachCharacter(visit: (c: { id: number; character: PlayerCharacter; state: PlayerState }) => void): void {
     for (const r of this.players.values()) if (!r.down) visit(r);
   }
 

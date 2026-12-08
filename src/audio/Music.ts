@@ -324,7 +324,7 @@ export class Music {
       if (this.wanted !== id || this.current?.id === id || e.state !== 'running' || e.channelLevel('music') <= 0) return;
       this.start(id, buf);
     }, (err) => {
-      if (err !== SKIPPED) console.warn('[Koreez Town] music unavailable', err);
+      if (err !== SKIPPED) console.warn('[Aliens vs. Zombies] music unavailable', err);
     });
   }
 

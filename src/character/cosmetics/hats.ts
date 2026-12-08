@@ -18,7 +18,7 @@ function dome(radius: number, height: number, base: number, segments = 24): Sphe
 }
 
 const cap: AccessoryDef = {
-  hidesLeaf: true,
+  coversHair: true,
   build() {
     const BLUE = '#2f6fe0', DARK = '#2457b8';
     const crown = dome(0.262, 0.215, 0.585);
@@ -37,7 +37,7 @@ const cap: AccessoryDef = {
 };
 
 const cowboyHat: AccessoryDef = {
-  hidesLeaf: true,
+  coversHair: true,
   build() {
     const BROWN = '#a86a3a', BAND = '#5a3620', STITCH = '#e8c38a';
     // Brim: a ring that curls up at the left and right and dips a little at the front and back.
@@ -122,7 +122,7 @@ const crown: AccessoryDef = {
 };
 
 const beanie: AccessoryDef = {
-  hidesLeaf: true,
+  coversHair: true,
   build() {
     const BLUE = '#3a7bd5', WHITE = '#f4f1ea';
     const knit = dome(0.258, 0.25, 0.6, 32);
@@ -159,7 +159,7 @@ const beanie: AccessoryDef = {
 };
 
 const topHat: AccessoryDef = {
-  hidesLeaf: true,
+  coversHair: true,
   build() {
     const BLACK = '#1d1b22', BAND = '#c62f3a';
     const base = 0.665;
@@ -199,7 +199,7 @@ function floppyCone(baseR: number, length: number, bend: number, dx: number, dz:
 }
 
 const santaHat: AccessoryDef = {
-  hidesLeaf: true,
+  coversHair: true,
   build() {
     const RED = '#d7263d', WHITE = '#fbfaf5';
     const { cone, tip } = floppyCone(0.235, 0.46, 2.1, -0.45, -1, RED);
@@ -217,7 +217,7 @@ const santaHat: AccessoryDef = {
 };
 
 const elfHat: AccessoryDef = {
-  hidesLeaf: true,
+  coversHair: true,
   build() {
     const GREEN = '#2e9e4f', RED = '#d7263d';
     const { cone, tip } = floppyCone(0.232, 0.52, 1.1, -0.3, -1, GREEN);
@@ -247,6 +247,7 @@ const elfHat: AccessoryDef = {
 };
 
 const antlers: AccessoryDef = {
+  hidesHorns: true,
   build() {
     const horn: BufferGeometry[] = [], ears: BufferGeometry[] = [];
     for (const s of [-1, 1]) {

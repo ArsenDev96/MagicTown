@@ -12,7 +12,7 @@ import { SOUNDS, type SoundId } from '../audio/sounds';
 export function openSoundBoard(audio: GameAudio): void {
   const el = document.createElement('div');
   el.className = 'hud soundboard';
-  el.innerHTML = '<div class="sb-head"><b>Soundboard</b> <span class="muted">(click the game once to enable audio)</span></div>';
+  el.innerHTML = '<div class="sb-head"><b>Aliens vs. Zombies · Soundboard</b> <span class="muted">(click the game once to enable audio)</span></div>';
   const section = (title: string) => {
     const h = document.createElement('div');
     h.className = 'sb-section';

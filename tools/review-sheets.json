@@ -1,0 +1,1396 @@
+{
+ "sheets": [
+  {
+   "file": "ALIEN-REVIEW.png",
+   "title": "Aliens vs. Zombies · Phase 3.12 · ALIEN",
+   "subtitle": "Default appearance, no accessories (Cosmic Purple, Curved Horns). Real renders from the game's character preview: High quality, identical lights and camera for every view. The axe is the game's held tool.",
+   "sections": [
+    {
+     "title": "Turnaround",
+     "note": "2400 × 3000 px source frames",
+     "cols": 5,
+     "w": 720,
+     "h": 900,
+     "cells": [
+      {
+       "file": "alien-front.png",
+       "label": "Front",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "alien-three-quarter.png",
+       "label": "Three-quarter",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "alien-side.png",
+       "label": "Side",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "alien-three-quarter-back.png",
+       "label": "Three-quarter back",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "alien-back-3.png",
+       "label": "Back",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Close-ups",
+     "note": "cropped from the front and three-quarter frames, not upscaled",
+     "cols": 5,
+     "w": 720,
+     "h": 560,
+     "cells": [
+      {
+       "file": "alien-front.png",
+       "label": "Eye",
+       "crop": [
+        0.27,
+        0.34,
+        0.44,
+        0.274
+       ]
+      },
+      {
+       "file": "alien-three-quarter.png",
+       "label": "Eye (three-quarter)",
+       "crop": [
+        0.44,
+        0.31,
+        0.44,
+        0.274
+       ]
+      },
+      {
+       "file": "alien-front.png",
+       "label": "Mouth",
+       "crop": [
+        0.25,
+        0.5,
+        0.5,
+        0.311
+       ]
+      },
+      {
+       "file": "alien-front.png",
+       "label": "Horns (front)",
+       "crop": [
+        0.17,
+        0.06,
+        0.66,
+        0.41
+       ]
+      },
+      {
+       "file": "alien-three-quarter.png",
+       "label": "Horns (three-quarter)",
+       "crop": [
+        0.17,
+        0.05,
+        0.66,
+        0.41
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "ZOMBIE-REVIEW.png",
+   "title": "Aliens vs. Zombies · Phase 3.12 · ZOMBIE",
+   "subtitle": "Default appearance, no optional accessories (Zombie Green, Messy Tufts, Purple Jacket, jeans, boots). Real renders from the game's character preview: High quality, identical lights and camera.",
+   "sections": [
+    {
+     "title": "Turnaround",
+     "note": "2400 × 3000 px source frames",
+     "cols": 5,
+     "w": 720,
+     "h": 900,
+     "cells": [
+      {
+       "file": "zombie-front.png",
+       "label": "Front",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "zombie-three-quarter.png",
+       "label": "Three-quarter",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "zombie-side.png",
+       "label": "Side",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "zombie-three-quarter-back.png",
+       "label": "Three-quarter back",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      },
+      {
+       "file": "zombie-back.png",
+       "label": "Back",
+       "crop": [
+        0.05,
+        0.06,
+        0.9,
+        0.92
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Close-ups",
+     "note": "cropped from the front and three-quarter frames, not upscaled",
+     "cols": 5,
+     "w": 720,
+     "h": 560,
+     "cells": [
+      {
+       "file": "zombie-front.png",
+       "label": "Face",
+       "crop": [
+        0.205,
+        0.26,
+        0.52,
+        0.323
+       ]
+      },
+      {
+       "file": "zombie-front.png",
+       "label": "Eyes",
+       "crop": [
+        0.26,
+        0.27,
+        0.4,
+        0.249
+       ]
+      },
+      {
+       "file": "zombie-front.png",
+       "label": "Nose and mouth",
+       "crop": [
+        0.29,
+        0.39,
+        0.36,
+        0.2245
+       ]
+      },
+      {
+       "file": "zombie-three-quarter.png",
+       "label": "Face (three-quarter)",
+       "crop": [
+        0.25,
+        0.24,
+        0.52,
+        0.323
+       ]
+      },
+      {
+       "file": "zombie-front.png",
+       "label": "Collar and neck",
+       "crop": [
+        0.28,
+        0.445,
+        0.44,
+        0.274
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "CUSTOMIZATION-REVIEW.png",
+   "title": "Aliens vs. Zombies · Phase 3.12 · CUSTOMIZATION",
+   "subtitle": "Each cell is the default look plus one change, rendered in the game's character preview (High), all at the same three-quarter angle. Source frames 1200 × 1500 px.",
+   "sections": [
+    {
+     "title": "Alien body colours",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-alien-body-royal.png",
+       "label": "Cosmic Purple",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-body-ocean.png",
+       "label": "Ocean Blue",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-body-emerald.png",
+       "label": "Emerald Green",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-body-cherry.png",
+       "label": "Cherry Red",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-body-golden.png",
+       "label": "Golden Yellow",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-body-original.png",
+       "label": "Bubblegum Pink",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-body-snow.png",
+       "label": "Snow White",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-body-midnight.png",
+       "label": "Midnight Dark",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Alien horns and headphones",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-alien-horns-curved.png",
+       "label": "Curved",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-horns-curly.png",
+       "label": "Curly",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-horns-stubby.png",
+       "label": "Stubby",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-horns-antennae.png",
+       "label": "Bobble Antennae",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-horns-zigzag.png",
+       "label": "Zigzag",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-headphones-headphones.png",
+       "label": "Bubble Headphones",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-headphones-dj-headphones.png",
+       "label": "Neon DJ",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-headphones-earmuffs.png",
+       "label": "Earmuffs",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Eyewear",
+     "note": "alien goggles (one eye) · zombie glasses (two eyes)",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-alien-glasses-space-goggles.png",
+       "label": "Space Goggles",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-glasses-mono-shades.png",
+       "label": "Cyclops Shades",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-glasses-cyber-visor.png",
+       "label": "Cyber Visor",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-glasses-pixel-monocle.png",
+       "label": "Pixel Shade",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-glasses-sunglasses.png",
+       "label": "Sunglasses",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-glasses-round-glasses.png",
+       "label": "Round Glasses",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-glasses-pixel-glasses.png",
+       "label": "Pixel Glasses",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-glasses-nerd-glasses.png",
+       "label": "Nerd Glasses",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Zombie skin colours",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-zombie-body-zombie-green.png",
+       "label": "Zombie Green",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-body-swamp.png",
+       "label": "Swamp Olive",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-body-mint.png",
+       "label": "Minty Fresh",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-body-lime.png",
+       "label": "Sour Lime",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-body-lilac.png",
+       "label": "Lilac Ghoul",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-body-frost.png",
+       "label": "Frosty Pale",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Zombie hairstyles",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-zombie-hair-none.png",
+       "label": "Bald",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hair-messy.png",
+       "label": "Messy Tufts",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hair-mohawk.png",
+       "label": "Mohawk",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hair-combover.png",
+       "label": "Comb-over",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hair-puff.png",
+       "label": "Curly Puff",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hair-sprout.png",
+       "label": "Lonely Sprout",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Zombie jackets",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-zombie-jacket-none.png",
+       "label": "T-shirt only",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-jacket-purple-jacket.png",
+       "label": "Purple Jacket",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-jacket-denim-jacket.png",
+       "label": "Denim Jacket",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-jacket-varsity-jacket.png",
+       "label": "Varsity Jacket",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-jacket-hoodie.png",
+       "label": "Green Hoodie",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-jacket-leather-jacket.png",
+       "label": "Leather Jacket",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Hats and accessories: alien",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-alien-hat-cap.png",
+       "label": "Baseball Cap",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-hat-cowboy-hat.png",
+       "label": "Cowboy Hat",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-hat-crown.png",
+       "label": "Crown",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-hat-beanie.png",
+       "label": "Beanie",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-hat-top-hat.png",
+       "label": "Top Hat",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-back-backpack.png",
+       "label": "Backpack (from behind)",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-back-present.png",
+       "label": "Present (from behind)",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-face-moustache.png",
+       "label": "Moustache",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Hats and accessories: zombie",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-zombie-hat-cap.png",
+       "label": "Baseball Cap",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hat-cowboy-hat.png",
+       "label": "Cowboy Hat",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hat-crown.png",
+       "label": "Crown",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hat-beanie.png",
+       "label": "Beanie",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-hat-top-hat.png",
+       "label": "Top Hat",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-back-backpack.png",
+       "label": "Backpack (from behind)",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-back-present.png",
+       "label": "Present (from behind)",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-face-moustache.png",
+       "label": "Moustache",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Clothing",
+     "note": "alien · zombie",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-alien-clothing-scarf.png",
+       "label": "Scarf",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-clothing-cape.png",
+       "label": "Royal Cape (from behind)",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-clothing-bandana.png",
+       "label": "Bandana",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-clothing-bow-tie.png",
+       "label": "Bow Tie",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-clothing-scarf.png",
+       "label": "Scarf",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-clothing-cape.png",
+       "label": "Royal Cape (from behind)",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-clothing-bandana.png",
+       "label": "Bandana",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-clothing-bow-tie.png",
+       "label": "Bow Tie",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Christmas costumes",
+     "note": "Santa, Elf, Reindeer, Snowman presets on each species",
+     "cols": 8,
+     "w": 360,
+     "h": 450,
+     "cells": [
+      {
+       "file": "cv-alien-costume-santa.png",
+       "label": "Alien Santa",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-costume-elf.png",
+       "label": "Alien Elf",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-costume-reindeer.png",
+       "label": "Alien Reindeer",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-alien-costume-snowman.png",
+       "label": "Alien Snowman",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-costume-santa.png",
+       "label": "Zombie Santa",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-costume-elf.png",
+       "label": "Zombie Elf",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-costume-reindeer.png",
+       "label": "Zombie Reindeer",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      },
+      {
+       "file": "cv-zombie-costume-snowman.png",
+       "label": "Zombie Snowman",
+       "crop": [
+        0.05,
+        0.05,
+        0.9,
+        0.93
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "GAMEPLAY-REVIEW.png",
+   "title": "Aliens vs. Zombies · Phase 3.12 · GAMEPLAY",
+   "subtitle": "Live multiplayer session (two clients), town renders at 3200 × 1800 px, High unless noted. Crops are of real frames; nothing is retouched.",
+   "sections": [
+    {
+     "title": "Both species side by side",
+     "note": "Classic day",
+     "cols": 3,
+     "w": 1040,
+     "h": 700,
+     "cells": [
+      {
+       "file": "game-side-by-side-front.png",
+       "label": "Front",
+       "crop": [
+        0.3,
+        0.32,
+        0.55,
+        0.658
+       ]
+      },
+      {
+       "file": "game-side-by-side-34.png",
+       "label": "Three-quarter",
+       "crop": [
+        0.3,
+        0.3,
+        0.55,
+        0.658
+       ]
+      },
+      {
+       "file": "game-side-by-side-back.png",
+       "label": "Back",
+       "crop": [
+        0.15,
+        0.3,
+        0.55,
+        0.658
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Running",
+     "note": "sprint; game clock frozen per frame, camera front-side",
+     "cols": 4,
+     "w": 780,
+     "h": 760,
+     "cells": [
+      {
+       "file": "game-alien-run-1.png",
+       "label": "Alien run A",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      },
+      {
+       "file": "game-alien-run-3.png",
+       "label": "Alien run B",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      },
+      {
+       "file": "game-zombie-run-2.png",
+       "label": "Zombie run A",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      },
+      {
+       "file": "game-zombie-run-4.png",
+       "label": "Zombie run B",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Jumping",
+     "note": "sprint jump; game clock frozen per frame",
+     "cols": 4,
+     "w": 780,
+     "h": 760,
+     "cells": [
+      {
+       "file": "game-alien-jump-2.png",
+       "label": "Alien rising",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      },
+      {
+       "file": "game-alien-jump-4.png",
+       "label": "Alien airborne",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      },
+      {
+       "file": "game-zombie-jump-2.png",
+       "label": "Zombie rising",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      },
+      {
+       "file": "game-zombie-jump-3.png",
+       "label": "Zombie airborne",
+       "crop": [
+        0.31,
+        0.22,
+        0.43,
+        0.745
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Snowball throw",
+     "note": "Winter Mode; game clock stepped and frozen per frame",
+     "cols": 3,
+     "w": 1040,
+     "h": 700,
+     "cells": [
+      {
+       "file": "game-alien-snowball-1.png",
+       "label": "Alien wind-up (0.06 s)",
+       "crop": [
+        0.25,
+        0.3,
+        0.5,
+        0.598
+       ]
+      },
+      {
+       "file": "game-alien-snowball-2.png",
+       "label": "Alien release (0.14 s)",
+       "crop": [
+        0.25,
+        0.3,
+        0.5,
+        0.598
+       ]
+      },
+      {
+       "file": "game-alien-snowball-3.png",
+       "label": "Alien follow-through (0.22 s)",
+       "crop": [
+        0.25,
+        0.3,
+        0.5,
+        0.598
+       ]
+      },
+      {
+       "file": "game-zombie-snowball-1.png",
+       "label": "Zombie wind-up (0.06 s)",
+       "crop": [
+        0.25,
+        0.3,
+        0.5,
+        0.598
+       ]
+      },
+      {
+       "file": "game-zombie-snowball-2.png",
+       "label": "Zombie release (0.14 s)",
+       "crop": [
+        0.25,
+        0.3,
+        0.5,
+        0.598
+       ]
+      },
+      {
+       "file": "game-zombie-snowball-3.png",
+       "label": "Zombie follow-through (0.22 s)",
+       "crop": [
+        0.25,
+        0.3,
+        0.5,
+        0.598
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Third-person camera",
+     "note": "default distance and pitch, HUD on",
+     "cols": 2,
+     "w": 1560,
+     "h": 878,
+     "cells": [
+      {
+       "file": "game-third-person.png",
+       "label": "Third-person view (full frame)"
+      },
+      {
+       "file": "game-third-person.png",
+       "label": "Same frame, characters enlarged",
+       "crop": [
+        0.3,
+        0.3,
+        0.4,
+        0.4
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Low vs High graphics",
+     "note": "same moment and camera; Low renders at 0.75× pixel ratio, High at 2×",
+     "cols": 2,
+     "w": 1560,
+     "h": 878,
+     "cells": [
+      {
+       "file": "game-quality-high-1.png",
+       "label": "High"
+      },
+      {
+       "file": "game-quality-low-1.png",
+       "label": "Low"
+      },
+      {
+       "file": "game-quality-high-1.png",
+       "label": "High (characters enlarged)",
+       "crop": [
+        0.33,
+        0.35,
+        0.46,
+        0.46
+       ]
+      },
+      {
+       "file": "game-quality-low-1.png",
+       "label": "Low (characters enlarged)",
+       "crop": [
+        0.33,
+        0.35,
+        0.46,
+        0.46
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "file": "UI-REVIEW.png",
+   "title": "Aliens vs. Zombies · Phase 3.12 · USER INTERFACE",
+   "subtitle": "1600 × 900 browser viewport at 2× pixel ratio (3200 × 1800 px each), High quality.",
+   "sections": [
+    {
+     "title": "Screens",
+     "cols": 2,
+     "w": 1600,
+     "h": 900,
+     "cells": [
+      {
+       "file": "ui-welcome.png",
+       "label": "Welcome screen (species step, nickname entered)"
+      },
+      {
+       "file": "ui-species-selection.png",
+       "label": "Species selection (Zombie selected)"
+      },
+      {
+       "file": "ui-customize-alien.png",
+       "label": "Alien customization"
+      },
+      {
+       "file": "ui-customize-zombie.png",
+       "label": "Zombie customization"
+      },
+      {
+       "file": "ui-hud.png",
+       "label": "In-game HUD (Winter Mode)"
+      },
+      {
+       "file": "ui-pause-menu.png",
+       "label": "Pause menu"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

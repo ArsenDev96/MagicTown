@@ -1,5 +1,5 @@
 import type { AbilityKind, CollectibleKind } from '../../shared/powerups.ts';
-import type { KoreezCharacter } from '../character/KoreezCharacter';
+import type { PlayerCharacter } from '../character/PlayerCharacter';
 import type { PlayerState } from '../character/PlayerState';
 import type { CollisionWorld } from '../world/CollisionWorld';
 import type { Heightfield } from '../world/Heightfield';
@@ -23,7 +23,7 @@ import { SOUNDS, type SoundId, type StepSurface } from './sounds';
 
 export interface AudioCharacter {
   id: number;
-  character: KoreezCharacter;
+  character: PlayerCharacter;
   state: PlayerState;
 }
 

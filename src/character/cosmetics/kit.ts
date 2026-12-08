@@ -11,7 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { radiusAt } from '../koreezBody';
+import { activeFit } from './fits';
 
 /**
  * Building blocks for the procedural cosmetic accessories (Phase 3.8).
@@ -24,27 +24,50 @@ import { radiusAt } from '../koreezBody';
 /** Paint for a part: one colour, or a colour chosen per vertex from its (final) position. */
 export type Paint = string | ((x: number, y: number, z: number) => string);
 
-let materials: { cloth: MeshStandardMaterial; shiny: MeshStandardMaterial } | null = null;
+/** Radius of the surface the accessory being built hugs, at height y of its frame (see fits.ts). */
+export const radiusAt = (y: number) => activeFit().R(y);
+
+export interface AccessoryMaterials {
+  cloth: MeshStandardMaterial;
+  shiny: MeshStandardMaterial;
+  /** See-through tinted lenses and visors (Phase 3.12). */
+  glass: MeshStandardMaterial;
+}
+
+let materials: AccessoryMaterials | null = null;
 
 /**
- * The accessory materials: `cloth` (matte) and `shiny` (gold, buckles, lenses). Each is lit by its
- * own vertex colour a little (like the body's self-illumination), so whites stay white and
- * colours stay cheerful on the shaded side while blacks stay black.
+ * The accessory materials: `cloth` (matte), `shiny` (gold, buckles, lenses) and `glass`
+ * (tinted, see-through). Each is lit by its own vertex colour a little (like the body's
+ * self-illumination), so whites stay white and colours stay cheerful on the shaded side while
+ * blacks stay black.
  */
-export function accessoryMaterials(): { cloth: MeshStandardMaterial; shiny: MeshStandardMaterial } {
+export function accessoryMaterials(): AccessoryMaterials {
   if (materials) return materials;
-  const make = (roughness: number, metalness: number, glow: number) => {
-    const m = new MeshStandardMaterial({ vertexColors: true, roughness, metalness, emissive: '#ffffff', emissiveIntensity: glow });
-    m.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        'vec3 totalEmissiveRadiance = emissive;',
-        'vec3 totalEmissiveRadiance = emissive * vColor.rgb;',
-      );
-    };
-    return m;
-  };
-  materials = { cloth: make(0.78, 0, 0.2), shiny: make(0.32, 0.25, 0.24) };
+  const glass = glowMaterial(0.1, 0.1, 0.3);
+  glass.transparent = true;
+  glass.opacity = 0.55;
+  glass.depthWrite = false;
+  materials = { cloth: glowMaterial(0.78, 0, 0.2), shiny: glowMaterial(0.32, 0.25, 0.24), glass };
   return materials;
+}
+
+/** Emissive tinted by the vertex colour (the same function everywhere: one shader program). */
+function tintEmissive(shader: { fragmentShader: string }): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    'vec3 totalEmissiveRadiance = emissive;',
+    'vec3 totalEmissiveRadiance = emissive * vColor.rgb;',
+  );
+}
+
+/**
+ * Vertex-coloured standard material lit a little by its own colour. The characters (Phase 3.12)
+ * and the accessories all use it, so they share one shader program.
+ */
+export function glowMaterial(roughness: number, metalness: number, glow: number): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness, metalness, emissive: '#ffffff', emissiveIntensity: glow });
+  m.onBeforeCompile = tintEmissive;
+  return m;
 }
 
 const tmpColor = new Color();
@@ -221,7 +244,7 @@ export function bodyHit(x0: number, yc: number, beta: number): number {
   for (let i = 0; i < 30; i++) {
     const d = (lo + hi) / 2;
     const y = yc + d * Math.cos(beta), z = d * Math.sin(beta);
-    const inside = Math.hypot(x0, z) < radiusAt(y) && y > 0 && y < 0.78;
+    const inside = Math.hypot(x0, z) < radiusAt(y) && y > 0 && y < activeFit().top;
     if (inside) lo = d;
     else hi = d;
   }

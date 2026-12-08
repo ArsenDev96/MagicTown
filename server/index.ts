@@ -1,5 +1,5 @@
 /**
- * Koreez Town multiplayer server: plain Node.js HTTP + Socket.IO, in-memory state only.
+ * Aliens vs. Zombies multiplayer server: plain Node.js HTTP + Socket.IO, in-memory state only.
  *
  *   npm start                 serves dist/ and Socket.IO on one origin (PORT, default 3000)
  *   node server/index.ts --dev   Socket.IO only, on 127.0.0.1:MP_PORT (default 3001), behind
@@ -168,7 +168,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 
 const http = createServer((req, res) => {
   if (DEV) {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Koreez Town multiplayer server (dev): open the Vite URL instead.');
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Aliens vs. Zombies multiplayer server (dev): open the Vite URL instead.');
     return;
   }
   serveStatic(req, res).catch((err) => {
@@ -683,9 +683,9 @@ io.on('connection', (socket) => {
   // asks for a different one. Scores are kept either way.
   const name = reserved && nicknameKey(reserved.requested) === nicknameKey(requested) ? reserved.name : pickName(requested);
   // Appearance (Phase 3.8): what the page sends (validated against the registry); a returning page
-  // that sends nothing valid keeps its previous one; anyone else is Original Koreez.
+  // that sends nothing valid keeps its previous one; anyone else is the default alien.
   const sentLook = parseLook(auth.look);
-  if (auth.look !== undefined && !sentLook) console.warn(`[mp] invalid appearance from ${socket.handshake.address}; using ${reserved ? 'the previous one' : 'Original Koreez'}`);
+  if (auth.look !== undefined && !sentLook) console.warn(`[mp] invalid appearance from ${socket.handshake.address}; using ${reserved ? 'the previous one' : 'the default alien'}`);
   const look = sentLook ? lookToWire(sentLook) : (reserved?.look ?? lookToWire(DEFAULT_LOOK));
   const resume = parseResume(auth.resume);
   const spawn = resume ? { x: resume[0], z: resume[2], yaw: resume[3] } : pickSpawn();
@@ -954,7 +954,7 @@ http.listen(PORT, HOST, () => {
     console.log(`[mp] multiplayer server (dev) on http://${HOST}:${PORT}/socket.io`);
     return;
   }
-  console.log(`Koreez Town on http://localhost:${PORT}/`);
+  console.log(`Aliens vs. Zombies on http://localhost:${PORT}/`);
   if (HOST === '0.0.0.0' || HOST === '::') {
     for (const list of Object.values(networkInterfaces())) {
       for (const a of list ?? []) {

@@ -21,7 +21,7 @@ import { ANIM, basis, HALO, phaseAt, place, rng, type DecorBuilder, type DecorLa
 /**
  * Procedural low-poly Christmas decorations (Phase 3.9). Every function bakes its parts into a
  * DecorBuilder (merged, static meshes); nothing here keeps per-object state.
- * Proportions follow the Koreez mascot (≈1.25 m tall) and the town's flat-shaded low-poly style.
+ * Proportions follow the player characters (≈1.25 m tall) and the town's flat-shaded low-poly style.
  *
  * Phase 3.9.3: bulbs, stars and the main tree's baubles are tagged for GPU animation (each bulb
  * on its own phase) and register glow sprites for the evening (atmosphere/glowFx.ts).

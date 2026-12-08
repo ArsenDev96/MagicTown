@@ -11,10 +11,11 @@ import {
   Scene,
   SRGBColorSpace,
   Vector2,
+  Vector3,
   type WebGLRenderer,
 } from 'three';
-import type { Look } from '../../shared/cosmetics.ts';
-import { KoreezCharacter } from '../character/KoreezCharacter';
+import type { Look, SpeciesId } from '../../shared/cosmetics.ts';
+import { PlayerCharacter } from '../character/PlayerCharacter';
 import { createPlayerState } from '../character/PlayerState';
 
 /** Front three-quarter view the preview starts at (and returns to on "reset rotation"). */
@@ -27,17 +28,27 @@ const DRAG_RATE = 0.011;
 const SPIN_DECAY = 4;
 
 /**
- * Interactive 3D character preview for the customization screen (Phase 3.8).
+ * Backdrop colours (bottom, middle, top) per species: a colour that sets the character off (mint
+ * behind the purple alien, lilac behind the green zombie).
+ */
+const THEMES: Record<SpeciesId, [string, string, string]> = {
+  alien: ['#fff1c4', '#dcfff1', '#8de8d0'],
+  zombie: ['#ffe2c6', '#f1e9ff', '#c4b0ff'],
+};
+
+/**
+ * Interactive 3D character preview for the customization screen (Phase 3.8; several at once since
+ * Phase 3.12, for the species cards).
  *
  * Drawn by the game's own renderer into the rectangle of a transparent `stage` element, right
  * after the town each frame: no second WebGL context, canvas or render loop, and nothing at all
- * while closed. The scene (its own lights and backdrop, one Koreez sharing all geometry and
+ * while closed. The scene (its own lights and backdrop, one character sharing all geometry and
  * materials with the game) exists only while open; `close` disposes what it alone owns.
  */
 export class CharacterPreview {
   private scene: Scene | null = null;
   private camera: PerspectiveCamera | null = null;
-  private character: KoreezCharacter | null = null;
+  private character: PlayerCharacter | null = null;
   private readonly state = createPlayerState('preview', 0, 0, 0, HOME_YAW);
   private owned: { dispose(): void }[] = [];
   private backdrop: ShaderMaterial | null = null;
@@ -50,6 +61,17 @@ export class CharacterPreview {
   private resizeObserver: ResizeObserver | null = null;
   private readonly onResize = () => this.measure();
   private readonly size = new Vector2();
+
+  /**
+   * Shows the held gameplay item (axe, Flame Blaster, snowball) too: an equipment preview. Off by
+   * default, so that the preview shows the character design alone (Phase 3.12.1).
+   */
+  equipment = false;
+  /**
+   * Fixed framing height (m above the feet) instead of fitting the character and its accessories:
+   * the same camera and scale for every character, for comparison screenshots. null = fit.
+   */
+  framingTop: number | null = null;
 
   private yaw = HOME_YAW;
   private spin = 0;
@@ -89,11 +111,12 @@ export class CharacterPreview {
     scene.add(spot);
     this.owned = [bgGeo, bgMat, spotGeo, spotMat, spotMat.map!];
 
-    const character = new KoreezCharacter();
+    const character = new PlayerCharacter();
     character.setShadowCasting(false);
     character.setAppearance(look);
     scene.add(character.object);
     this.character = character;
+    this.setTheme(look.species);
     this.camera = new PerspectiveCamera(26, 1, 0.1, 20);
     this.scene = scene;
     this.yaw = HOME_YAW;
@@ -147,6 +170,17 @@ export class CharacterPreview {
   /** Shows another appearance (only the changed accessories are swapped). */
   setLook(look: Look): void {
     this.character?.setAppearance(look);
+    this.setTheme(look.species);
+  }
+
+  /** Backdrop colours for the species. */
+  private setTheme(species: SpeciesId): void {
+    const u = this.backdrop?.uniforms;
+    if (!u) return;
+    THEMES[species].forEach((hex, i) => {
+      const c = parseInt(hex.slice(1), 16);
+      (u.colors.value as Vector3[])[i].set(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255);
+    });
   }
 
   /** Turns back to the starting three-quarter view. */
@@ -167,6 +201,11 @@ export class CharacterPreview {
   /** The character shown (tests). */
   describe(): { open: boolean; yaw: number; look: Look | null; accessoryTop: number; rect: { x: number; y: number; w: number; h: number } } {
     return { open: this.isOpen, yaw: this.yaw, look: this.character?.appearance ?? null, accessoryTop: this.character?.accessoryTop ?? 0, rect: { ...this.rect } };
+  }
+
+  /** The character shown (tests and screenshots). */
+  get shown(): PlayerCharacter | null {
+    return this.character;
   }
 
   /**
@@ -205,7 +244,8 @@ export class CharacterPreview {
     // Frame the whole character (tall hats included) whatever the stage's shape.
     const aspect = r.w / r.h;
     camera.aspect = aspect;
-    const top = Math.max(1.25, character.accessoryTop - 0.08);
+    character.showHeldItem = this.equipment;
+    const top = this.framingTop ?? Math.max(1.25, character.visualTop - 0.04);
     const height = top + 0.2;
     const fitH = height / 2 / Math.tan((camera.fov * Math.PI) / 360);
     const fitW = 1.15 / 2 / Math.tan((camera.fov * Math.PI) / 360) / aspect;
@@ -274,12 +314,16 @@ export class CharacterPreview {
 const PANEL_RADIUS = 22;
 
 /**
- * Backdrop of the preview: a soft sky → lilac → peach gradient filling the stage, with rounded,
+ * Backdrop of the preview: a soft three-colour gradient (see THEMES) filling the stage, with rounded,
  * anti-aliased corners through which the town behind stays visible. A full-viewport quad.
  */
 function backdropMaterial(): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { size: { value: new Vector2(1, 1) }, radius: { value: PANEL_RADIUS } },
+    uniforms: {
+      size: { value: new Vector2(1, 1) },
+      radius: { value: PANEL_RADIUS },
+      colors: { value: [new Vector3(1, 0.851, 0.8), new Vector3(0.914, 0.894, 1), new Vector3(0.749, 0.882, 1)] },
+    },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
@@ -290,15 +334,16 @@ function backdropMaterial(): ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform vec2 size;
       uniform float radius;
+      uniform vec3 colors[3];
       varying vec2 vUv;
       void main() {
         vec2 p = (vUv - 0.5) * size;
         vec2 q = abs(p) - (size * 0.5 - radius);
         float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
         float a = clamp(0.5 - d, 0.0, 1.0);
-        vec3 top = vec3(0.749, 0.882, 1.0);
-        vec3 mid = vec3(0.914, 0.894, 1.0);
-        vec3 bottom = vec3(1.0, 0.851, 0.8);
+        vec3 bottom = colors[0];
+        vec3 mid = colors[1];
+        vec3 top = colors[2];
         float t = vUv.y;
         vec3 c = t > 0.45 ? mix(mid, top, (t - 0.45) / 0.55) : mix(bottom, mid, t / 0.45);
         // A light glow behind the character.

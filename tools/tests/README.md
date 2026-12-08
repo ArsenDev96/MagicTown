@@ -1,7 +1,7 @@
 # Browser regression tests
 
 End-to-end tests that drive the real game in headless Google Chrome through `playwright-core`.
-They were written during Phases 3.9–3.11 and preserved here unchanged, apart from making them
+They were written during Phases 3.9–3.12 and preserved here unchanged, apart from making them
 portable (no machine-specific paths). They are not part of the app build.
 
 | Script | Covers | Checks | RTX 4060 (Phase 3.9.5 build) | Latest: HD 5450 (Phase 3.11 build) |
@@ -11,6 +11,7 @@ portable (no machine-specific paths). They are not part of the app build.
 | `snowmen.mjs` | Phase 3.9.5: interactive snowmen; real mouse click, multiplayer sync, late joiner, server guards, Winter Mode during a fall, quality presets, resource stability | 30 | 30/30 on Low, Medium and High | **27/30** on Medium (29/30 muted) |
 | `snowballs.mjs` | Phase 3.10: snowball supplies and snowball tag; the arc at every distance, real `E` key and mouse click, hits and scoring, spawn protection, shield, walls, server guards against raw clients, late joiners, Winter Mode mid-flight, reconnect, Flame Blaster / snowball / axe priority, resource stability | 48 | — (added in Phase 3.10) | 48/48 on Medium (production build); Low too in Phase 3.10 |
 | `audio.mjs` | Phase 3.11: sound. Start-up and failure without Web Audio, unlock on a gesture, settings (defaults, panels, saving, mute, restore, reload, `M`), music and ambience per look (seamless loops, crossfades, rapid switching, cache, render skipping), footsteps per surface and in Winter Mode, jump and landing, snowball, power-up, knockout and snowman cues (each once, local and positional), panning, attenuation and culling, pause ducking, hidden tab, voice limits and release, no heap growth, reconnect, file cache | 69 | — (added in Phase 3.11) | 69/69 on Low, Medium and High (production build) |
+| `species.mjs` | Phase 3.12: species step with two live, draggable previews; per-species options and colours; switching species keeps both looks; costumes; saving, reload and migration of a Phase 3.8 save; multiplayer sync, in-game species change without duplicates, late joiner, reconnect; raw client with an invalid species, alien items on a zombie and a 6-field look; rig detail levels | 34 | — (added in Phase 3.12) | not run (RTX 4060: 34/34, dev server and production build) |
 | `movement.mjs` | Wall stop, roof walk and bench landing with Winter Mode on and off (decorations must not change movement) | prints positions | identical in both modes | same in both modes (Phase 3.10 build; not run for 3.11) |
 
 **Not everything passes.** On the HD 5450 PC six checks fail: three in `snowmen.mjs` and three
@@ -87,6 +88,7 @@ players.
 
 ```powershell
 node tools/tests/movement.mjs                                   # optional: [baseUrl], default http://localhost:5173/
+node tools/tests/species.mjs                                    # [baseUrl] [serverUrl]; production: http://localhost:3310/ http://localhost:3310
 node tools/tests/winter-mode.mjs http://localhost:5173/ test-shots/winter
 node tools/tests/atmosphere.mjs  http://localhost:5173/ test-shots/atmosphere
 node tools/tests/snowmen.mjs     http://localhost:5173/ http://127.0.0.1:3001 medium   # or low / high

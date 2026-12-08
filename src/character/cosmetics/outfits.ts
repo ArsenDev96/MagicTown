@@ -10,15 +10,18 @@ import {
   Vector3,
   type BufferGeometry,
 } from 'three';
-import { radiusAt } from '../koreezBody';
 import type { AccessoryDef } from './types';
-import { flipped, fluffy, merge, noise3, paint, roundedBox, smoothstep, surface } from './kit';
+import { backFit, clothingFit, type BackFit, type ClothingFit } from './fits';
+import { flipped, fluffy, merge, noise3, paint, radiusAt, roundedBox, smoothstep, surface } from './kit';
 
 /**
- * Clothing and back accessories (Phase 3.8), shaped to the rounded Koreez body (body-local frame,
- * see koreezBody.ts). Clothing stays below the smile (y < 0.345) and leaves the arms and legs
- * free; sleeves are separate arm-local parts that swing with the arms. Back accessories are
- * purely visual: collision and movement never see them.
+ * Clothing and back accessories (Phase 3.8; fitted per species in Phase 3.12, see fits.ts).
+ *
+ * Clothing is designed in the Phase 3.8 heights (hem ≈ 0.07, belt ≈ 0.19, collar ≈ 0.315) and
+ * hugs whatever `radiusAt` returns: the alien's round body below its smile, or the zombie's torso
+ * over its jacket. It leaves the arms and legs free; sleeves are separate arm-local parts that
+ * swing with the arms. Back accessories sit on the species' back at its own height and size. All
+ * are purely visual: collision and movement never see them.
  */
 
 /** Shell hugging the body from y0 to y1, `off` outside its surface (a coat, a tunic). */
@@ -53,7 +56,7 @@ function buckle(y: number, off: number): BufferGeometry {
 }
 
 /** Arm-local sleeve: a short tube over the upper arm, with a cuff. */
-function sleeve(color: string, cuffColor: string, fluffyCuff: boolean): BufferGeometry {
+function sleeve(fit: ClothingFit, color: string, cuffColor: string, fluffyCuff: boolean): BufferGeometry {
   const tube = new CylinderGeometry(0.036, 0.04, 0.15, 10, 1, true);
   tube.translate(0, -0.055, 0);
   const cuff = new TorusGeometry(0.041, fluffyCuff ? 0.019 : 0.012, 8, 16);
@@ -62,11 +65,16 @@ function sleeve(color: string, cuffColor: string, fluffyCuff: boolean): BufferGe
   cuff.translate(0, -0.132, 0);
   const cap = new SphereGeometry(0.036, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
   cap.translate(0, 0.02, 0);
-  return merge([paint(tube, color), paint(cap, color), paint(cuff, cuffColor)]);
+  const g = merge([paint(tube, color), paint(cap, color), paint(cuff, cuffColor)]);
+  // Sized to the species' arm (designed for a 0.026 m arm hanging 0.21 m to the hand).
+  g.scale(fit.sleeve.r, fit.sleeve.len, fit.sleeve.r);
+  g.computeBoundingBox();
+  return g;
 }
 
 const santaSuit: AccessoryDef = {
-  build() {
+  hidesJacket: true,
+  build(species) {
     const RED = '#d7263d', WHITE = '#fbfaf5';
     const coat = shell(0.07, 0.315, 0.012, 0.02);
     const hem = fluffy(ring(0.075, 0.035, 0.03, 10, 36), 0.008, 60, 0.3);
@@ -79,7 +87,7 @@ const santaSuit: AccessoryDef = {
     fluffy(front, 0.006, 80, 2.2);
     const belt = band(0.17, 0.215, 0.024);
     const cloth = merge([paint(coat, RED), paint(hem, WHITE), paint(collar, WHITE), paint(front, WHITE), paint(belt, '#18161c')]);
-    return { cloth, shiny: merge([paint(buckle(0.1925, 0.032), '#f2c230')]), sleeve: sleeve(RED, WHITE, true) };
+    return { cloth, shiny: merge([paint(buckle(0.1925, 0.032), '#f2c230')]), sleeve: sleeve(clothingFit(species), RED, WHITE, true) };
   },
 };
 
@@ -101,7 +109,8 @@ function flaps(n: number, yTop: number, yTip: number, off: number, colors: strin
 }
 
 const elfSuit: AccessoryDef = {
-  build() {
+  hidesJacket: true,
+  build(species) {
     const GREEN = '#2f9e44', RED = '#d7263d', GOLD = '#f2c230';
     const tunic = shell(0.1, 0.3, 0.012);
     const hem = flaps(12, 0.11, 0.035, 0.016, [GREEN, RED]);
@@ -113,7 +122,7 @@ const elfSuit: AccessoryDef = {
       b.translate(0, y, radiusAt(y) + 0.02);
       return paint(b, GOLD);
     });
-    return { cloth, shiny: merge([paint(buckle(0.185, 0.03), GOLD), ...buttons]), sleeve: sleeve(GREEN, RED, false) };
+    return { cloth, shiny: merge([paint(buckle(0.185, 0.03), GOLD), ...buttons]), sleeve: sleeve(clothingFit(species), GREEN, RED, false) };
   },
 };
 
@@ -157,10 +166,10 @@ const scarf: AccessoryDef = {
 };
 
 const cape: AccessoryDef = {
-  build() {
+  build(species) {
     const RED = '#b01e3c', LINING = '#7d1430', GOLD = '#e9b53a';
     // Hangs from the shoulders to just above the ground, round the back and sides, open at the front.
-    const A = 1.95, TOP = 0.335, BOTTOM = -0.215;
+    const A = 1.95, TOP = 0.335, BOTTOM = Math.max(-0.215, clothingFit(species).groundRef);
     const at = (u: number, v: number, inset: number, p: Vector3) => {
       const a = Math.PI + (u * 2 - 1) * A;
       const y = TOP + (BOTTOM - TOP) * v;
@@ -249,8 +258,23 @@ function straps(color: string, yBack: number, yFront: number, radius: number): B
   });
 }
 
+/**
+ * The packs were designed on the Phase 3.8 mascot's back: centred 0.28 m up, its back 0.259 m
+ * behind the axis. This moves (and scales) such a part onto the species' back.
+ */
+function onBack<T extends BufferGeometry>(g: T, fit: BackFit): T {
+  g.translate(0, -0.28, 0.259);
+  g.scale(fit.s, fit.s, fit.s);
+  g.translate(0, fit.y, -fit.R(fit.y));
+  return g;
+}
+
+/** A design height on the back → the species' height. */
+const backY = (fit: BackFit, y: number) => fit.y + (y - 0.28) * fit.s;
+
 const backpack: AccessoryDef = {
-  build() {
+  build(species) {
+    const fit = backFit(species);
     const BAG = '#f08c2a', POCKET = '#d9731b', STRAP = '#6b4b2a';
     const bag = roundedBox(0.3, 0.33, 0.15, 0.32);
     bag.rotateX(-0.14);
@@ -261,13 +285,15 @@ const backpack: AccessoryDef = {
     const flap = roundedBox(0.3, 0.06, 0.155, 0.4);
     flap.rotateX(-0.14);
     flap.translate(0, 0.43, -0.338);
-    const parts = [paint(bag, BAG), paint(pocket, POCKET), paint(flap, POCKET), ...straps(STRAP, 0.42, 0.18, 0.013)];
+    const pack = merge([paint(bag, BAG), paint(pocket, POCKET), paint(flap, POCKET)]);
+    const parts = [onBack(pack, fit), ...straps(STRAP, backY(fit, 0.42), backY(fit, 0.18), 0.013 * Math.sqrt(fit.s))];
     return { cloth: merge(parts) };
   },
 };
 
 const giftSack: AccessoryDef = {
-  build() {
+  build(species) {
+    const fit = backFit(species);
     const SACK = '#a87445', PATCH = '#94653b', ROPE = '#e6b33a';
     // A big, rounded sack over the right shoulder, tied at the top.
     const sack = fluffy(new SphereGeometry(0.2, 22, 16), 0.012, 14, 0.9);
@@ -306,13 +332,15 @@ const giftSack: AccessoryDef = {
     out.rotateZ(-0.35);
     out.rotateX(-0.2);
     out.translate(0.09, 0.34, -0.4);
+    onBack(out, fit);
     out.computeBoundingBox();
     return { cloth: out };
   },
 };
 
 const present: AccessoryDef = {
-  build() {
+  build(species) {
+    const fit = backFit(species);
     const BOX = '#2a9d4a', RIBBON = '#d7263d';
     const S = 0.27;
     const box = roundedBox(S, S, S * 0.92, 0.14, 14);
@@ -334,8 +362,9 @@ const present: AccessoryDef = {
     const out = merge(parts);
     out.rotateX(-0.12);
     out.translate(0, 0.3, -0.382);
+    onBack(out, fit);
     // Carried on red ribbon straps, like a backpack.
-    return { cloth: merge([out, ...straps(RIBBON, 0.4, 0.17, 0.011)]) };
+    return { cloth: merge([out, ...straps(RIBBON, backY(fit, 0.4), backY(fit, 0.17), 0.011 * Math.sqrt(fit.s))]) };
   },
 };
 

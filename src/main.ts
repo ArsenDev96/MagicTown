@@ -1,10 +1,10 @@
 import './style.css';
 import { Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3 } from 'three';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
-import { KoreezCharacter } from './character/KoreezCharacter';
+import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/PlayerCharacter';
 import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
-import { applyPreset, PRESETS, type Look } from '../shared/cosmetics.ts';
+import { applyPreset, DEFAULT_LOOKS, PRESETS, type Look, type SpeciesId } from '../shared/cosmetics.ts';
 import { PlayerController } from './character/PlayerController';
 import { createPlayerState, NO_SWING, serializePlayerState } from './character/PlayerState';
 import { KeyboardInput } from './controls/KeyboardInput';
@@ -91,7 +91,7 @@ async function start(): Promise<void> {
   }
   const gpu = ctx.gpuName.replace(/^ANGLE \((.*)\)$/, '$1');
   const software = ctx.isSoftwareRenderer;
-  console.info('[Koreez Town] GPU:', gpu, software ? '(software rendering)' : '');
+  console.info('[Aliens vs. Zombies] GPU:', gpu, software ? '(software rendering)' : '');
   // Weak path decided before loading: switching MSAA off now is free (no textures uploaded yet).
   if (mode === 'auto' && software) {
     features = 'low';
@@ -122,7 +122,7 @@ async function start(): Promise<void> {
   }
   hud.setStatus('Preparing…');
   scene.add(town.root);
-  console.info('[Koreez Town] map', mapUrl, town.stats);
+  console.info('[Aliens vs. Zombies] map', mapUrl, town.stats);
 
   // Audio (Phase 3.11): starts silent; the first click, tap or key press turns it on (browser
   // autoplay rules). Settings are saved on this computer. If Web Audio is missing or fails, the
@@ -183,8 +183,8 @@ async function start(): Promise<void> {
 
   // Player.
   const state = createPlayerState('local', town.spawn.x, town.spawn.y, town.spawn.z, town.spawnYaw);
-  const character = new KoreezCharacter();
-  // Appearance (Phase 3.8): saved on this computer; Original Koreez for new players.
+  const character = new PlayerCharacter();
+  // Appearance (Phase 3.8; species since Phase 3.12): saved on this computer; a default alien for new players.
   let look: Look = loadLook();
   character.setAppearance(look);
   scene.add(character.object);
@@ -303,6 +303,7 @@ async function start(): Promise<void> {
     ctx.setRenderScale(scale);
     env.applyQuality(preset);
     flames.setLevel(level);
+    setCharacterDetail(level); // character geometry detail (Phase 3.12)
     snowballs.setLevel(level);
     christmas.setQuality(level);
     snow.setLevel(level);
@@ -573,11 +574,15 @@ async function start(): Promise<void> {
   snowballs.mesh.visible = snowballs.bursts.object.visible = true;
   supplies.winter.visible = supplies.classic.visible = true;
   supplies.highlight(0, 0);
-  // Accessory materials (Phase 3.8), so the first costumed player to appear doesn't cause a hitch.
-  const warmKoreez = new KoreezCharacter();
-  warmKoreez.setAppearance(applyPreset(look, PRESETS.find((p) => p.id === 'santa')!));
-  warmKoreez.update(state, 0);
-  warm.add(warmKoreez.object);
+  // Accessory materials (Phase 3.8), so the first costumed player to appear doesn't cause a hitch:
+  // one of each species (Phase 3.12), with see-through goggles for the glass material.
+  const santa = PRESETS.find((p) => p.id === 'santa')!;
+  for (const species of ['alien', 'zombie'] as const) {
+    const w = new PlayerCharacter();
+    w.setAppearance({ ...applyPreset(DEFAULT_LOOKS[species], santa), glasses: species === 'alien' ? 'space-goggles' : 'none' });
+    w.update(state, 0);
+    warm.add(w.object);
+  }
   scene.add(warm);
   warmFx.warmup(scene);
   // Also the evening materials and the snowfall, so the first switch to them doesn't hitch.
@@ -599,9 +604,10 @@ async function start(): Promise<void> {
   snowballs.clear();
   supplies.setWinter(environment === 'christmas');
   supplies.highlight(-1, 0);
-  // The welcome screen's 3D preview has its own lights: compile it too before revealing it.
+  // The welcome screen's 3D previews (the species cards) have their own lights: compile them too
+  // before revealing them.
   welcome.show(loadNickname(), look);
-  await welcome.preview.compile(ctx.renderer);
+  await welcome.compilePreviews(ctx.renderer);
   hud.hideLoader();
   if (software) {
     hud.showNotice(
@@ -680,7 +686,7 @@ async function start(): Promise<void> {
         audio.update(state.position, follow.yaw + Math.PI, playing ? localAudio : null, remoteAudio, abilityLeft, game.down);
       } catch (err) {
         audioBroken = true; // never let sound stop the game
-        console.warn('[Koreez Town] audio disabled after an error', err);
+        console.warn('[Aliens vs. Zombies] audio disabled after an error', err);
       }
     }
     snowballs.update(now, dt);
@@ -764,7 +770,8 @@ async function start(): Promise<void> {
   requestAnimationFrame(frame);
 
   // Small debug surface for smoke tests and profiling from the console.
-  (window as unknown as { koreez: unknown }).koreez = {
+  // (`window.koreez`: the name predates the rebranding; the tests use it. `window.avz` is the same.)
+  const debugApi = {
     perf: () => perf.snapshot(),
     fpsHistory: () => [...perf.history],
     resetPerf: () => perf.resetHistory(),
@@ -795,11 +802,28 @@ async function start(): Promise<void> {
     /** Appearance (Phase 3.8): applied, selected on the customization screen, and its preview. */
     look: () => ({ applied: character.appearance, selected: welcome.selected, accessoryTop: character.accessoryTop, preview: welcome.preview.describe() }),
     selectLook: (l: Look) => welcome.setLook(l),
+    /** Species selection (Phase 3.12): the welcome screen's step, the selected species and the card previews. */
+    species: () => welcome.describe(),
+    chooseSpecies: (s: SpeciesId, customize = true) => welcome.chooseSpecies(s, customize),
+    cardTurn: (s: SpeciesId, yaw: number) => welcome.cardPreview(s)?.turnTo(yaw),
     previewTurn: (yaw: number) => welcome.preview.turnTo(yaw),
+    /** Pins the preview's framing height (m; null = fit the character), for comparison screenshots. */
+    previewFraming: (top: number | null) => {
+      welcome.preview.framingTop = top;
+    },
+    /** The character in the customization preview (screenshots and tests). */
+    previewCharacter: () => welcome.preview.shown,
     customize: () => openCustomize(),
     escMenu: () => !escMenu.el.hidden,
     cosmetics: () => buildAllAccessories(),
+    /** Species rigs (Phase 3.12): the local character's meshes and triangles, and each species' triangles per detail level. */
+    rig: () => ({
+      local: character.describeRig(),
+      triangles: Object.fromEntries((['alien', 'zombie'] as const).map((s) => [s, Object.fromEntries((['low', 'medium', 'high'] as const).map((d) => [d, rigTriangles(s, d)]))])),
+    }),
     localCharacter: character,
+    /** Remote players (screenshots: holding their characters in a neutral pose). */
+    remotePlayers: remotes,
     /** Power-ups: collectibles shown, local abilities (s left), effects and the controller's state. */
     powerups: () => ({
       list: [...collectibles.list.values()],
@@ -921,6 +945,7 @@ async function start(): Promise<void> {
     scene,
     presets: QUALITY_PRESETS,
   };
+  Object.assign(window, { koreez: debugApi, avz: debugApi });
 }
 
 start().catch((err) => console.error(err));

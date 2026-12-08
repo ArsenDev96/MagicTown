@@ -1,7 +1,9 @@
-# MagicTown (Koreez Town) — development checkpoint after Phase 3.11
+# MagicTown (Aliens vs. Zombies) — development checkpoint after Phase 3.12.1
 
-**Checkpoint date:** 2026-12-08. **Branch:** `main`, remote
-`https://github.com/ArsenDev96/MagicTown.git`. **App version:** `koreez-town` 0.2.0.
+**Checkpoint date:** 2026-12-09. **Branch:** `feature/aliens-vs-zombies` (experimental, **not
+merged into `main`**), remote `https://github.com/ArsenDev96/MagicTown.git` (repository name
+unchanged). `main` stays at commit `d1c562d` (Phase 3.11, Koreez Town). **App version:**
+`aliens-vs-zombies` 0.3.0 (was `koreez-town` 0.2.0).
 
 This document is the handover for continuing development on another computer. It sums up
 what's built, how it fits together, how to set up a machine, how to test, and what's left.
@@ -9,17 +11,29 @@ what's built, how it fits together, how to set up a machine, how to test, and wh
 - [`README.md`](README.md) holds the detailed notes for every phase.
 - [`tools/tests/README.md`](tools/tests/README.md) describes the regression tests.
 
-**Previous checkpoint:** commit `9db9004` (Phase 3.9.5). **This checkpoint:** Phase 3.11,
-committed as `feat: add snowball gameplay, audio system and phase 3.11 checkpoint`. It holds
-Phase 3.10 (snowball tag) and Phase 3.11 (sound) together.
+**Previous checkpoint:** commit `d1c562d` on `main` (Phases 3.10 and 3.11). **This checkpoint:**
+Phases 3.12 and 3.12.1, rebranding to **Aliens vs. Zombies**, two playable species and their
+visual refinement, committed together on the **`feature/aliens-vs-zombies`** branch.
+
+> **The rebranded version is experimental.** It has not been merged into `main` and no pull
+> request exists. `main` is still the Koreez Town game of Phase 3.11. Merge only after the
+> visual approval and the weak-GPU check below.
 
 **Status:**
+- Phase 3.12 (rebranding, species, customization, animation, multiplayer sync, save
+  migration) is **implemented, tested and documented** (`README.md`, "Phase 3.12").
+- Phase 3.12.1 (refined silhouettes, faces, hair, jackets, horns, footwear, accessory fits,
+  preview without the held item) is **implemented, tested and documented** (`README.md`,
+  "Phase 3.12.1").
+- **Visual approval is pending** for the refined characters (sheets in
+  `docs/screenshots/phase3/species/refinement/`).
+- **Weak-GPU verification is pending.** Neither character phase was measured on the HD 5450.
 - Phases 3.10 and 3.11 are **implemented, tested and documented**.
 - **The regression suite does not fully pass.** Six checks fail in the older suites (section
   13).
 - **The sound has not been reviewed by ear.** That review is still pending (open the game with
   `?soundboard`).
-- **Nothing after Phase 3.11 has been started.** Everything in section 18 under "Planned" is
+- **Nothing after Phase 3.12.1 has been started.** Everything in section 18 under "Planned" is
   **planned, not implemented**.
 
 ---
@@ -28,7 +42,7 @@ Phase 3.10 (snowball tag) and Phase 3.11 (sound) together.
 
 | Phase | What it added | Status |
 |---|---|---|
-| 1 | Koreez mascot walking through the low-poly town (Sketchfab GLB), third-person camera, collisions | ✅ done |
+| 1 | Koreez mascot (replaced in 3.12) walking through the low-poly town (Sketchfab GLB), third-person camera, collisions | ✅ done |
 | 1.1 | Performance pass: optimized KTX2 map, Auto/Low/Medium/High quality, cached shadows | ✅ done |
 | 2 | Real-time multiplayer (Socket.IO), no accounts, in-memory server | ✅ done |
 | 3.0 | Woodcutter axe for every player, swing animation | ✅ done |
@@ -45,7 +59,9 @@ Phase 3.10 (snowball tag) and Phase 3.11 (sound) together.
 | 3.9.3–3.9.4 | Animated environment (snowfall, glowing lights) and Evening Mode | ✅ done |
 | 3.9.5 | Better Christmas decorations; interactive snowmen synchronized in multiplayer | ✅ done |
 | 3.10 | Snow piles / supply crates and snowball tag, server-authoritative | ✅ done |
-| **3.11** | **Sound effects, positional sound, ambience, music, sound settings** | ✅ **done (this checkpoint); listening review pending** |
+| 3.11 | Sound effects, positional sound, ambience, music, sound settings | ✅ done; listening review pending |
+| **3.12** | **Rebranding to Aliens vs. Zombies; playable Alien and Zombie with species selection, per-species customization and animation** | ✅ **done (feature branch, not merged)** |
+| **3.12.1** | **Character visual refinement: silhouettes, faces, hair, jackets, horns, footwear, accessory fits, preview** | ✅ **done (feature branch, not merged); visual approval pending** |
 
 ---
 
@@ -157,20 +173,42 @@ looks: Classic or Christmas, each by day or evening.
 
 ---
 
-## 4. Character customization (Phase 3.8)
+## 4. Species and character customization (Phases 3.8, 3.12)
 
+- **Species (Phase 3.12).** Players choose an **Alien** or a **Zombie** on the welcome
+  screen. Each has a live, draggable 3D preview. Both species have the same abilities and the
+  same collision size. Only the model, the animation and the options differ.
 - **What's available.** Everything is procedural, cosmetic only and free:
-  - 8 body colours;
-  - 9 hats, 4 glasses, 5 face items, 7 clothing items and 4 back items;
-  - 8 costume presets: Original, Santa Claus, Christmas Elf, Reindeer, Snowman, King, Cowboy
-    and Cool Koreez.
+  - Alien: 8 body colours, 5 horn styles, 4 goggles, 3 headphones (Earmuffs are Christmas).
+  - Zombie: 6 skin colours, 5 hairstyles plus bald, 4 glasses, 5 jackets plus T-shirt only.
+  - Both: 9 hats, 5 face items, 7 clothing items and 4 back items, fitted per species.
+  - 8 costume presets for both species: Classic, Santa Claus, Christmas Elf, Reindeer,
+    Snowman, King, Cowboy and Too Cool.
 - **Code.**
-  - Registry and validation: `shared/cosmetics.ts`.
-  - Models: `src/character/cosmetics/`.
+  - Registry and validation: `shared/cosmetics.ts` (species, slots, `parseLook`,
+    `normalizeLook`).
+  - Character: `src/character/PlayerCharacter.ts`.
+  - Species rigs: `src/character/species/`.
+  - Accessory models and per-species fitting: `src/character/cosmetics/`.
   - UI: `src/ui/Welcome.ts` and `src/ui/CharacterPreview.ts`.
-- **In use.** The look is chosen on the welcome screen or during play (`C`, or the
-  **Customize** button). It's sent to everyone with `player:look` and saved in
-  `localStorage`.
+- **In use.** The species and look are chosen on the welcome screen or during play (`C`, or
+  the **Customize** button). They're sent to everyone with `player:look` and saved in
+  `localStorage` (`koreez-town.look` v2, one look per species). A Phase 3.8 save becomes an
+  alien with the same items.
+- **Saved preference migration.** The `koreez-town.*` keys are unchanged. A v1 (Phase 3.8)
+  look is read as an alien: the peach body becomes Cosmic Purple and two-eyed glasses become
+  the closest goggles. A 6-string look on the wire is also read as an alien. Phase 3.12.1
+  changed no saved data.
+- **Character architecture (Phase 3.12.1).** `PlayerCharacter` owns one species rig
+  (`alienRig.ts` or `zombieRig.ts`), built from the shared shape functions in `anatomy.ts`
+  and the helpers in `rigKit.ts`, merged into a few vertex-coloured meshes per body part and
+  cached per (species, detail level, colour). Accessories are built once per (item, species),
+  fitted by `fits.ts` and `registry.ts`, and attached to the head or body pivot.
+- **Refinement (Phase 3.12.1).** Wider, more compact alien with a larger socketed eye, no
+  lashes, an expressive brow, a bigger smile, short thick rounded horns, thick arms and big
+  feet. Zombie with a sculpted, lopsided head, bigger eyes, an integrated nose, a lopsided grin
+  without tooth clipping, gap-free rounded hair, a fold-down jacket collar with seams and
+  pockets, and rounded boots. The customization preview no longer shows the held item.
 
 ## 5. Power-ups (Phases 3.5–3.6.1)
 
@@ -362,6 +400,19 @@ The full list is in `shared/protocol.ts`.
   `snowball:refilled`, `snowball:thrown`, `snowball:hit` and `snowball:count`, plus the
   existing player updates.
 
+**Phase 3.12 changes:**
+- **`LookWire`** (in `player:look`, `auth.look`, `world:init` and `player:joined`)
+  grows from 6 to 11 strings: body, hat, glasses, face, clothing, back, then **species**,
+  horns, headphones, hair, jacket. The first six keep their positions.
+- The server validates it with the shared `parseLook`:
+  - a 6-string Phase 3.8 look is still accepted, as an alien;
+  - an unknown species becomes the alien;
+  - an unknown item rejects the whole look (the previous look, or the default alien, is
+    kept);
+  - items that don't fit the species fall back to that species' defaults.
+- No new events. A species change is a normal look change: the existing character is rebuilt
+  in place, so there are no duplicates.
+
 **Phase 3.10 changes:**
 - **`snowball:refill`** (client → server): supply id. Accepted within 3.5 m (2.2 m reach +
   slack) of the supply, not knocked out, not full, at most once per 0.9 s. Then
@@ -433,6 +484,21 @@ git clone https://github.com/ArsenDev96/MagicTown.git
 cd MagicTown
 npm install
 ```
+
+### Continue on the Aliens vs. Zombies branch
+
+```powershell
+git clone https://github.com/ArsenDev96/MagicTown.git
+cd MagicTown
+git switch feature/aliens-vs-zombies       # creates the local branch tracking origin
+npm install
+npm install --no-save playwright-core@1.65.2   # only for the tests and screenshot tools
+npm run dev
+```
+
+In an existing clone: `git fetch origin`, then `git switch feature/aliens-vs-zombies` and
+`git pull --ff-only`. Commit further work to this branch and push it with `git push`. Don't
+merge it into `main` before the visual approval and the weak-GPU check.
 
 ### Update an existing clone
 
@@ -543,6 +609,36 @@ The benchmark also needs `playwright-core`.
 
 ## 13. Test results at this checkpoint
 
+**Phase 3.12.1 results** (2026-12-09, RTX 4060 PC, headless Chrome):
+
+| Suite | Result |
+|---|---|
+| `tools/tests/species.mjs` (dev server) | **34/34**, no page errors |
+| `npm run build` (client and server type checks, Vite) | **passes**; 1,116.9 kB JS (328.6 kB gzipped), over Vite's 900 kB warning |
+
+The other suites were not run again for Phase 3.12.1. It changed only character models,
+accessory models and the preview, not movement, collision, the protocol, gameplay or audio.
+**The six failing checks from Phase 3.11 (below) are unresolved**: they were not re-run and
+nothing was changed to address them.
+
+**Phase 3.12 results**, headless Chrome on the RTX 4060 PC. The HD 5450 PC was not used for
+this phase.
+
+| Suite | Result |
+|---|---|
+| `tools/tests/species.mjs` (new; dev server and production build) | **34/34**, no page errors |
+| `tools/tests/snowballs.mjs` (production build, Medium) | **48/48** |
+| `tools/tests/audio.mjs` (production build, Medium) | **69/69** |
+| `tools/tests/winter-mode.mjs` (dev build) | **22/22** |
+| `tools/tests/movement.mjs` | same wall stop (11.50, 0.16, 9.31), roof walk and bench landing in both modes |
+| `npm run build` | **passes**; 1,108 kB JS (325 kB gzipped), over Vite's 900 kB warning |
+
+As asked for this phase, `atmosphere.mjs`, `snowmen.mjs` and the benchmarks were not run
+again. Movement, collision and controller code is unchanged (`src/controls`, `src/core`,
+`src/character/PlayerController.ts`), as are the server's game rules.
+
+**Phase 3.11 results** follow.
+
 **Latest results (Phase 3.11)**, headless Chrome on the AMD Radeon HD 5450 PC (ANGLE/D3D11).
 **The regression suite does not fully pass: six checks fail** (below).
 
@@ -626,6 +722,20 @@ Earlier phases' results are recorded in `README.md`. Their test scripts weren't 
 
 ## 14. Performance (production build, route benchmark)
 
+**Phase 3.12.1 characters** (RTX 4060 PC, triangle counts; no frame-rate benchmark was run):
+
+| Rig | Phase 3.12: Low / Medium / High | Phase 3.12.1 |
+|---|---|---|
+| Alien | 4.6k / 9.2k / 15.8k | 4,872 / 10,030 / 17,612 (High +11%) |
+| Zombie | 4.6k / 8.9k / 14.8k | 5,460 / 10,248 / 17,100 (High +16%) |
+
+- Rig meshes (draw calls): alien 13 (was 15), zombie 12.
+- Default zombie on High (rig, messy hair, purple jacket): about 26.0k triangles (was 19.9k,
+  +31%), mostly the gap-free hair (4.4k) and the new jacket (4.5k).
+- Accessories have one detail level: all alien items total 46.6k triangles, all zombie items
+  69.7k.
+- **Not measured on the HD 5450.**
+
 **Phase 3.11, AMD Radeon HD 5450, Christmas Day.** The same build was benchmarked with sound
 on and with sound muted, alternating, two runs each:
 
@@ -686,6 +796,9 @@ All are in `docs/screenshots/`:
 | `phase3/christmas-decorations/` | Phase 3.9.5: before/after pairs `01`–`09`, collapse sequence `10`–`14` (standing, collapsing, snow pile, rebuilding, rebuilt), a Low-quality fallen snowman (`15`) |
 | `phase3/snowballs/` | Phase 3.10: winter snow pile, classic supply crate, refilling, HUD count, holding a snowball, in flight, hit, snowball fight, Winter Mode off, Low quality |
 | `phase3/audio/` | Phase 3.11: sound settings on the welcome screen and in the pause menu, the HUD mute button (on / muted), the review soundboard |
+| `phase3/species/refinement/` | Phase 3.12.1: before/after sheets (`ALIEN-`, `ZOMBIE-`, `FACES-`, `CUSTOMIZATION-BEFORE-AFTER.png`) and both species together in town (`TOGETHER.png`); `node tools/refine-shots.mjs`. The raw `frames/` are not committed |
+| `phase3/species/review/` | Phase 3.12 review sheets (alien, zombie, customization, gameplay, UI); `node tools/review-sheets.mjs`. The raw `frames/` are not committed |
+| `phase3/species/` | Phase 3.12: welcome screen and species selection, customization of each species, alien and zombie front/side/back (and turnarounds), both side by side, Christmas costumes on both, a mixed game in town, Low graphics (`node tools/species-shots.mjs`) |
 
 ## 16. Known limitations
 
@@ -721,6 +834,19 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
     stereo panning only.
   - **Snowy pavements.** Winter footsteps count pavements as snow.
   - **Remote hops.** A very short remote hop can be missed.
+- **Characters (Phase 3.12):**
+  - **Accessories don't deform.** They follow the body and head but not the squash and
+    stretch, so clothing can sink into or float slightly off the alien during its biggest
+    bounces.
+  - **One accessory detail level.** Accessories don't get lighter on Low (a Santa costume is
+    about 10k triangles at every level).
+  - **No weak-GPU measurement.** The new characters were not measured on the HD 5450.
+  - **Old names kept on purpose.** Storage keys and `window.koreez` keep the old name, so
+    saved preferences and tools carry over.
+  - **Phase 3.12.1 visual limits:** the mohawk fins still read as spiky in profile; T-shirt
+    sleeves are slightly puffy; the alien's brow stands out as a ridge in profile; the alien's
+    Santa suit front is mostly beard and fur; the cape and backpack were not redesigned.
+  - **Heavier default zombie.** About 26k triangles on High (+31%), not measured on a weak GPU.
 - **Some cosmetic combinations clip.** Every item can be worn with every other one: a cape
   with a back item, or the Santa beard with a bow tie or bandana.
 - **Overhead nicknames can overlap** when players stand side by side far away. Labels hide
@@ -730,8 +856,8 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
   - Phases 3.9–3.9.5 were measured on an RTX 4060 and on SwiftShader.
   - A modern office iGPU (Intel UHD/Iris Xe, AMD Vega) and HiDPI displays were never
     measured.
-- **Vite bundle-size warning.** 1,064.2 kB minified, over the 900 kB warning limit. The
-  sound code adds 51.7 kB. Only the soundboard is split off.
+- **Vite bundle-size warning.** 1,108 kB minified, over the 900 kB warning limit. The
+  sound code adds 51.7 kB and the Phase 3.12 characters 43 kB. Only the soundboard is split off.
 - **Multiplayer was tested on one PC only.** Multiple browser windows, including over the
   LAN IP. Real multi-computer play over Wi-Fi hasn't been tested, including snowball fights
   and positional sound between physical computers.
@@ -796,18 +922,29 @@ These aren't bugs in the game, but they're worth knowing:
 - Phases 1–3.9.4: see section 1.
 - **Phase 3.9.5:** interactive Christmas decorations and snowmen (commit `9db9004`).
 - **Phase 3.10:** snowball system (this checkpoint).
-- **Phase 3.11:** audio system implementation (this checkpoint; listening review pending).
+- **Phase 3.11:** audio system implementation (commit `d1c562d`; listening review pending).
+- **Phases 3.12 and 3.12.1:** rebranding to Aliens vs. Zombies, playable species and their
+  visual refinement (this checkpoint, on `feature/aliens-vs-zombies`; not merged; visual
+  approval and weak-GPU check pending).
+
+**Next steps on the feature branch** (before any merge into `main`):
+
+1. Visual approval of the refinement sheets; fix anything the review asks for.
+2. Measure Low and Medium on the HD 5450 with several costumed players.
+3. Run the older suites on a fast GPU and settle the six failing checks.
+4. Then decide whether to merge into `main`.
 
 **Planned** (none of this exists in the code yet):
 
-- **Phase 3.12 — Mini-map.** A top-down town outline with players, power-ups, snowball
+- **Phase 3.13 — Mini-map.** A top-down town outline with players, power-ups, snowball
   supplies and points of interest.
-- **Phase 3.13 — Character gestures and emotes.** Quick gestures (wave, cheer) shown to
+- **Phase 3.14 — Character gestures and emotes.** Quick gestures (wave, cheer) shown to
   everyone, possibly with preset chat phrases.
-- **Phase 3.14 — Additional interactive decorations.** For example lamps, doors, gifts and
+- **Phase 3.15 — Additional interactive decorations.** For example lamps, doors, gifts and
   bells. The snowmen pattern (shared ids, server-timed state, pure-function animation,
   `world:init` for late joiners) is the template.
-- **Phase 4.0 — Multiplayer game modes.** Timed rounds, team tag, capture-the-gift or
+- **Phase 4.0 — Multiplayer game modes.** Aliens vs. Zombies teams (the species is already
+  synchronized), timed rounds, team tag, capture-the-gift or
   snowball-fight rounds, on top of the knockout arena and snowball tag.
 - **Phase 4.1 — Additional maps.** A loader for more GLB towns, with per-map spawn, power-up
   and supply spots (the generators in `tools/` can be reused).
@@ -823,6 +960,39 @@ These aren't bugs in the game, but they're worth knowing:
 ---
 
 ## 19. Checkpoint verification
+
+**Phases 3.12 and 3.12.1** (checked before the `feature/aliens-vs-zombies` commit):
+
+- **Build and type checks.** `npm run build` passes; only the existing chunk-size warning
+  (1,116.9 kB).
+- **Species test.** `tools/tests/species.mjs` is tracked and passes 34/34.
+- **Map files unchanged.** `public/models/town.glb` and `town-optimized.glb` are the same git
+  blobs as in `d1c562d` (`06e313f6…` and `7e5bd1ab…`). The Riyan CC BY 4.0 attribution is
+  unchanged in `index.html` and `README.md`.
+- **No credentials or private data.** No keys, tokens, `.env` files, personal data or
+  machine-specific paths in the changed files. The screenshot tools take a base URL and write
+  under `docs/screenshots/` with relative paths.
+- **Lockfile.** `package.json` and `package-lock.json` differ from `d1c562d` only in the name
+  and version (`aliens-vs-zombies` 0.3.0). No dependency changed.
+- **Excluded from git** (`.gitignore`): the raw review frames
+  (`docs/screenshots/phase3/species/review/frames/`, 154 MB, and `refinement/frames/`, 56 MB),
+  `.vite/` caches, `dist/`, `node_modules/` and `test-shots/`. The composed sheets and the
+  representative screenshots are committed. The frames stay on the machine that made them and
+  can be regenerated.
+
+**Phase 3.12** (first checked in the working tree):
+
+- **Build.** `npm run build` passes. The only warning is the existing chunk-size warning,
+  now 1,108 kB.
+- **Map files untouched.** Phase 3.12 doesn't modify `public/models/`.
+- **Assets.** There are no new assets. Both characters and all new accessories are procedural
+  code, made for this game. There are no downloads, paid assets or new dependencies.
+- **Lockfile.** Only the package name and version changed in `package.json` and
+  `package-lock.json`. No dependency changed.
+- **Old character files.** `src/character/KoreezCharacter.ts` and `koreezBody.ts` are
+  deleted (staged with `git rm`). `PlayerCharacter.ts` and `src/character/species/`
+  replace them.
+- **Tests.** `tools/tests/species.mjs` and `tools/species-shots.mjs` are new.
 
 Checked before the Phase 3.11 commit:
 

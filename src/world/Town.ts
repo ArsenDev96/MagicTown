@@ -64,7 +64,7 @@ const CLUSTER_MATERIALS = new Set(['trunk', 'lamp_metal']);
 const FOOTPRINT_MAX_Y = 1.8;
 /** Objects lower than this are treated as walkable surfaces (porches, plates). */
 const STEP_HEIGHT = 0.45;
-/** Surfaces higher than this above the ground count as ceilings for jumps (Koreez is ~1.25 m tall). */
+/** Surfaces higher than this above the ground count as ceilings for jumps (the characters are ~1.25 m tall). */
 const CEILING_CLEARANCE = 1.3;
 
 // --- Elevated surfaces (Phase 3.3) --------------------------------------------------
@@ -113,7 +113,7 @@ export async function loadTownWithFallback(
     try {
       return { town: await loadTown(url, onProgress, renderer, opts), url };
     } catch (err) {
-      console.warn(`[Koreez Town] could not load ${url}, trying next`, err);
+      console.warn(`[Aliens vs. Zombies] could not load ${url}, trying next`, err);
       lastError = err;
     }
   }

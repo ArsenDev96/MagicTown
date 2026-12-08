@@ -160,7 +160,7 @@ export class AudioEngine {
       }
       this.syncState();
     } catch (err) {
-      console.warn('[Koreez Town] audio unavailable', err);
+      console.warn('[Aliens vs. Zombies] audio unavailable', err);
       this.state = 'failed';
       this.ctx = null;
     }
@@ -384,7 +384,7 @@ export class AudioEngine {
       if (this.recent.length > 60) this.recent.shift();
       return true;
     } catch (err) {
-      console.warn('[Koreez Town] could not play', id, err);
+      console.warn('[Aliens vs. Zombies] could not play', id, err);
       return false;
     }
   }
@@ -464,7 +464,7 @@ export class AudioEngine {
             this.buffers.set(id, files);
             return files;
           } catch (err) {
-            console.warn('[Koreez Town] audio file unavailable, using the generated sound', id, err);
+            console.warn('[Aliens vs. Zombies] audio file unavailable, using the generated sound', id, err);
           }
         }
         const out: AudioBuffer[] = [];
@@ -481,7 +481,7 @@ export class AudioEngine {
       });
       this.rendering.set(id, p);
       p.catch((err) => {
-        console.warn('[Koreez Town] could not render sound', id, err);
+        console.warn('[Aliens vs. Zombies] could not render sound', id, err);
         this.rendering.delete(id);
       });
     }

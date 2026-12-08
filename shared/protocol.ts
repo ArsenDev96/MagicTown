@@ -1,5 +1,5 @@
 /**
- * Koreez Town multiplayer protocol, shared by the browser client (bundled by
+ * Aliens vs. Zombies multiplayer protocol, shared by the browser client (bundled by
  * Vite) and the Node server (run directly with Node's type stripping).
  * Keep this file free of runtime imports and non-erasable TypeScript syntax.
  *
@@ -197,7 +197,7 @@ export interface HandshakeAuth {
   resume?: [number, number, number, number];
   /** Requested nickname (Phase 3.4); required. The server decides the final name. */
   name?: string;
-  /** Appearance (Phase 3.8). Missing or invalid: the server uses Original Koreez. */
+  /** Appearance (Phase 3.8). Missing or invalid: the server uses the default alien. Phase 3.12 adds the species (an 11-field LookWire; the 6-field Phase 3.8 form is still accepted, as an alien). */
   look?: LookWire;
 }
 

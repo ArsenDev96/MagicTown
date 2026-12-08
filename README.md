@@ -1,9 +1,19 @@
-# Koreez Town — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music)
+# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement)
 
-A lightweight 3D browser experience: walk the Koreez mascot through an existing
+A lightweight 3D browser experience: play as a one-eyed alien or a friendly zombie in an existing
 low-poly town with a third-person camera, together with everyone else who opens the
-same URL. Every Koreez carries a little woodcutter axe; tag other players with a swing to
+same URL. Every character carries a little woodcutter axe; tag other players with a swing to
 score in a friendly knockout game.
+
+Until Phase 3.11 the game was called **Koreez Town**, with the Koreez mascot as its only
+character. The sections for those phases keep the old names. The repository name is
+unchanged, and so are the `koreez-town.*` storage keys and `window.koreez`, so saved
+preferences and tools keep working (see Phase 3.12).
+
+> **Experimental branch.** Aliens vs. Zombies (Phases 3.12 and 3.12.1) lives on the
+> `feature/aliens-vs-zombies` branch and **has not been merged into `main`**. `main` stays at
+> commit `d1c562d` (Phase 3.11, Koreez Town). The visual approval of the refined characters and
+> a weak-GPU check are still pending (see Phase 3.12.1).
 
 Stack: **Vite + TypeScript + Three.js + plain HTML/CSS** in the browser, and a minimal
 **Node.js + Socket.IO** server (in-memory only). No frameworks, physics engines,
@@ -63,14 +73,14 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 
 | Input | Action |
 |---|---|
-| Welcome screen | Dress your Koreez (costumes, colours, items), type a nickname, then `Enter` or **Enter Town** (both are remembered) |
+| Welcome screen | Choose a species (Alien or Zombie; drag a preview to rotate it), dress it (costumes, colours, items), type a nickname, then `Enter` or **Enter Town** (all remembered) |
 | `W A S D` / arrow keys | Move (camera-relative) |
 | Hold `Shift` | Sprint |
 | `Space` | Jump (one per press; holding doesn't repeat) |
 | Click the game | Capture the mouse (the cursor hides); this click does not swing |
 | Move the mouse (captured) | Rotate camera, no button needed |
 | `Esc` | Release the mouse and show the pause menu: **Back to the game** / **Customize character** |
-| `C` (or **Customize**, top right) | Change your appearance during the game; **Apply** shows it to everyone, **Cancel** / `Esc` keeps the old one |
+| `C` (or **Customize**, top right) | Change your appearance during the game (**⇄ Change species** switches species); **Apply** shows it to everyone, **Cancel** / `Esc` keeps the old one |
 | Left click (captured) | Swing the axe; hitting a player in front of you tags them. With a Flame Blaster: puff the flame. Carrying snowballs: throw one |
 | `E` near a snow pile / supply crate | Refill to 5 snowballs (or click/tap the prompt) |
 | Hold `Tab` | Scoreboard |
@@ -94,8 +104,8 @@ Town model: **“Low_poly Small_town”** by **Riyan**
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The credit is also shown in the app (bottom-right). The model is used unmodified.
 
-Koreez mascot: procedural Three.js placeholder based on the Koreez logo
-(`references/koreez-logo.jpg`).
+Characters (Phase 3.12): the alien and the zombie are original procedural Three.js models,
+made for this game (`src/character/species/`). There are no third-party assets.
 
 Sound effects, ambience and music (Phase 3.11): original, generated in the browser by the
 game's own code (`src/audio/`); no recordings or third-party audio. See
@@ -108,7 +118,7 @@ public/models/town.glb        town asset (unmodified original, fallback)
 public/models/town-optimized.glb  same scene, textures re-encoded as KTX2 (Phase 1.1)
 shared/protocol.ts            multiplayer events, message types, limits, payload validation (client + server)
 shared/nickname.ts            nickname rules: validation, normalisation, duplicate key, suffixes (client + server)
-shared/cosmetics.ts           appearance registry: slots, collections, items, costume presets, validation (client + server)
+shared/cosmetics.ts           appearance registry: species, slots, collections, items, costume presets, validation (client + server)
 shared/snowmen.ts             snowman spots, collapse/rebuild timings, click reach, id validation (client + server; Phase 3.9.5)
 shared/powerups.ts            power-up parameters: durations, strengths, counts, timers, pickup ranges (client + server)
 shared/powerup-points.ts      46 power-up spots across the town (generated by tools/powerup-points.mjs)
@@ -119,10 +129,11 @@ tools/mp-bots.mjs             simulated players for testing (node tools/mp-bots.
 tools/spawn-points.mjs        regenerates shared/respawn-points.ts from the game's collision world
 tools/powerup-points.mjs      regenerates shared/powerup-points.ts (collision world + the real player controller)
 tools/benchmark.mjs           route benchmark (needs playwright-core installed separately)
+tools/species-shots.mjs       Phase 3.12 screenshots (species step, customization, turnarounds, costumes, town)
 tools/texture-optimization/   encoder that produces town-optimized.glb (own dependencies, see its README)
 src/main.ts                   bootstrap, game loop, debug hooks
 src/net/Multiplayer.ts        Socket.IO client: connection status, ~15 Hz movement sending
-src/net/RemotePlayers.ts      pooled remote Koreez: interpolation, animation, name labels, knockout state
+src/net/RemotePlayers.ts      pooled remote characters: interpolation, animation, name labels, knockout state
 src/fx/StarBursts.ts          pooled cartoon star effect shown when someone is tagged
 src/fx/Collectibles.ts        power-ups lying in the town: shared meshes, local animation, pickup burst (Phase 3.5)
 src/fx/AbilityEffects.ts      shield bubble and ability badges on characters (Phase 3.5)
@@ -137,14 +148,14 @@ src/world/seasons/snowmen/    interactive snowmen: model, rig, collapse/rebuild 
 src/world/atmosphere/         snowfall, animated glow (lights, star, ornaments, sprites), lit windows, Evening Mode layer (Phases 3.9.3–3.9.4)
 src/character/PlayerState.ts  serialisable player state (multiplayer-ready shape)
 src/character/PlayerController.ts  movement simulation (input + state + static world)
-src/character/KoreezCharacter.ts   procedural mascot + idle/walk/axe-swing animation (CharacterView), body colours, worn accessories
-src/character/koreezBody.ts        body shape constants shared by the mascot and the accessories (Phase 3.8)
-src/character/cosmetics/      procedural accessory models (hats, face, outfits), body palettes, model registry (Phase 3.8)
+src/character/PlayerCharacter.ts   the player character (CharacterView): species rig, per-species animation, held items, worn accessories (Phase 3.12)
+src/character/species/        alien and zombie: anatomy (shape and anchor points), rigs per detail level, alien horns (Phase 3.12)
+src/character/cosmetics/      procedural accessory models (hats, face, outfits, headphones, hair, jackets), per-species fitting, body palettes, registry (Phases 3.8, 3.12)
 src/character/WoodcutterAxe.ts     cartoon axe: one merged, shared mesh per character (Phase 3.0)
 src/camera/ThirdPersonCamera.ts    damped orbit camera with collision avoidance
 src/controls/                 keyboard + mouse (Pointer Lock) / touch input
-src/ui/Welcome.ts             welcome + customization screen: nickname, costumes, items, saved appearance (Phases 3.4, 3.8)
-src/ui/CharacterPreview.ts    rotating 3D preview on that screen, drawn by the game's renderer (Phase 3.8)
+src/ui/Welcome.ts             welcome + customization screen: species step, nickname, costumes, items, saved looks per species (Phases 3.4, 3.8, 3.12)
+src/ui/CharacterPreview.ts    rotating 3D previews on that screen (one per species card, one for customizing), drawn by the game's renderer (Phases 3.8, 3.12)
 src/ui/SettingToggle.ts       Winter and Evening Mode switches: settings checkbox, welcome and pause-menu buttons, kept in step (Phases 3.9, 3.9.4)
 src/ui/Hud.ts                 title, loader, quality selector, connection status, score, scoreboard,
                               knockout countdown, feed, FPS panel, help
@@ -164,8 +175,8 @@ public/audio/                 place for future audio files (none today; see its 
 ### Design notes
 
 - **Player state vs. view.** `PlayerController` only writes a plain `PlayerState`
-  (`position`, `velocity`, `yaw`, `anim`, `tick`); `KoreezCharacter` only reads it.
-  Remote players (Phase 2) use the same `KoreezCharacter`, fed by interpolated network state. A GLB
+  (`position`, `velocity`, `yaw`, `anim`, `tick`); `PlayerCharacter` only reads it.
+  Remote players (Phase 2) use the same `PlayerCharacter`, fed by interpolated network state. A GLB
   character can replace the procedural one by implementing `CharacterView`.
 - **Collision** uses simplified geometry built once at load time:
   - an oriented box per building/prop/vehicle mesh, from its vertices in the
@@ -2977,6 +2988,316 @@ tested.** Listen with `?soundboard` (a panel with every effect, track and preset
 - **Per page, not per player.** The settings are per browser, and there is no per-player
   volume.
 
+## Phase 3.12 — Aliens vs. Zombies: rebranding and playable species
+
+The game is now called **Aliens vs. Zombies**. The Koreez mascot is replaced by two playable
+species, an alien and a zombie. Each player picks one on the welcome screen and dresses it with
+that species' own options. Everything else works as before: the town, movement, collisions,
+power-ups, snowballs, tagging, scoring, Winter and Evening Modes, and audio. There are no teams
+or faction abilities yet, and Free Roam is unchanged.
+
+![The species step of the welcome screen: an alien and a zombie, each in its own live preview](docs/screenshots/phase3/species/welcome.png)
+
+### Rebranding
+
+- The name changes in the browser title, the favicon (the alien's eye and horns), the loading
+  screen, the HUD title, the welcome screen, the pause menu (new title row), the soundboard,
+  server logs and messages, and log prefixes (`[Aliens vs. Zombies]`).
+- `package.json` is now `aliens-vs-zombies` 0.3.0. The repository name is unchanged.
+- **Saved preferences are kept.** The `localStorage` keys keep their `koreez-town.*` names:
+  nickname, appearance, audio, quality, Winter Mode, Evening Mode and session. A Phase 3.8
+  appearance becomes an alien wearing the same items. Its peach body becomes the default
+  purple, and its glasses become the closest one-eyed goggles (sunglasses → Mono Shades, round
+  glasses → Space Goggles, pixel glasses → Pixel Monocle).
+- The debug object is `window.koreez`, as before, and is also available as `window.avz`.
+
+### The two characters
+
+| | Alien | Zombie |
+|---|---|---|
+| Silhouette | tall round egg, no neck, two curved horns | oversized round head on a small body |
+| Face | one big eye (iris, pupil, glints, lashes), a curved brow, a wide grin with two teeth and a tongue, blush | two different-sized eyes looking different ways, sleepy lids, a small round nose, a lopsided grin with a buck tooth |
+| Details | soft lighter belly, subtle darker spots, mitten hands, three-toed feet | ears (one lower), under-eye crescents, T-shirt, jeans with a knee patch, small laced boots, purple jacket by default |
+| Colours | 8 body colours (Cosmic Purple is the default) | 6 skin colours (Zombie Green is the default) |
+
+This table and the screenshots below show the characters as first built in Phase 3.12. Phase
+3.12.1 redesigned both (no more lashes on the alien, a sculpted zombie head, new hair and
+jackets): see "Phase 3.12.1" for the current designs and before/after sheets.
+
+![Alien: front, side and back](docs/screenshots/phase3/species/alien-turnaround.png)
+![Zombie: front, side and back](docs/screenshots/phase3/species/zombie-turnaround.png)
+
+Both are procedural Three.js models, built at load time. There are no files, downloads or
+libraries. Single views: `alien-front.png`, `alien-side.png`, `alien-back.png`,
+`zombie-front.png`, `zombie-side.png` and `zombie-back.png` in
+`docs/screenshots/phase3/species/`.
+
+### Species selection
+
+- **Step 1, species.** Two cards, Alien and Zombie, each with its own live 3D preview. Drag a
+  card to rotate its character. **Choose Alien / Choose Zombie** (or a click on the card's text)
+  opens step 2. The nickname field and **Enter Town** are on this step too, so a returning
+  player can jump straight in with the species they played last. That species' card is marked
+  "Last played".
+- **Step 2, customization.** This is the Phase 3.8 screen, showing only the selected species'
+  options. **⇄ Change species** goes back to step 1.
+- **In game** (`C`, **Customize** or the pause menu), the screen opens at step 2, and the
+  species can be changed from there. **Apply** sends the new look, species included, to
+  everyone. **Cancel** or `Esc` keeps the old one. On step 1, `Esc` returns to step 2.
+- **Saved locally.** Each species keeps its own look, so switching back and forth loses
+  nothing. The record is `koreez-town.look` version 2:
+  `{ v: 2, species, looks: { alien, zombie } }`.
+
+![Species selection with the zombie selected](docs/screenshots/phase3/species/species-selection.png)
+
+### Customization
+
+The Phase 3.8 registry gains a species and four species-only slots. Items for the other
+species are hidden, as are slots it doesn't have.
+
+| Slot | Alien | Zombie |
+|---|---|---|
+| Body / Skin color | 8 colours | 6 skins |
+| Horns | Curved, Curly, Stubby, Bobble Antennae, Zigzag | — |
+| Hairstyle | — | Bald, Messy Tufts, Mohawk, Comb-over, Curly Puff, Lonely Sprout |
+| Hat | all hats (sized to sit between the horns) | all hats (cover the hair) |
+| Goggles / Glasses | Space Goggles, Mono Shades, Cyber Visor, Pixel Monocle | Sunglasses, Round Glasses, Pixel Glasses, Nerd Glasses |
+| Headphones | Headphones, DJ Headphones, Earmuffs (Christmas) | — |
+| Jacket | — | T-shirt only, Purple, Denim, Varsity, Hoodie, Leather |
+| Face, Clothing, Back | all (fitted per species) | all (fitted per species) |
+
+![Alien customization](docs/screenshots/phase3/species/customize-alien.png)
+![Zombie customization](docs/screenshots/phase3/species/customize-zombie.png)
+
+- **Costumes** work for both species and keep the body colour, horns, hair and jacket unless
+  the costume sets them. For example, the Snowman makes an alien white and a zombie frosty,
+  and the Reindeer gives an alien earmuffs. **Classic** (formerly "Original Koreez") returns to
+  the species' default. **Randomize** and **Reset appearance** stay within the species.
+- **Fitting without clipping.** The Phase 3.8 accessories are reused. Each species fits them
+  with its own anchor points (`src/character/cosmetics/fits.ts`):
+  - Clothing is remapped to the species' height and wraps its own body profile.
+  - Hats are scaled and placed by one rigid transform (small hats sit between the alien's
+    horns).
+  - Face items use per-species anchors (nose, moustache, mouth, eyes).
+  - Back items sit at each species' back height and scale.
+- **Visibility rules.**
+  - Antlers replace the alien's horns.
+  - A hat hides the zombie's hair.
+  - Santa and Elf suits are worn instead of the jacket.
+  - The headphone band passes behind the horns.
+  - Goggles are built round the single eye.
+
+![Christmas costumes on both species](docs/screenshots/phase3/species/christmas-costumes.png)
+
+### Animation
+
+Movement is unchanged: the same controller drives both, and only the poses differ. Footstep,
+jump and landing timing (and so their sounds) are unchanged.
+
+- **Alien:** bouncy idle with soft squash and stretch, a wandering gaze and blinks, an eye that opens wide and a
+  brow that rises when airborne, and horns on springs that sway with acceleration, turning and
+  landing (antennae wobble most, stubby horns hardly at all). The walk is energetic, the jump
+  exaggerated (arms up, legs tucked), the landing squashy, and it waves now and then.
+- **Zombie:** tilted idle with head wobbles, shakes, nods and look-arounds, and an occasional
+  head scratch. Its eyes blink out of step. The walk is wobbly with stiff legs, one arm reaching
+  forward and the other dangling. The jump is a flail and kick, and the landing a comical
+  flop.
+- The axe swing, snowball throw and Flame Blaster aim work as before on both species.
+
+### Multiplayer
+
+- The appearance message (`LookWire`) grows from 6 to 11 strings. The first six keep their
+  places; species, horns, headphones, hair and jacket follow. The server validates it with
+  the same shared code as the client (`shared/cosmetics.ts`):
+  - A 6-string Phase 3.8 look is still accepted, as an alien.
+  - An unknown species becomes the alien.
+  - An unknown item rejects the whole look: the player keeps the previous one, or gets the
+    default alien.
+  - Items that don't fit the species fall back to its defaults.
+- A species change rebuilds the existing character in place. There are no duplicates, and
+  late joiners and reconnects get the current species.
+
+![A mixed game: zombies and aliens in Christmas Town](docs/screenshots/phase3/species/mixed-multiplayer.png)
+![Both species side by side in town](docs/screenshots/phase3/species/town-side-by-side.png)
+
+### Performance
+
+- **Shared resources.**
+  - Each rig is merged, vertex-coloured geometry, built once per (species, detail level,
+    colour) and shared by every player who uses it.
+  - Every body uses three shared materials (skin, gloss, eye glint); accessories use three
+    (cloth, shiny, glass).
+  - They all share the existing shader programs, and Low/Medium/High compile no new ones
+    (33 / 37 / 37 programs, as before).
+  - Shader warm-up during loading covers both species.
+- **Detail levels.** Curves and spheres use half (Low), three quarters (Medium) or all
+  (High) of their segments. A quality change rebuilds the rigs once.
+- **No per-frame allocations.** The animation updates existing pivots only.
+- **Measured** (RTX 4060, Chrome; meshes are draw calls; High adds shadow-casting copies of
+  them):
+
+| Character | Low: meshes / triangles | Medium | High |
+|---|---|---|---|
+| Alien (default) | 15 / 4.9k | 15 / 9.6k | 15 / 16.1k |
+| Zombie (default) | 19 / 9.6k | 19 / 14.0k | 19 / 19.9k |
+| Alien Santa | 22 / 15.3k | 22 / 20.0k | 22 / 26.5k |
+| Zombie Santa | 21 / 15.3k | 21 / 19.6k | 21 / 25.5k |
+
+  - The Phase 3.8 Koreez had 25 meshes bare, so each player now costs 6–10 fewer draw calls.
+  - Rig triangles alone: alien 4.6k / 9.2k / 15.8k, zombie 4.6k / 8.9k / 14.8k
+    (Low / Medium / High).
+  - Accessories keep their Phase 3.8 size at every level.
+- **Bundle:** the main chunk grew from 1,064 kB to 1,108 kB (325 kB gzipped).
+- **Not measured on the Radeon HD 5450 PC.** Low uses the lightest rigs and the same shader
+  programs. See the limitations below.
+
+![Low graphics](docs/screenshots/phase3/species/low-graphics.png)
+
+### Tests
+
+`tools/tests/species.mjs` has 34 checks:
+- the species step and its live, draggable previews;
+- per-species options and colours, switching species without losing either look;
+- costumes and Classic on a zombie;
+- saving and reloading, migration of a Phase 3.8 save;
+- multiplayer sync, in-game species change without duplicates, late joiner, reconnect;
+- a raw client sending an invalid species, alien-only items on a zombie, and a 6-field look;
+- rig detail levels.
+
+| Suite | Result |
+|---|---|
+| `species.mjs` (dev server and production build) | 34/34, no page errors |
+| `snowballs.mjs` (production build, Medium) | 48/48 |
+| `audio.mjs` (production build, Medium) | 69/69 |
+| `winter-mode.mjs` (dev server) | 22/22 |
+| `movement.mjs` | identical wall stop, roof walk and bench landing in both modes |
+| `npm run build` | passes (client and server type-check, Vite build) |
+
+The screenshots are made by `node tools/species-shots.mjs [baseUrl] [outDir]`.
+
+### Phase 3.12 limitations
+
+- **The HD 5450 is untested.** Performance was measured on an RTX 4060 only. Low keeps a
+  default alien at 4.9k triangles and 15 draw calls, but a crowd of costumed players on Low
+  adds about 15k triangles each.
+- **Accessories have one detail level.** They don't get lighter on Low.
+- **Static fitting.** Accessories follow the body and head pivots but don't deform with
+  squash and stretch. During the biggest alien bounces, clothing can sink into or float
+  slightly off the body.
+- **Head-local items on the zombie.** Glasses and hats ride on the zombie's moving head. A
+  scarf or beard on the body can briefly intersect the chin during big head tilts.
+- **Wire size.** The appearance message is 11 strings instead of 6, sent only when a look
+  changes.
+- Names in code and storage (`koreez-town.*`, `window.koreez`) keep the old name on purpose,
+  for saved preferences and existing tools.
+
+## Phase 3.12.1 — character visual refinement
+
+A visual pass on both species: new silhouettes and faces, new hair and jackets, and every
+accessory refitted. Nothing else changed: movement controllers, collision sizes, the network
+protocol, gameplay, audio, the town map, environment settings and saved looks are as in Phase
+3.12. The architecture is the same procedural Three.js rigs, with no new dependencies or
+model files, the same Low/Medium/High detail levels and the same shared materials and
+geometry. **Status: waiting for visual approval.**
+
+![Alien before and after: front, three-quarter, side and back](docs/screenshots/phase3/species/refinement/ALIEN-BEFORE-AFTER.png)
+
+### Alien (`src/character/species/alienRig.ts`, `anatomy.ts`, `horns.ts`)
+
+- **Body.** Wider, more compact and organic, with soft shading. The eye socket is sculpted into
+  the body instead of the eye sitting on top of it.
+- **Eye.** About 30% larger, wide open, with a slanted upper lid that gives a mischievous look.
+  No lashes. A thick arched brow carries the expression (it still rises when airborne).
+- **Mouth.** A bigger smile with lips, depth and a tongue.
+- **Horns.** All five styles are shorter and thicker, with rounded tips and a flared root.
+- **Limbs.** Thick arms; short legs and big round feet.
+- **Spots.** Flush with the skin, with organic outlines.
+
+### Zombie (`src/character/species/zombieRig.ts`, `anatomy.ts`)
+
+- **Head.** Sculpted and a little lopsided: brow ridge, muzzle, chin, a bulge on one side of the
+  skull and eye sockets. A visible neck joins it to the collar.
+- **Eyes.** Larger, still mismatched. The glint now sits on the eye's surface (it used to float
+  in front of it).
+- **Nose and mouth.** The nose is shaped into the face. The grin is lopsided, and the teeth sit
+  under the lip, so they no longer poke through it.
+- **Boots.** Rounded toes, heel and sole.
+- **Hair** (`src/character/cosmetics/hair.ts`). Every style sits on a continuous base shell that
+  follows the head and tucks into the skin at its edge, so no scalp shows through. Messy Tufts
+  is now rounded, overlapping clumps instead of spikes; the mohawk fins are rounded too.
+- **Jackets** (`src/character/cosmetics/jackets.ts`). Rebuilt: a fold-down collar (no longer
+  through the neck or chin), rolled edges, seams, soft folds near the hem, patch or kangaroo
+  pockets with flaps, a hood on the hoodie, and buttons seated in the fabric.
+- Still friendly and cartoonish; nothing graphic.
+
+![Zombie before and after: front, three-quarter, side and back](docs/screenshots/phase3/species/refinement/ZOMBIE-BEFORE-AFTER.png)
+
+### Accessories and preview
+
+- **Refits** (`src/character/cosmetics/fits.ts`, `face.ts`, `headphones.ts`, `registry.ts`):
+  - Space Goggles, Mono Shades, Pixel Monocle and headphones follow the new alien eye and head.
+  - The Cyber Visor faced inwards (nearly invisible); it now faces outward.
+  - Hats sit between the new horns; the alien's clothing rises at the back to follow its body,
+    so the Santa suit is no longer squashed.
+  - Zombie glasses are enlarged at the front for the bigger eyes, while the temples still follow
+    the head.
+  - Beards, moustaches and other face items have new anchor points on both faces.
+- **Customization preview** (`src/ui/CharacterPreview.ts`). The held item (axe, Flame Blaster,
+  snowball) is hidden, so the preview shows the character design alone. `equipment = true`
+  shows it again.
+
+![Facial close-ups before and after](docs/screenshots/phase3/species/refinement/FACES-BEFORE-AFTER.png)
+![Both species together in town (two connected players)](docs/screenshots/phase3/species/refinement/TOGETHER.png)
+![Accessories and costumes on both species, before and after](docs/screenshots/phase3/species/refinement/CUSTOMIZATION-BEFORE-AFTER.png)
+
+The before/after sheets use the same camera, framing height, lights, pose and clock on High
+quality. The face close-ups are crops of the same size and scale; the redesigned alien is
+shorter, so its window sits lower. They are made by
+`node tools/refine-shots.mjs [baseUrl] before|after|compose` (dev server with the multiplayer
+server running). The raw frames go to `refinement/frames/`, which is ignored by git.
+
+### Geometry and performance
+
+Rig triangles (`koreez.rig()`), measured on the RTX 4060 PC:
+
+| Rig | Phase 3.12: Low / Medium / High | Phase 3.12.1 |
+|---|---|---|
+| Alien | 4.6k / 9.2k / 15.8k | 4,872 / 10,030 / 17,612 (High +11%) |
+| Zombie | 4.6k / 8.9k / 14.8k | 5,460 / 10,248 / 17,100 (High +16%) |
+
+- **Draw calls went down.** The alien rig is 13 meshes (the default alien was 15) and the
+  zombie rig 12.
+- **Default zombie on High** (rig, messy hair, purple jacket): about 26.0k triangles, against
+  19.9k before (+31%). Most of it is the gap-free hair (4.4k) and the new jacket (4.5k).
+  Other jackets: hoodie about 4.5k, varsity about 4.1k.
+- **Accessories still have one detail level** (as in Phase 3.12): all 28 alien items total
+  46.6k triangles, all 35 zombie items 69.7k (`koreez.cosmetics()`).
+- Segment counts were trimmed wherever the change was not visible (alien body, eye and lids;
+  zombie head, eyes, lids and boots; hair and jackets).
+- **Bundle:** 1,117 kB (329 kB gzipped), over Vite's 900 kB warning as before.
+- **Not measured on the Radeon HD 5450.** No frame-rate benchmark was run for this phase.
+
+### Tests
+
+| Suite | Result |
+|---|---|
+| `tools/tests/species.mjs` (dev server) | **34/34**, no page errors |
+| `npm run build` (client and server type checks, Vite) | passes |
+
+### Phase 3.12.1 limitations
+
+- **Visual approval pending.** The redesign has not been signed off.
+- **Weak GPU unverified.** The heavier default zombie (+31% on High) has not been measured on
+  the HD 5450.
+- The mohawk fins are rounder but still read as spiky in profile.
+- T-shirt sleeves (T-shirt only, no jacket) are slightly puffy.
+- In profile, the alien's brow stands out a little from the body as a separate ridge.
+- On the alien, the Santa suit's front is mostly beard and fur trim.
+- The cape and backpack fit both species but were not redesigned.
+- Accessories still don't deform with squash and stretch, and have no Low/Medium/High levels.
+- `window.koreez` gained `previewFraming`, `previewCharacter` and `remotePlayers` for the
+  screenshot tool.
+
 ## Known limitations
 
 - Colliders are one oriented box per mesh. L-shaped or open structures (porch
@@ -2986,8 +3307,8 @@ tested.** Listen with `?soundboard` (a panel with every effect, track and preset
 - On Medium the character has only a contact shadow (cached town shadows).
   Shadows cover a ~70 m area around the player, so distant buildings are unshadowed.
 - Map boundary is the ground plane's rectangle (2 m margin), not an artistic edge.
-- The procedural mascot is a placeholder: the body is a lathe (no tilt or asymmetry like the
-  logo), and the limbs are capsules.
+- The characters' accessories are fitted statically to each species and don't deform with the
+  squash and stretch (see Phase 3.12 limitations).
 - Auto never uses High features and never restores features it dropped in a session
   (only resolution moves both ways). Changing Auto → MSAA-off recreates the WebGL context
   (a one-time ~1 s pause), which happens at most once.
@@ -3000,7 +3321,7 @@ tested.** Listen with `?soundboard` (a panel with every effect, track and preset
 
 ## Debug / profiling hooks
 
-The browser console exposes `window.koreez`:
+The browser console exposes `window.koreez` (also `window.avz` since Phase 3.12):
 
 ```js
 koreez.perf()          // { fps, frameMs, cpuMs, maxFrameMs, drawCalls, triangles, ... }
@@ -3018,13 +3339,20 @@ koreez.net()           // { status, count, you, stats: { sent, received, connect
 koreez.netDrop()       // drop the connection as a network failure would (it reconnects)
 koreez.swing()         // swing the axe, as a click would (respects the cooldown)
 koreez.welcome()       // { visible, playing, nickname } (Phase 3.4), + editing (customizing in game, Phase 3.8)
-koreez.look()          // { applied, selected, accessoryTop, preview } (Phase 3.8)
+koreez.look()          // { applied, selected, accessoryTop, preview } (Phase 3.8; looks carry a species since 3.12)
 koreez.selectLook(look)  // select an appearance on the open welcome / customize screen
 koreez.previewTurn(yaw)  // turn the preview character (0 = facing the camera)
+koreez.previewFraming(top)  // pin the preview's framing height (m; null = fit the character) (Phase 3.12.1)
+koreez.previewCharacter()   // the character shown in the customization preview
+koreez.remotePlayers   // remote players (their characters, for screenshots)
+koreez.species()       // { step: 'species' | 'customize', species, cards: [preview of each card] } (Phase 3.12)
+koreez.chooseSpecies('zombie', customize?)  // pick a species on the open screen (and go on to customize it)
+koreez.cardTurn('alien', yaw)  // turn a species card's preview
+koreez.rig()           // { local: the local character's rig (species, detail, meshes, triangles), triangles: per species and detail level }
 koreez.customize()     // open Customize character (as C does)
 koreez.escMenu()       // whether the pause menu is showing
 koreez.cosmetics()     // builds every accessory model; triangles per item
-koreez.localCharacter  // the local KoreezCharacter (setAppearance, accessoryTop, ...)
+koreez.localCharacter  // the local PlayerCharacter (setAppearance, species, accessoryTop, ...)
 koreez.game()          // knockout state: { down, respawnAt, protectUntil, by, now, roster, locked }
 koreez.powerups()      // { list, abilities (s left), effects, speedMultiplier, jumpHeight, hud } (Phase 3.5),
                        // + accessory ('axe' | 'blaster' | 'snowball' (3.10) | 'swapping'), flames (live particles, budget, puffs), flaming (Phase 3.6)

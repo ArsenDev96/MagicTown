@@ -187,7 +187,7 @@ export class Ambience {
     Promise.all(preset.beds.map((b) => this.bed(b.bed))).then((bufs) => {
       if (this.wanted !== id || this.current?.id === id || e.state !== 'running' || e.channelLevel('ambience') <= 0) return;
       this.start(id, bufs);
-    }, (err) => console.warn('[Koreez Town] ambience unavailable', err));
+    }, (err) => console.warn('[Aliens vs. Zombies] ambience unavailable', err));
   }
 
   private bed(id: BedId): Promise<AudioBuffer> {

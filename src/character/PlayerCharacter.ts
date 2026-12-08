@@ -1,0 +1,1070 @@
+import {
+  CanvasTexture,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  SRGBColorSpace,
+  type BufferGeometry,
+  type Material,
+  type MeshStandardMaterial,
+  type Object3D,
+  type Vector3,
+} from 'three';
+import { DEFAULT_LOOK, findItem, normalizeLook, type Look, type SpeciesId } from '../../shared/cosmetics.ts';
+import { SWING_DURATION_MS } from '../../shared/protocol';
+import { SNOWBALLS } from '../../shared/snowballs.ts';
+import { FLAME_EMIT } from '../fx/MagicFlames';
+import { snowballGeometry, snowballMaterial } from '../fx/snowballArt';
+import { accessoryMaterials, glowMaterial } from './cosmetics/kit';
+import { ACCESSORY_SLOTS, accessoryModel, SLOT_ANCHOR, type AccessorySlot } from './cosmetics/registry';
+import { createFlameBlaster } from './FlameBlaster';
+import type { PlayerState } from './PlayerState';
+import { buildAlien } from './species/alienRig';
+import { CHARACTER_SCALE, FRAMES } from './species/anatomy';
+import { HORN_ROOT, hornModel } from './species/horns';
+import type { Detail } from './species/rigKit';
+import type { RigGeometry } from './species/rigTypes';
+import { buildZombie } from './species/zombieRig';
+import { createWoodcutterAxe } from './WoodcutterAxe';
+
+/**
+ * Anything that can visualise a PlayerState. The procedural characters below are the Phase 3.12
+ * implementation; a GLB-based character can implement the same interface later without changes
+ * to the controller or camera.
+ */
+export interface CharacterView {
+  readonly object: Object3D;
+  /** Walking speed (m/s) at which the walk cycle is at full strength. */
+  walkSpeedRef: number;
+  update(state: PlayerState, dt: number): void;
+  setShadowCasting(enabled: boolean): void;
+}
+
+// --- Shared resources ----------------------------------------------------------------
+
+interface Resources {
+  /** Body, limbs, lids, brows and horns: vertex-coloured, softly self-lit (one shader program). */
+  skin: MeshStandardMaterial;
+  /** Eyeballs and irises: glossy. */
+  gloss: MeshStandardMaterial;
+  glint: MeshBasicMaterial;
+  shadowPlane: PlaneGeometry;
+  matShadow: MeshBasicMaterial;
+}
+
+let shared: Resources | null = null;
+
+function resources(): Resources {
+  if (shared) return shared;
+  shared = {
+    skin: glowMaterial(0.5, 0, 0.2),
+    gloss: glowMaterial(0.12, 0, 0.28),
+    glint: new MeshBasicMaterial({ color: '#ffffff', fog: false }),
+    shadowPlane: new PlaneGeometry(1, 1),
+    matShadow: new MeshBasicMaterial({
+      map: createBlobTexture(),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  };
+  return shared;
+}
+
+function createBlobTexture(): CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(20,12,24,0.55)');
+  g.addColorStop(0.45, 'rgba(20,12,24,0.32)');
+  g.addColorStop(1, 'rgba(20,12,24,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+// --- Geometry detail (graphics preset) ------------------------------------------------
+
+let detailLevel: Detail = 'medium';
+let detailVersion = 0;
+
+/**
+ * Character geometry detail for the graphics preset (Low / Medium / High). Characters switch to it
+ * on their next update; each detail level is built once per species and colour, then shared.
+ */
+export function setCharacterDetail(level: Detail): void {
+  if (level === detailLevel) return;
+  detailLevel = level;
+  detailVersion++;
+}
+
+export const characterDetail = () => detailLevel;
+
+const rigs = new Map<string, RigGeometry>();
+
+function rigGeometry(species: SpeciesId, detail: Detail, color: string): RigGeometry {
+  const key = `${species}:${detail}:${color}`;
+  let g = rigs.get(key);
+  if (!g) {
+    g = species === 'zombie' ? buildZombie(detail, color) : buildAlien(detail, color);
+    rigs.set(key, g);
+  }
+  return g;
+}
+
+/** Triangles of a species at a detail level (tests and the performance report). */
+export function rigTriangles(species: SpeciesId, detail: Detail): number {
+  const g = rigGeometry(species, detail, species === 'zombie' ? 'zombie-green' : 'royal');
+  const parts: (BufferGeometry | null)[] = [g.body, g.head, g.eyes, g.iris?.geometry ?? null, g.glints, ...g.lids.map((l) => l.geometry), ...g.brows.map((b) => b.geometry), ...g.arms, ...g.legs];
+  if (species === 'alien') parts.push(...hornModel('curved', detail).geometry);
+  return Math.round(parts.reduce((n, p) => n + (p ? p.attributes.position.count / 3 : 0), 0));
+}
+
+const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Piecewise curve through [u, value] keys with eased segments. `keys` is a flat list
+ * u0, v0, u1, v1, … (ascending u); no allocation per call.
+ */
+function curve(keys: readonly number[], u: number): number {
+  if (u <= keys[0]) return keys[1];
+  for (let i = 2; i < keys.length; i += 2) {
+    if (u <= keys[i]) return keys[i - 1] + (keys[i + 1] - keys[i - 1]) * smooth(keys[i - 2], keys[i], u);
+  }
+  return keys[keys.length - 1];
+}
+
+/** Damped spring step (semi-implicit Euler): returns nothing, updates s.x / s.v toward 0. */
+interface Spring {
+  x: number;
+  v: number;
+}
+function spring(s: Spring, k: number, c: number, dt: number): void {
+  s.v += (-k * s.x - c * s.v) * dt;
+  s.x += s.v * dt;
+}
+
+// --- Axe swing (Phase 3.0) ------------------------------------------------------
+
+/** Landing squash length (s). */
+const LAND_TIME = 0.22;
+/** Swing length (s). */
+export const SWING_DURATION = SWING_DURATION_MS / 1000;
+/** Axe angle in the hand at rest (rad about the arm's X axis): handle up and a little forward, blade facing forward. */
+const AXE_REST = 0.5;
+
+// Swing keyframes over normalised time u ∈ [0, 1]:
+//   0 – 0.36 wind-up (arm up and back, body leans back and twists, small hop)
+//   0.36 – 0.5 quick chop down in front
+//   0.5 – 0.62 impact: squash, squint, little rebound
+//   0.62 – 0.95 recovery back into the current idle/walk pose
+/** Right-arm pitch (absolute; negative raises the arm forward/up). */
+const K_ARM = [0, -1.1, 0.36, -3.3, 0.5, -0.75, 0.56, -0.95, 0.62, -0.85];
+/** Axe angle in the hand: tilts back in the wind-up, snaps forward on the chop. */
+const K_WRIST = [0, AXE_REST, 0.36, 0.9, 0.5, 2.5, 0.62, 2.4];
+/** Right-arm outward splay (absolute). */
+const K_SPLAY = [0, -0.42, 0.36, -0.36, 0.5, -0.3];
+/** Body pitch / twist / height offsets (added on top of the walk cycle). */
+const K_LEAN = [0, 0, 0.36, -0.13, 0.5, 0.2, 0.62, 0.15, 0.95, 0];
+const K_TWIST = [0, 0, 0.36, 0.2, 0.5, -0.12, 0.7, -0.08, 0.95, 0];
+const K_HOP = [0, 0, 0.3, 0.03, 0.48, -0.012, 0.6, -0.008, 0.85, 0];
+/** Squash at the impact (0 – 1). */
+const K_SQUASH = [0.44, 0, 0.5, 1, 0.66, 0];
+
+// --- Flame Blaster (Phase 3.6) ---------------------------------------------------
+
+/** Time (s) to swap the axe for the gadget or back: the old one shrinks away, the new one pops in. */
+const GADGET_SWAP = 0.36;
+/** Gadget angle in the hand at rest: grip up, nozzle forward and a little down. */
+const BLASTER_REST = 0.22;
+/** Aiming pose: right-arm pitch (arm raised forward, a little below level) and outward splay. */
+const AIM_ARM = -1.3;
+const AIM_SPLAY = -0.16;
+/** Nozzle pitch while aiming (total of arm and hand; negative = slightly upward). */
+const AIM_PITCH = -0.04;
+/** Hand turn while aiming, so the nozzle points straight ahead rather than out to the side. */
+const AIM_YAW = 0.17;
+
+// --- Snowballs (Phase 3.10) ---------------------------------------------------------
+
+/** What the right hand holds: the Flame Blaster wins, then a snowball while any are carried, else the axe. */
+export type HeldItem = 'axe' | 'blaster' | 'snowball';
+/** Overhand throw length (s). The snowball leaves the hand at RELEASE_U. */
+export const THROW_DURATION = 0.42;
+const RELEASE_U = SNOWBALLS.releaseMs / 1000 / THROW_DURATION;
+const K_THROW_ARM = [0, -0.9, 0.17, -3.0, RELEASE_U, -1.55, 0.42, -0.45, 0.6, -0.65];
+const K_THROW_SPLAY = [0, -0.42, 0.17, -0.62, RELEASE_U, -0.3, 0.6, -0.36];
+const K_THROW_TWIST = [0, 0, 0.17, 0.38, 0.34, -0.26, 0.62, -0.1, 1, 0];
+const K_THROW_LEAN = [0, 0, 0.17, -0.12, 0.34, 0.17, 0.62, 0.06, 1, 0];
+
+// --- Species personalities (Phase 3.12) ------------------------------------------------
+
+/**
+ * How each species moves. The same state drives both (identical gameplay, collisions and timing:
+ * strides, footsteps, jumps); only the poses on top differ.
+ */
+interface Personality {
+  /** Walk bob height (m), leg and arm swing (rad), arms' rest splay, forward lean, side waddle. */
+  bob: number;
+  legAmp: number;
+  armAmp: number;
+  armRest: number;
+  lean: number;
+  waddle: number;
+  /** Jump stretch and landing squash strength. */
+  stretch: number;
+  squash: number;
+}
+
+const PERSONALITY: Record<SpeciesId, Personality> = {
+  // Bouncy, springy, energetic: big squash and stretch, arms flung up when jumping.
+  alien: { bob: 0.062, legAmp: 0.8, armAmp: 0.95, armRest: 0.36, lean: 0.13, waddle: 0.06, stretch: 0.17, squash: 0.2 },
+  // Wobbly and a bit clumsy: stiff little steps, a big side-to-side roll, a head with a mind of its own.
+  zombie: { bob: 0.03, legAmp: 0.56, armAmp: 0.55, armRest: 0.16, lean: 0.08, waddle: 0.13, stretch: 0.09, squash: 0.13 },
+};
+
+/** Margin above an accessory's resting top (body-local m) for bobbing, hops and the jump stretch. */
+const TOP_STRETCH = 1.09;
+const TOP_BOB = 0.07;
+
+/** Eyelid angles (rad about X; rest is per eye): fully closed, wide open. */
+const LID_CLOSED = 0.78;
+const LID_WIDE = -0.9;
+/** How long the eyes stay shut in a blink (s). */
+const BLINK_TIME = 0.14;
+
+interface LidState {
+  mesh: Mesh;
+  /** Rest angle (open), and whether this is a lower lid. */
+  rest: number;
+  lower: boolean;
+  /** Blink delay after the first eye (s): the zombie's eyes are never quite in sync. */
+  lag: number;
+}
+
+/**
+ * A playable character (Phase 3.12): an alien or a zombie, wearing its cosmetics, with the full
+ * animation set (walk, sprint, jump, the axe swing, the snowball throw, the Flame Blaster) and a
+ * personality per species. Changing species or colour swaps the shared geometry in place: the
+ * same object, pivots and held items stay (no duplicate characters).
+ */
+export class PlayerCharacter implements CharacterView {
+  readonly object = new Group();
+  walkSpeedRef = 4.2;
+  /** Sprinting speed (m/s): the sprint pose (longer strides, lean) is full strength here. */
+  sprintSpeedRef = 6.5;
+
+  private readonly scaled = new Group();
+  private readonly bodyPivot = new Group();
+  private readonly headPivot = new Group();
+  private readonly armL = new Group();
+  private readonly armR = new Group();
+  private readonly legL = new Group();
+  private readonly legR = new Group();
+  private readonly hornPivots = [new Group(), new Group()];
+  /** Holds the axe in the right hand; rotates for the swing's wrist snap. */
+  private readonly axePivot = new Group();
+  /** Holds the Flame Blaster in the same hand (built on first use). */
+  private readonly blasterPivot = new Group();
+  private nozzle: Object3D | null = null;
+  /** Holds a snowball in the same hand (Phase 3.10, built on first use). */
+  private readonly snowballPivot = new Group();
+  private snowballMesh: Mesh | null = null;
+  private held: HeldItem = 'axe';
+  private prevHeld: HeldItem = 'axe';
+  private swap = 1;
+  private aim = 0;
+  private down = false;
+  private readonly shadowBlob: Mesh;
+
+  /** The species' meshes now shown (replaced when the species, colour, horns or detail change). */
+  private rigMeshes: Mesh[] = [];
+  private casters: Mesh[] = [];
+  private lids: LidState[] = [];
+  private brows: Mesh[] = [];
+  private browRest: { y: number; rz: number }[] = [];
+  private iris: Mesh | null = null;
+  private hornMeshes: Mesh[] = [];
+  private hornParams = { stiffness: 140, damping: 9, gain: 1 };
+  private builtKey = '';
+  private builtDetail = -1;
+  private builtHorns = '';
+
+  /** Appearance: what is worn now, and the meshes of each accessory slot. */
+  private look: Look = { ...DEFAULT_LOOK };
+  private readonly worn = new Map<AccessorySlot, Mesh[]>();
+  private shadows = true;
+  /** Highest point of the worn accessories above the feet (m), with room for the animations; 0 = none. */
+  accessoryTop = 0;
+  /**
+   * Whether the held item (axe, Flame Blaster, snowball) is drawn. The customization preview hides
+   * it, so that the character design is shown on its own (Phase 3.12.1).
+   */
+  showHeldItem = true;
+
+  /**
+   * Sound cues (Phase 3.11), counted by the animation itself so the sounds match what is drawn,
+   * for the local and remote characters alike: a foot meets the ground (twice per stride cycle,
+   * while walking on the ground), a jump takes off, the character lands (`landSpeed`: m/s down).
+   * Listeners compare the counters with the last values they saw.
+   */
+  steps = 0;
+  jumps = 0;
+  landings = 0;
+  landSpeed = 0;
+  private stepIndex = 0;
+  private phase = 0;
+  private walk = 0;
+  private air = 0;
+  private sprint = 0;
+  private wasAirborne = false;
+  private lastVy = 0;
+  private lastCrouch = 0;
+  private takeoffT = 1e3;
+  private takeoffKick = 0;
+  private landT = 1e3;
+  private landAmp = 0;
+  private time = 0;
+  private idleTime = 0;
+  private nextBlink = 2.5;
+  /** Seconds since the latest blink started. */
+  private blinkAge = 1e3;
+
+  // Personality state (Phase 3.12): springs and idle antics.
+  private readonly hornZ: Spring[] = [{ x: 0, v: 0 }, { x: 0, v: 0 }];
+  private readonly hornX: Spring[] = [{ x: 0, v: 0 }, { x: 0, v: 0 }];
+  private readonly headRoll: Spring = { x: 0, v: 0 };
+  private readonly headPitch: Spring = { x: 0, v: 0 };
+  private readonly headDrop: Spring = { x: 0, v: 0 };
+  private lastBodyY = NaN;
+  private lastBodyVy = 0;
+  private lastSpeed = 0;
+  private lastYaw = NaN;
+  private gazeX = 0;
+  private gazeY = 0;
+  private gazeTargetX = 0;
+  private gazeTargetY = 0;
+  private nextGaze = 1;
+  private nextAntic = 5;
+  private antic = 0;
+  private anticKind = 0;
+  private anticT = 0;
+  private flop = 0;
+
+  constructor() {
+    this.object.name = 'Character';
+    this.scaled.scale.setScalar(CHARACTER_SCALE);
+    this.object.add(this.scaled);
+    this.scaled.add(this.bodyPivot, this.legL, this.legR);
+    this.bodyPivot.add(this.headPivot, this.armL, this.armR);
+    this.headPivot.add(...this.hornPivots);
+
+    // Woodcutter axe in the right hand (shared geometry/material; never casts a shadow).
+    this.axePivot.rotation.set(AXE_REST, 0, 0.5); // z: undo the arm's outward splay so the handle stays clear of the body
+    this.axePivot.add(createWoodcutterAxe());
+    this.armR.add(this.axePivot);
+    // Flame Blaster (Phase 3.6) in the same hand, hidden until the power-up is picked up.
+    this.blasterPivot.rotation.set(BLASTER_REST, 0, 0.42);
+    this.blasterPivot.visible = false;
+    this.armR.add(this.blasterPivot);
+    // Snowball (Phase 3.10) cupped in the same hand, a little in front of it.
+    this.snowballPivot.visible = false;
+    this.armR.add(this.snowballPivot);
+
+    // Soft contact shadow, always on (cheap; grounds the character on all presets).
+    const r = resources();
+    this.shadowBlob = new Mesh(r.shadowPlane, r.matShadow);
+    this.shadowBlob.rotation.x = -Math.PI / 2;
+    this.shadowBlob.position.y = 0.012;
+    this.shadowBlob.scale.setScalar(0.95);
+    this.shadowBlob.renderOrder = 1;
+    this.object.add(this.shadowBlob);
+
+    this.rebuildRig();
+    this.applyAccessories(this.look, true);
+  }
+
+  /** The species shown. */
+  get species(): SpeciesId {
+    return this.look.species;
+  }
+
+  /** Top of the character with its accessories (m above the feet), for framing and labels. */
+  get visualTop(): number {
+    return Math.max(FRAMES[this.look.species].top, this.accessoryTop);
+  }
+
+  // --- Building ------------------------------------------------------------------------
+
+  private mesh(geometry: BufferGeometry, material: Material, parent: Object3D, cast: boolean): Mesh {
+    const m = new Mesh(geometry, material);
+    m.castShadow = cast && this.shadows;
+    m.receiveShadow = false;
+    parent.add(m);
+    this.rigMeshes.push(m);
+    if (cast) this.casters.push(m);
+    return m;
+  }
+
+  /** (Re)builds the species' meshes for its colour and the current detail level. */
+  private rebuildRig(): void {
+    const species = this.look.species;
+    const key = `${species}:${this.look.body}:${detailLevel}`;
+    this.builtDetail = detailVersion;
+    if (key === this.builtKey) return;
+    this.builtKey = key;
+    for (const m of this.rigMeshes) m.removeFromParent();
+    this.rigMeshes = [];
+    this.casters = [];
+    this.lids = [];
+    this.brows = [];
+    this.browRest = [];
+    this.iris = null;
+    const r = resources();
+    const g = rigGeometry(species, detailLevel, this.look.body);
+    const f = FRAMES[species];
+
+    this.bodyPivot.position.set(0, f.baseY, 0);
+    this.headPivot.position.set(0, f.headY, 0);
+    this.armL.position.set(f.shoulderX, f.shoulderY, 0);
+    this.armR.position.set(-f.shoulderX, f.shoulderY, 0);
+    this.legL.position.set(f.hipX, f.hipY, 0);
+    this.legR.position.set(-f.hipX, f.hipY, 0);
+    this.axePivot.position.set(0, f.handY, 0.004);
+    this.blasterPivot.position.copy(this.axePivot.position);
+    this.snowballPivot.position.set(0, f.handY - 0.045, 0.03);
+
+    this.mesh(g.body, r.skin, this.bodyPivot, true);
+    if (g.head) this.mesh(g.head, r.skin, this.headPivot, true);
+    this.mesh(g.eyes, r.gloss, this.headPivot, false);
+    this.mesh(g.glints, r.glint, this.headPivot, false);
+    if (g.iris) {
+      this.iris = this.mesh(g.iris.geometry, r.gloss, this.headPivot, false);
+      this.iris.position.set(...g.iris.pivot);
+    }
+    g.lids.forEach((l, i) => {
+      const m = this.mesh(l.geometry, r.skin, this.headPivot, false);
+      m.position.set(...l.pivot);
+      // Alien: upper lid (a little heavy: a mischievous look) and lower lid. Zombie: two droopy
+      // upper lids, the big eye's sleepier, blinking a moment apart.
+      const lower = species === 'alien' && i === 1;
+      const rest = species === 'alien' ? (lower ? 0.86 : -0.84) : i === 0 ? -0.62 : -0.24;
+      this.lids.push({ mesh: m, rest, lower, lag: species === 'zombie' && i === 1 ? 0.07 : 0 });
+    });
+    for (const b of g.brows) {
+      const m = this.mesh(b.geometry, r.skin, this.headPivot, false);
+      m.position.set(...b.pivot);
+      this.brows.push(m);
+      this.browRest.push({ y: b.pivot[1], rz: 0 });
+    }
+    this.mesh(g.arms[0], r.skin, this.armL, true);
+    this.mesh(g.arms[1], r.skin, this.armR, true);
+    this.mesh(g.legs[0], r.skin, this.legL, true);
+    this.mesh(g.legs[1], r.skin, this.legR, true);
+    this.builtHorns = '';
+    this.rebuildHorns();
+  }
+
+  /** Alien horns for the chosen style (springy pivots at their roots). */
+  private rebuildHorns(): void {
+    const key = this.look.species === 'alien' ? `${this.look.horns}:${detailLevel}` : '';
+    if (key === this.builtHorns) return;
+    this.builtHorns = key;
+    for (const m of this.hornMeshes) {
+      m.removeFromParent();
+      this.casters = this.casters.filter((c) => c !== m);
+      this.rigMeshes = this.rigMeshes.filter((c) => c !== m);
+    }
+    this.hornMeshes = [];
+    if (!key) return;
+    const h = hornModel(this.look.horns, detailLevel);
+    this.hornParams = h;
+    const r = resources();
+    this.hornPivots.forEach((p, i) => {
+      const s = i === 0 ? 1 : -1;
+      p.position.set(s * HORN_ROOT.x, HORN_ROOT.y, HORN_ROOT.z);
+      this.hornMeshes.push(this.mesh(h.geometry[i], r.skin, p, true));
+    });
+    this.updateHornVisibility();
+  }
+
+  private updateHornVisibility(): void {
+    const hidden = !!accessoryModel('hat', this.look.hat, this.look.species)?.def.hidesHorns;
+    for (const p of this.hornPivots) p.visible = !hidden;
+  }
+
+  /**
+   * Shows an appearance. A new species or colour swaps the shared character geometry; for the
+   * accessories only slots that changed are touched (geometry and materials are shared, built once
+   * per item and species); nothing else is rebuilt.
+   */
+  setAppearance(next: Look): void {
+    const look = normalizeLook(next);
+    const speciesChanged = look.species !== this.look.species;
+    const prev = this.look;
+    this.look = { ...look };
+    if (speciesChanged || look.body !== prev.body) this.rebuildRig();
+    if (look.horns !== prev.horns || speciesChanged) this.rebuildHorns();
+    this.applyAccessories(speciesChanged ? null : prev, speciesChanged);
+  }
+
+  /** Swaps the accessory meshes of slots that differ from `prev` (all of them when `all`). */
+  private applyAccessories(prev: Look | null, all: boolean): void {
+    const look = this.look;
+    const mats = accessoryMaterials();
+    let changed = all;
+    for (const slot of ACCESSORY_SLOTS) {
+      if (!all && prev && look[slot] === prev[slot]) continue;
+      changed = true;
+      for (const m of this.worn.get(slot) ?? []) m.removeFromParent();
+      this.worn.delete(slot);
+      const item = accessoryModel(slot, look[slot] as never, look.species);
+      if (!item) continue;
+      const meshes: Mesh[] = [];
+      const anchor = SLOT_ANCHOR[slot] === 'head' ? this.headPivot : this.bodyPivot;
+      const add = (parent: Object3D, geo: BufferGeometry | undefined, mat: Material) => {
+        if (!geo) return;
+        const m = new Mesh(geo, mat);
+        m.castShadow = this.shadows && mat !== mats.glass;
+        m.receiveShadow = false;
+        m.name = `${slot}:${look[slot]}`;
+        if (mat === mats.glass) m.renderOrder = 2;
+        parent.add(m);
+        meshes.push(m);
+      };
+      add(anchor, item.model.cloth, mats.cloth);
+      add(anchor, item.model.shiny, mats.shiny);
+      add(anchor, item.model.glass, mats.glass);
+      add(this.armL, item.model.sleeve, mats.cloth);
+      add(this.armR, item.model.sleeve, mats.cloth);
+      this.worn.set(slot, meshes);
+    }
+    if (!changed) return;
+    // Hats cover the zombie's hair; antlers replace the alien's horns; costumes replace the jacket.
+    const hat = accessoryModel('hat', look.hat, look.species)?.def;
+    const clothing = accessoryModel('clothing', look.clothing, look.species)?.def;
+    for (const m of this.worn.get('hair') ?? []) m.visible = !hat?.coversHair;
+    for (const m of this.worn.get('jacket') ?? []) m.visible = !clothing?.hidesJacket;
+    this.updateHornVisibility();
+    const f = FRAMES[look.species];
+    let top = -Infinity;
+    for (const [slot, meshes] of this.worn) {
+      for (const m of meshes) {
+        if (!m.visible || m.parent === this.armL || m.parent === this.armR) continue;
+        m.geometry.boundingBox ?? m.geometry.computeBoundingBox();
+        top = Math.max(top, m.geometry.boundingBox!.max.y + (SLOT_ANCHOR[slot] === 'head' ? f.headY : 0));
+      }
+    }
+    this.accessoryTop = top > -Infinity ? (f.baseY + TOP_BOB + top * TOP_STRETCH) * CHARACTER_SCALE : 0;
+  }
+
+  /** Switches the body (or skin) colour. Swaps shared resources only. */
+  setBody(id: Look['body']): void {
+    if (!findItem('body', id)) return;
+    this.setAppearance({ ...this.look, body: id });
+  }
+
+  /** The appearance shown now (a copy). */
+  get appearance(): Look {
+    return { ...this.look };
+  }
+
+  setShadowCasting(enabled: boolean): void {
+    this.shadows = enabled;
+    for (const m of this.casters) m.castShadow = enabled;
+    const glass = accessoryMaterials().glass;
+    for (const meshes of this.worn.values()) for (const m of meshes) m.castShadow = enabled && m.material !== glass;
+  }
+
+  /**
+   * Flame Blaster nozzle in world space: its tip and the direction the flame comes out (unit).
+   * False when the gadget is not in hand. Uses the pose from the latest `update`.
+   */
+  flameOrigin(pos: Vector3, dir: Vector3): boolean {
+    if (!this.nozzle || !this.blasterPivot.visible || this.held !== 'blaster' || this.swap < 0.75 || this.down) return false;
+    this.nozzle.updateWorldMatrix(true, false);
+    const e = this.nozzle.matrixWorld.elements;
+    pos.set(e[12], e[13], e[14]);
+    dir.set(e[8], e[9], e[10]).normalize();
+    return true;
+  }
+
+  /** Which accessory is in hand (tests and debugging). */
+  get accessory(): HeldItem | 'swapping' {
+    return this.swap < 1 ? 'swapping' : this.held;
+  }
+
+  /** Rig details (tests): meshes, triangles and the detail level built. */
+  describeRig(): { species: SpeciesId; detail: Detail; meshes: number; triangles: number; horns: string } {
+    let tris = 0;
+    for (const m of this.rigMeshes) tris += m.geometry.attributes.position.count / 3;
+    return { species: this.look.species, detail: detailLevel, meshes: this.rigMeshes.length, triangles: Math.round(tris), horns: this.builtHorns };
+  }
+
+  /**
+   * Swaps what the hand holds (shrink the old item, then pop the new one in with a little overshoot):
+   * the Flame Blaster while it lasts, else a snowball while any are carried (and until a throw that
+   * used the last one has finished), else the axe.
+   */
+  private updateItems(state: PlayerState, dt: number): void {
+    const throwing = this.held === 'snowball' && state.throwTime < THROW_DURATION;
+    const target: HeldItem = state.blaster > 0 ? 'blaster' : state.snowballs > 0 || throwing ? 'snowball' : 'axe';
+    if (target !== this.held) {
+      if (this.swap < 0.5 && target === this.prevHeld) this.swap = 1; // changed its mind while the old one was shrinking
+      else if (this.swap >= 0.5) { this.prevHeld = this.held; this.swap = 0; }
+      this.held = target;
+    }
+    if (this.swap < 1) {
+      // Knocked out (hidden): swap at once instead of animating unseen.
+      this.swap = state.down ? 1 : Math.min(1, this.swap + dt / GADGET_SWAP);
+      if (this.swap >= 1) this.prevHeld = this.held;
+    }
+    if ((this.held === 'blaster' || this.prevHeld === 'blaster') && !this.nozzle) {
+      const b = createFlameBlaster();
+      this.blasterPivot.add(b.object);
+      this.nozzle = b.nozzle;
+    }
+    if ((this.held === 'snowball' || this.prevHeld === 'snowball') && !this.snowballMesh) {
+      this.snowballMesh = new Mesh(snowballGeometry(), snowballMaterial());
+      this.snowballMesh.scale.setScalar(SNOWBALLS.radius / CHARACTER_SCALE);
+      this.snowballMesh.castShadow = false;
+      this.snowballPivot.add(this.snowballMesh);
+    }
+    const pop = smooth(0.5, 1, this.swap);
+    const popIn = pop + 0.25 * Math.sin(pop * Math.PI); // swells a little past full size, then settles
+    const shrink = 1 - smooth(0, 0.5, this.swap);
+    const scaleOf = (item: HeldItem) => (item === this.held ? popIn : item === this.prevHeld ? shrink : 0);
+    for (const [item, pivot] of [['axe', this.axePivot], ['blaster', this.blasterPivot], ['snowball', this.snowballPivot]] as const) {
+      const k = scaleOf(item);
+      pivot.visible = k > 0.001 && this.showHeldItem;
+      pivot.scale.setScalar(Math.max(0.001, k));
+    }
+  }
+
+  update(state: PlayerState, dt: number): void {
+    if (this.builtDetail !== detailVersion) {
+      this.rebuildRig();
+      this.rebuildHorns();
+    }
+    const species = this.look.species;
+    const P = PERSONALITY[species];
+    const f = FRAMES[species];
+    const alien = species === 'alien';
+
+    // Knockout game: hidden while knocked out; blinks during spawn protection.
+    this.object.visible = !state.down && !(state.protectTime > 0 && Math.floor(state.protectTime * 8) % 2 === 1);
+    this.object.position.set(state.position.x, state.position.y, state.position.z);
+    this.object.rotation.y = state.yaw;
+
+    const speed = Math.hypot(state.velocity.x, state.velocity.z);
+    // Jump state (Phase 3.2), tracked by the view itself so remote players animate the same way.
+    const airborne = state.airborne;
+    let landed = false;
+    if (airborne && !this.wasAirborne) {
+      // Takeoff. The local player already crouched (state.crouch); remote players get a quick
+      // squash here instead, since the crouch happens before their first airborne message.
+      this.takeoffKick = this.lastCrouch > 0 ? 0 : 1;
+      this.takeoffT = 0;
+      if (state.vy > 1) this.jumps++; // a jump, not stepping off a ledge
+      this.headPitch.v -= 1.5;
+    }
+    if (!airborne && this.wasAirborne) {
+      this.landT = 0;
+      this.landAmp = Math.min(1, Math.max(0.35, -this.lastVy / 6)); // harder landings squash more
+      this.landSpeed = Math.max(0, -this.lastVy);
+      this.landings++;
+      landed = true;
+    }
+    this.wasAirborne = airborne;
+    this.lastVy = state.vy;
+    this.lastCrouch = state.crouch;
+    this.takeoffT += dt;
+    this.landT += dt;
+    this.air = damp(this.air, airborne ? 1 : 0, airborne ? 16 : 14, dt);
+
+    // Sprint factor 0..1 from speed (walking speed → sprinting speed).
+    const sprintTarget = Math.min(1, Math.max(0, (speed - this.walkSpeedRef - 0.2) / (this.sprintSpeedRef - this.walkSpeedRef - 0.2)));
+    this.sprint = damp(this.sprint, sprintTarget, 8, dt);
+    const sp = this.sprint;
+
+    this.walk = damp(this.walk, airborne ? 0 : Math.min(1, speed / this.walkSpeedRef), 10, dt);
+    // One stride cycle (two steps) per ~1.1 m travelled (longer strides when sprinting, so the
+    // cadence rises ~1.3x rather than 1.55x): feet don't slide. Legs pause in the air.
+    if (!airborne) this.phase = (this.phase + (speed * dt * Math.PI * 2) / (1.1 + 0.35 * sp)) % (Math.PI * 200);
+    // A foot is planted at the low point of the bob (phase = π/2 + kπ): one footstep per crossing.
+    const stepIndex = Math.floor(this.phase / Math.PI - 0.5);
+    if (stepIndex !== this.stepIndex) {
+      this.stepIndex = stepIndex;
+      if (!airborne && !state.down && speed > 0.6 && this.walk > 0.3) {
+        this.steps++;
+        // Zombie: every step jolts the head to one side (a wobbly walk).
+        this.headRoll.v += (stepIndex % 2 === 0 ? 1 : -1) * (1.3 + 0.8 * sp);
+      }
+    }
+    this.time += dt;
+    this.down = state.down;
+    this.updateItems(state, dt);
+    // With the Flame Blaster in hand the click puffs a flame (aiming pose) instead of a chop.
+    const holding = this.held === 'blaster' && this.swap >= 0.5;
+    const puffing = holding && state.swingTime < FLAME_EMIT;
+    this.aim = damp(this.aim, puffing ? 1 : 0, puffing ? 18 : 7, dt);
+    const swingU = state.swingTime / SWING_DURATION;
+    const swinging = swingU < 1 && !holding;
+    // Snowball throw (Phase 3.10): only with a snowball in hand.
+    const throwU = state.throwTime / THROW_DURATION;
+    const throwingNow = throwU < 1 && this.held === 'snowball';
+    this.idleTime = speed < 0.05 && !swinging && !throwingNow && !airborne ? this.idleTime + dt : 0;
+
+    const w = this.walk;
+    const s = Math.sin(this.phase);
+    const idle = (1 - w) * (1 - this.air);
+    const bob = Math.abs(Math.cos(this.phase)) * P.bob * w * (1 + 0.4 * sp);
+    const breathe = Math.sin(this.time * 2.4) * idle;
+
+    const legAmp = P.legAmp * (1 + 0.25 * sp);
+    this.legL.rotation.set(s * legAmp * w, 0, 0);
+    this.legR.rotation.set(-s * legAmp * w * (alien ? 1 : 0.8), 0, 0); // the zombie limps a little
+
+    this.bodyPivot.position.y = f.baseY + bob;
+    this.bodyPivot.rotation.x = P.lean * w + 0.12 * sp; // subtle extra forward lean when sprinting
+    this.bodyPivot.rotation.z = s * P.waddle * w;
+    this.bodyPivot.rotation.y = 0;
+    this.bodyPivot.scale.set(1 - breathe * 0.008, 1 + breathe * 0.018, 1 - breathe * 0.008);
+
+    // Arms swing opposite to legs (wider when sprinting); gentle sway when idle.
+    const armAmp = P.armAmp * (1 + 0.3 * sp);
+    const sway = Math.sin(this.time * 1.6) * 0.06 * (1 - w);
+    this.armL.rotation.set(-s * armAmp * w, 0, P.armRest + sway);
+    this.armR.rotation.set(s * armAmp * w, 0, -P.armRest - sway);
+
+    if (alien) this.alienPose(w, sp, idle);
+    else this.zombiePose(w, sp, idle, dt);
+
+    this.axePivot.rotation.x = AXE_REST;
+    this.blasterPivot.rotation.set(BLASTER_REST, 0, 0.42);
+
+    // In the air: arms lift outward, one foot forward and one back, a small paddle; the body
+    // stretches while rising and relaxes on the way down. Aliens fling their arms right up; zombies
+    // flail theirs.
+    const air = this.air;
+    const rise = Math.max(-0.4, Math.min(1, state.vy / 6)) * air;
+    if (air > 0.001) {
+      const paddle = Math.sin(this.time * 9) * 0.12;
+      if (alien) {
+        const up = 1.3 + 0.35 * Math.max(0, rise);
+        this.armL.rotation.z += (P.armRest + up + paddle - this.armL.rotation.z) * air;
+        this.armR.rotation.z += (-P.armRest - up - paddle - this.armR.rotation.z) * air;
+        this.armL.rotation.x += (-0.35 - this.armL.rotation.x) * air;
+        this.armR.rotation.x += (-0.35 - this.armR.rotation.x) * air;
+        this.legL.rotation.x += (-0.55 + paddle - this.legL.rotation.x) * air;
+        this.legR.rotation.x += (0.3 - paddle - this.legR.rotation.x) * air;
+        this.bodyPivot.rotation.x -= 0.18 * rise; // leans back rising, tips forward falling
+      } else {
+        const flail = Math.sin(this.time * 15);
+        this.armL.rotation.z += (0.9 + flail * 0.35 - this.armL.rotation.z) * air;
+        this.armR.rotation.z += (-0.8 + flail * 0.35 - this.armR.rotation.z) * air;
+        this.armL.rotation.x += (-1.7 + flail * 0.3 - this.armL.rotation.x) * air;
+        this.armR.rotation.x += (-1.2 - flail * 0.3 - this.armR.rotation.x) * air;
+        const kick = Math.sin(this.time * 12) * 0.45;
+        this.legL.rotation.x += (-0.3 + kick - this.legL.rotation.x) * air;
+        this.legR.rotation.x += (0.15 - kick - this.legR.rotation.x) * air;
+      }
+      this.bodyPivot.scale.y += P.stretch * rise;
+      this.bodyPivot.scale.x -= P.stretch * 0.5 * rise;
+      this.bodyPivot.scale.z -= P.stretch * 0.5 * rise;
+    }
+
+    // Squash: crouch before takeoff, a quick kick at takeoff (remote), and on landing.
+    const crouch = state.crouch > 0 ? 1 : 0;
+    const kick = this.takeoffKick * Math.max(0, 1 - this.takeoffT / 0.08);
+    const lt = this.landT / LAND_TIME;
+    const land = lt < 1 ? this.landAmp * Math.sin(Math.min(1, lt * 4) * Math.PI * 0.5) * (1 - lt) * (1 - lt) : 0;
+    const squash = Math.max(crouch, kick, land);
+    if (squash > 0) {
+      const q = P.squash / 0.13;
+      this.bodyPivot.scale.y -= 0.13 * q * squash;
+      this.bodyPivot.scale.x += 0.08 * q * squash;
+      this.bodyPivot.scale.z += 0.08 * q * squash;
+      this.bodyPivot.position.y -= 0.035 * q * squash;
+      this.armL.rotation.z += 0.25 * squash;
+      this.armR.rotation.z -= 0.25 * squash;
+    }
+    if (landed) {
+      // Zombie: a comical landing (the head keeps going, bobbles, the arms flop out).
+      this.headPitch.v += 4.5 * this.landAmp;
+      this.headDrop.v -= 1.3 * this.landAmp;
+      this.headRoll.v += (Math.random() < 0.5 ? -1 : 1) * 3 * this.landAmp;
+      this.flop = this.landAmp;
+      for (let i = 0; i < 2; i++) this.hornZ[i].v += 6 * this.landAmp * this.hornParams.gain;
+    }
+
+    // Axe swing: blends the right arm from its idle/walk pose into the chop and back, and adds
+    // a lean, twist, hop and squash on top of the body animation. Legs keep walking.
+    let squint = false;
+    if (swinging) {
+      const u = swingU;
+      const k = smooth(0, 0.2, u) * (1 - smooth(0.62, 0.95, u)); // arm blend weight
+      this.armR.rotation.x += (curve(K_ARM, u) - this.armR.rotation.x) * k;
+      this.armR.rotation.z += (curve(K_SPLAY, u) - this.armR.rotation.z) * k;
+      this.axePivot.rotation.x = AXE_REST + (curve(K_WRIST, u) - AXE_REST) * k;
+      this.bodyPivot.rotation.x += curve(K_LEAN, u);
+      this.bodyPivot.rotation.y = curve(K_TWIST, u);
+      this.bodyPivot.position.y += curve(K_HOP, u);
+      const q = curve(K_SQUASH, u);
+      this.bodyPivot.scale.x += q * 0.045;
+      this.bodyPivot.scale.z += q * 0.045;
+      this.bodyPivot.scale.y -= q * 0.075;
+      squint = q > 0.4;
+    }
+
+    // Overhand snowball throw: the arm winds up behind the head, whips forward through the release
+    // and follows through; the body twists into it. The snowball leaves the hand at the release and
+    // a new one appears in the hand at the end (if any are left).
+    if (throwingNow) {
+      const u = throwU;
+      const k = smooth(0, 0.1, u) * (1 - smooth(0.6, 1, u));
+      this.armR.rotation.x += (curve(K_THROW_ARM, u) - this.armR.rotation.x) * k;
+      this.armR.rotation.z += (curve(K_THROW_SPLAY, u) - this.armR.rotation.z) * k;
+      this.bodyPivot.rotation.y = curve(K_THROW_TWIST, u);
+      this.bodyPivot.rotation.x += curve(K_THROW_LEAN, u);
+      if (u >= RELEASE_U && this.snowballPivot.visible && this.showHeldItem) {
+        const again = state.snowballs > 0 ? smooth(0.72, 1, u) : 0;
+        this.snowballPivot.visible = again > 0.001;
+        this.snowballPivot.scale.setScalar(Math.max(0.001, again * this.snowballPivot.scale.x));
+      }
+    }
+
+    // Flame Blaster puff: the right arm comes up to point the gadget forward, which stays level
+    // in the hand, with a playful little shake while the flame comes out and a slight lean back.
+    const a = this.aim;
+    if (a > 0.001) {
+      const shake = puffing ? Math.sin(this.time * 32) * 0.035 : 0;
+      this.armR.rotation.x += (AIM_ARM + shake - this.armR.rotation.x) * a;
+      this.armR.rotation.z += (AIM_SPLAY - this.armR.rotation.z) * a;
+      this.blasterPivot.rotation.x = BLASTER_REST + (AIM_PITCH - AIM_ARM - BLASTER_REST) * a;
+      this.blasterPivot.rotation.y = AIM_YAW * a;
+      this.blasterPivot.rotation.z = 0.42 + (-AIM_SPLAY - 0.42) * a;
+      this.bodyPivot.rotation.x -= 0.06 * a;
+      this.bodyPivot.position.y += Math.abs(shake) * 0.12 * a;
+    }
+
+    // Face: blinking, squinting on impacts and landings, wide eyes in the air.
+    this.nextBlink -= dt;
+    if (this.nextBlink <= 0) {
+      this.blinkAge = 0;
+      // Now and then a quick double blink.
+      this.nextBlink = Math.random() < 0.2 ? 0.3 : 2.2 + Math.random() * 3;
+    }
+    this.blinkAge += dt;
+    const squinting = squint || land > 0.5;
+    this.animateFace(dt, squinting, airborne, w);
+    if (alien) {
+      // The alien's head is its body: the head pivot stays put (it may have been a zombie before).
+      this.headPivot.rotation.set(0, 0, 0);
+      this.headPivot.position.y = f.headY;
+      this.animateHorns(state, dt, speed);
+    } else {
+      this.animateHead(state, dt, w, idle);
+    }
+
+    // Contact shadow stays on the ground and shrinks with height while jumping.
+    const height = Math.max(0, state.position.y - state.ground);
+    const shadowScale = (0.95 - bob * 2) * (1 - Math.min(0.45, height * 0.35));
+    this.shadowBlob.position.y = 0.012 - height;
+    this.shadowBlob.scale.set(shadowScale, shadowScale, 1);
+  }
+
+  /** Alien extras: a springy idle bounce and a squash on every footfall. */
+  private alienPose(w: number, sp: number, idle: number): void {
+    const b = Math.sin(this.time * 3.6);
+    this.bodyPivot.position.y += (0.5 + 0.5 * b) * 0.024 * idle;
+    this.bodyPivot.scale.y += 0.032 * b * idle;
+    this.bodyPivot.scale.x -= 0.016 * b * idle;
+    this.bodyPivot.scale.z -= 0.016 * b * idle;
+    // Footfall: squash at the bottom of each bounce, stretch at the top.
+    const c = Math.abs(Math.cos(this.phase));
+    const foot = ((1 - c) ** 4 * 0.07 - c * c * 0.025) * w * (1 + 0.5 * sp);
+    this.bodyPivot.scale.y -= foot;
+    this.bodyPivot.scale.x += foot * 0.5;
+    this.bodyPivot.scale.z += foot * 0.5;
+    // A happy little wave after standing still for a while.
+    if (this.idleTime > 4) {
+      const cyc = (this.idleTime - 4) % 9;
+      if (cyc < 2.2) {
+        const env = Math.sin((cyc / 2.2) * Math.PI);
+        const e = Math.min(1, env * 1.6);
+        this.armL.rotation.z = this.armL.rotation.z + e * 2.1 + Math.sin(this.time * 11) * 0.28 * e;
+      }
+    }
+  }
+
+  /** Zombie extras: a tilted stance, the left arm reaching forward, the right one dangling. */
+  private zombiePose(w: number, sp: number, idle: number, dt: number): void {
+    const ph = this.phase;
+    // Left arm: the classic zombie reach while walking (with a floppy bounce), relaxed when still.
+    this.armL.rotation.x = -(0.25 * idle + (1.05 + 0.25 * sp) * w) + Math.sin(ph * 2) * 0.12 * w;
+    this.armL.rotation.z = 0.12 + 0.06 * Math.sin(this.time * 1.3) * idle;
+    // Right arm: dangles and swings loosely, a beat behind the legs.
+    this.armR.rotation.x = Math.sin(ph - 0.7) * 0.7 * w + Math.sin(this.time * 1.1) * 0.05 * idle;
+    this.armR.rotation.z = -(0.14 + 0.08 * Math.abs(Math.sin(ph)) * w);
+    // Knock-kneed stiff steps and a slight twist with each one.
+    this.legL.rotation.z = 0.05 * w;
+    this.legR.rotation.z = -0.05 * w;
+    this.bodyPivot.rotation.y = Math.sin(ph) * 0.1 * w;
+    // A permanent slight lean to one side while standing.
+    this.bodyPivot.rotation.z += 0.04 * idle;
+    // Arms flop outward after a landing.
+    this.flop = Math.max(0, this.flop - dt * 2.5);
+    if (this.flop > 0) {
+      const k = Math.sin(this.flop * Math.PI) * this.flop;
+      this.armL.rotation.z += 1.1 * k;
+      this.armR.rotation.z -= 1.1 * k;
+    }
+    // Idle: now and then a slow head scratch with the free (left) hand.
+    if (this.idleTime > 5) {
+      const cyc = (this.idleTime - 5) % 11;
+      if (cyc < 2.6) {
+        const e = Math.min(1, Math.sin((cyc / 2.6) * Math.PI) * 1.7);
+        this.armL.rotation.x += (-2.75 - this.armL.rotation.x) * e;
+        this.armL.rotation.z += (0.75 + Math.sin(this.time * 14) * 0.12 - this.armL.rotation.z) * e;
+      }
+    }
+  }
+
+  /** Eyelids, gaze and brows (both species). */
+  private animateFace(dt: number, squint: boolean, airborne: boolean, w: number): void {
+    const alien = this.look.species === 'alien';
+    // Gaze (alien iris): little glances around when still, a look ahead when moving.
+    this.nextGaze -= dt;
+    if (this.nextGaze <= 0) {
+      this.nextGaze = 0.8 + Math.random() * 2.2;
+      this.gazeTargetX = (Math.random() - 0.5) * 0.5 * (1 - w);
+      this.gazeTargetY = (Math.random() - 0.5) * 0.3 * (1 - w) - 0.08 * w;
+    }
+    const gy = airborne ? -0.22 : this.gazeTargetY;
+    this.gazeX = damp(this.gazeX, this.gazeTargetX, 18, dt);
+    this.gazeY = damp(this.gazeY, gy, 18, dt);
+    if (this.iris) this.iris.rotation.set(this.gazeY, this.gazeX, 0);
+
+    for (const l of this.lids) {
+      const closing = this.blinkAge >= l.lag && this.blinkAge < l.lag + BLINK_TIME;
+      let x = l.rest;
+      if (l.lower) {
+        // Lower lid: rises when squinting, drops when the eye opens wide.
+        if (squint) x = 0.38;
+        else if (airborne) x = 0.95;
+        if (closing) x = 0.0;
+      } else {
+        if (airborne) x = LID_WIDE + 0.15 * (alien ? 0 : 1);
+        if (squint) x = alien ? -0.08 : 0.25;
+        if (closing) x = LID_CLOSED;
+      }
+      l.mesh.rotation.x = damp(l.mesh.rotation.x, x, closing ? 60 : 20, dt);
+      // The alien's lid is tilted a little (a cheeky look).
+      l.mesh.rotation.z = alien && !l.lower ? -0.17 : 0;
+    }
+
+    // Brows: up when airborne, down and in when squinting; the alien's one a little tilted.
+    this.brows.forEach((b, i) => {
+      const rest = this.browRest[i];
+      const up = airborne ? 0.03 : squint ? -0.018 : 0;
+      b.position.y = damp(b.position.y, rest.y + up, 14, dt);
+      const tilt = alien ? -0.1 + (squint ? 0.12 : 0) : (i === 0 ? 0.04 : -0.04) + Math.sin(this.time * 0.7 + i) * 0.03;
+      b.rotation.z = damp(b.rotation.z, tilt, 10, dt);
+    });
+  }
+
+  /** Alien horns: springy, they lag behind the body's bounces and jumps and sway when turning. */
+  private animateHorns(state: PlayerState, dt: number, speed: number): void {
+    const by = state.position.y + this.bodyPivot.position.y * CHARACTER_SCALE;
+    const step = Math.min(dt, 1 / 30);
+    if (!Number.isNaN(this.lastBodyY) && dt > 0) {
+      const vy = (by - this.lastBodyY) / dt;
+      const ay = Math.max(-60, Math.min(60, (vy - this.lastBodyVy) / dt));
+      const ax = Math.max(-40, Math.min(40, (speed - this.lastSpeed) / dt));
+      const yawRate = Number.isNaN(this.lastYaw) ? 0 : Math.atan2(Math.sin(state.yaw - this.lastYaw), Math.cos(state.yaw - this.lastYaw)) / dt;
+      const g = this.hornParams.gain;
+      for (let i = 0; i < 2; i++) {
+        const side = i === 0 ? 1 : -1;
+        this.hornZ[i].v += ay * 0.012 * g * step * 30;
+        this.hornX[i].v += -ax * 0.01 * g * step * 30;
+        this.hornZ[i].v += side * yawRate * 0.02 * g * step * 30;
+      }
+      this.lastBodyVy = vy;
+    }
+    this.lastBodyY = by;
+    this.lastSpeed = speed;
+    this.lastYaw = state.yaw;
+    const { stiffness: k, damping: c } = this.hornParams;
+    // Two half steps keep the stiffer springs stable at low frame rates.
+    const h = Math.min(dt, 0.05) / 2;
+    for (let i = 0; i < 2; i++) {
+      for (let n = 0; n < 2; n++) {
+        spring(this.hornZ[i], k, c, h);
+        spring(this.hornX[i], k, c, h);
+      }
+      this.hornZ[i].x = Math.max(-0.6, Math.min(0.6, this.hornZ[i].x));
+      this.hornX[i].x = Math.max(-0.5, Math.min(0.5, this.hornX[i].x));
+      const side = i === 0 ? 1 : -1;
+      // Positive hornZ flops the horn outward; the idle bounce gives a gentle sway too.
+      const idleSway = Math.sin(this.time * 3.6 - 0.6) * 0.04;
+      this.hornPivots[i].rotation.set(this.hornX[i].x, 0, -side * (this.hornZ[i].x + idleSway));
+    }
+  }
+
+  /** Zombie head: tilted, springy and wobbly, with the odd shake, nod or look around when idle. */
+  private animateHead(state: PlayerState, dt: number, w: number, idle: number): void {
+    const yawRate = Number.isNaN(this.lastYaw) || dt <= 0 ? 0 : Math.atan2(Math.sin(state.yaw - this.lastYaw), Math.cos(state.yaw - this.lastYaw)) / dt;
+    this.lastYaw = state.yaw;
+    this.headRoll.v += -yawRate * 0.6 * Math.min(dt, 0.05);
+    // Idle antics: a head shake, a big nod or a look around, every few seconds.
+    this.nextAntic -= dt * idle;
+    if (this.nextAntic <= 0) {
+      this.nextAntic = 4 + Math.random() * 4;
+      this.anticKind = Math.floor(Math.random() * 3);
+      this.anticT = 0;
+      this.antic = 1;
+      if (this.anticKind === 0) this.headRoll.v += 6;
+      if (this.anticKind === 1) this.headPitch.v += 3.5;
+    }
+    let lookYaw = 0;
+    if (this.antic > 0) {
+      this.anticT += dt;
+      if (this.anticKind === 2) {
+        const u = this.anticT / 2.4;
+        lookYaw = Math.sin(Math.min(1, u) * Math.PI * 2) * 0.55 * Math.sin(Math.min(1, u) * Math.PI);
+      }
+      if (this.anticT > 2.4 || idle < 0.5) this.antic = 0;
+    }
+    const h = Math.min(dt, 0.05) / 2;
+    for (let n = 0; n < 2; n++) {
+      spring(this.headRoll, 55, 4.5, h);
+      spring(this.headPitch, 70, 6, h);
+      spring(this.headDrop, 160, 9, h);
+    }
+    this.headRoll.x = Math.max(-0.45, Math.min(0.45, this.headRoll.x));
+    this.headPitch.x = Math.max(-0.4, Math.min(0.5, this.headPitch.x));
+    this.headDrop.x = Math.max(-0.08, Math.min(0.05, this.headDrop.x));
+    const f = FRAMES.zombie;
+    // Resting tilt to one side; a little nod with each step; the springs on top.
+    const tilt = 0.12 + Math.sin(this.time * 0.9) * 0.04 * idle;
+    this.headPivot.rotation.set(
+      this.headPitch.x + Math.abs(Math.sin(this.phase)) * 0.06 * w - 0.04 * w,
+      lookYaw + Math.sin(this.phase) * 0.08 * w,
+      tilt + this.headRoll.x,
+    );
+    this.headPivot.position.y = f.headY + this.headDrop.x;
+  }
+}
