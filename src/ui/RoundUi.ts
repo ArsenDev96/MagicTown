@@ -1,0 +1,457 @@
+import { sanitizeLook } from '../../shared/cosmetics.ts';
+import { MODES } from '../../shared/modes.ts';
+import type { RoomView } from '../../shared/rooms.ts';
+import { formatClock, ordinal, placeOf, ROUND_WARNINGS, roundLabel, UNLIMITED, type RoundStanding, type RoundView } from '../../shared/rounds.ts';
+import type { RoundCue } from '../audio/GameAudio';
+import { bodySwatch } from '../character/cosmetics/bodyColors';
+import { avatarKey, avatarSpec, type PortraitStudio } from './Portraits';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** How long GO! stays on screen, and a final-time notice (ms). */
+const GO_MS = 900;
+const ALERT_MS = 1800;
+const MEDALS = ['🥇', '🥈', '🥉'];
+const CONFETTI = ['#ffd23f', '#ff8a1f', '#8a4fe0', '#7cc35a', '#4fb3ff', '#ff5e8a'];
+
+export interface RoundUiHooks {
+  /** Plays a round sound (the game's audio: volumes and mute apply). */
+  cue(cue: RoundCue): void;
+  /** Results buttons. */
+  onAgain(): void;
+  onLobby(): void;
+  onLeave(): void;
+}
+
+/**
+ * The page's side of a round (Phase 3.15): the round bar (mode, room, time left, score, place,
+ * players), the 3-2-1-GO countdown, the final-time warnings and the results card. One instance for
+ * the page. It never decides anything: it shows the round the server last described, counting the
+ * time from the server's timestamps measured from the moment that state arrived (no clock of its
+ * own, no ticking messages). Every round is keyed by its id, so nothing from one round (a cue, a
+ * notice, the results) carries into the next.
+ */
+export class RoundUi {
+  private room: RoomView | null = null;
+  private round: RoundView | null = null;
+  /** performance.now() when `round` arrived. */
+  private receivedAt = 0;
+  private visible = false;
+  // Per round (reset when the id changes).
+  private roundId = -1;
+  private readonly done = new Set<string>();
+  private sawCountdown = false;
+  private lastLeft = Infinity;
+  private goShownAt = -1;
+  // What the DOM shows (touched only on change).
+  private timeText = '';
+  private timeClass = '';
+  private countKey = '';
+  private meKey = '';
+  private resultsKey = '';
+  private alertTimers: number[] = [];
+  private confettiTimer = 0;
+  /** Recent cues (tests). */
+  readonly cues: string[] = [];
+
+  constructor(
+    private readonly studio: PortraitStudio,
+    private readonly hooks: RoundUiHooks,
+  ) {
+    $('rs-again').addEventListener('click', () => this.hooks.onAgain());
+    $('rs-lobby').addEventListener('click', () => this.hooks.onLobby());
+    $('rs-leave').addEventListener('click', () => this.hooks.onLeave());
+  }
+
+  /** Movement and actions wait: before GO, and after the end. */
+  get frozen(): boolean {
+    return !!this.round && this.round.state !== 'active';
+  }
+
+  get resultsShown(): boolean {
+    return !$('results').hidden;
+  }
+
+  get current(): RoundView | null {
+    return this.round;
+  }
+
+  /** The room as the server last described it (every room:state). */
+  setRoom(room: RoomView | null): void {
+    const r = room?.round ?? null;
+    const prev = this.round && r && this.round.id === r.id ? this.round : null;
+    this.room = room;
+    this.round = r;
+    this.receivedAt = performance.now();
+    if (!r) {
+      this.clear();
+      return;
+    }
+    if (r.id !== this.roundId) {
+      // A new round (first start or Play Again): nothing of the last one stays.
+      this.clear();
+      this.roundId = r.id;
+    }
+    if (r.state === 'countdown' || r.state === 'loading') this.sawCountdown = true;
+    // The end, seen live (not on a page that came back into the results): its sound and the confetti.
+    const live = prev?.state === 'active' && (r.state === 'results' || r.state === 'returning');
+    if (live && r.outcome !== 'cancelled') this.ended(r);
+    if (r.state === 'returning' && r.outcome === 'cancelled' && !this.done.has('cancelled')) {
+      this.done.add('cancelled');
+      this.alert('Round cancelled: back to the lobby', true);
+    }
+    this.render();
+  }
+
+  /** Shown while playing a room's round (hidden in the lobby and when exploring offline). */
+  setVisible(on: boolean): void {
+    if (on === this.visible) return;
+    this.visible = on;
+    this.render();
+  }
+
+  /** A short message over everything (e.g. a refused results button). */
+  notice(text: string): void {
+    this.alert(text, true);
+  }
+
+  /** Leaving the room or the game: every timer and overlay goes. */
+  reset(): void {
+    this.room = null;
+    this.round = null;
+    this.clear();
+    this.render();
+  }
+
+  /**
+   * Every frame while playing: time left, countdown, warnings, and the player's score and place
+   * among `scores` (everyone in the game). Touches the DOM only when something shown changes.
+   */
+  update(now: number, me: { ko: number } | null, scores: readonly number[], players: number): void {
+    const r = this.round;
+    if (!r || !this.visible) return;
+    const t = this.serverTime(now);
+
+    // Countdown: 3 → 2 → 1 → GO! (GO at the planned moment, or when the server says active).
+    let count = '';
+    if (r.state === 'loading') count = `wait:${r.waitingFor}`;
+    else if (r.state === 'countdown') {
+      const left = r.goAt - t;
+      if (left > 0) {
+        const n = Math.max(1, Math.min(3, Math.ceil(left / 1000)));
+        count = `n:${n}`;
+        if (!this.done.has(`tick${n}`)) {
+          this.done.add(`tick${n}`);
+          this.cue('tick');
+        }
+      } else this.go(now);
+    } else if (r.state === 'active' && this.sawCountdown) this.go(now);
+    if (this.goShownAt >= 0) {
+      if (now - this.goShownAt < GO_MS) count = 'go';
+      else this.goShownAt = -2; // shown and gone
+    }
+    this.setCount(count, r);
+
+    // Time left.
+    let text: string, cls = '';
+    if (r.seconds === UNLIMITED) {
+      text = '∞';
+      cls = 'unlimited';
+    } else if (r.state === 'active') {
+      const left = r.endsAt - t;
+      text = formatClock(left);
+      cls = left <= 10_000 ? 'urgent' : left <= 30_000 ? 'warn' : '';
+      for (const s of ROUND_WARNINGS) {
+        const at = s * 1000;
+        if (this.lastLeft > at && left <= at && !this.done.has(`w${s}`)) {
+          this.done.add(`w${s}`);
+          this.alert(`${s} seconds left!`, s <= 10);
+          this.cue(s <= 10 ? 'warning-10' : 'warning-30');
+        }
+      }
+      this.lastLeft = left;
+    } else if (r.state === 'results' || r.state === 'returning') {
+      text = formatClock(r.endsAt && r.outcome === 'completed' ? 0 : Math.max(0, (r.endsAt || r.endedAt) - r.endedAt));
+      cls = 'over';
+    } else {
+      text = formatClock(r.seconds * 1000); // not started yet: the whole round
+    }
+    if (text !== this.timeText) $('rb-time').textContent = this.timeText = text;
+    if (cls !== this.timeClass) $('rb-time').className = `rb-time ${(this.timeClass = cls)}`;
+
+    // Score, place and players.
+    const list = scores;
+    const place = me ? placeOf(me.ko, list) : 0;
+    const tied = me ? list.filter((s) => s === me.ko).length > 1 : false;
+    const key = `${me?.ko ?? '-'}|${place}|${tied}|${list.length}|${players}`;
+    if (key !== this.meKey) {
+      this.meKey = key;
+      $('rb-score').textContent = me ? String(me.ko) : '–';
+      const rank = $('rb-rank');
+      rank.textContent = me && list.length ? `${tied ? '=' : ''}${ordinal(place)} of ${list.length}` : '';
+      rank.className = `rb-rank${place === 1 && me ? ' first' : ''}`;
+      rank.title = tied ? 'Tied with someone: equal scores share the place' : '';
+      $('rb-players').textContent = String(players);
+    }
+  }
+
+  // --- Internals ---------------------------------------------------------------------------------
+
+  private serverTime(now: number): number {
+    return this.round ? this.round.serverNow + (now - this.receivedAt) : 0;
+  }
+
+  private cue(cue: RoundCue): void {
+    this.cues.push(`${this.roundId}:${cue}`);
+    if (this.cues.length > 40) this.cues.shift();
+    this.hooks.cue(cue);
+  }
+
+  private go(now: number): void {
+    if (this.done.has('go')) return;
+    this.done.add('go');
+    this.goShownAt = now;
+    this.cue('go');
+  }
+
+  /** The round ended while we watched: the end sound, a fanfare for the winner(s), confetti. */
+  private ended(r: RoundView): void {
+    if (this.done.has('end')) return;
+    this.done.add('end');
+    this.cue('end');
+    const top = (r.standings ?? []).filter((s) => s.rank === 1);
+    const mine = top.some((s) => s.id === this.room?.you);
+    if (mine && top[0].score > 0) this.cue(top.length > 1 ? 'shared' : 'victory');
+    if (top.length && top[0].score > 0) this.confetti();
+  }
+
+  private clear(): void {
+    this.roundId = -1;
+    this.done.clear();
+    this.sawCountdown = false;
+    this.lastLeft = Infinity;
+    this.goShownAt = -1;
+    this.resultsKey = '';
+    this.meKey = '';
+    for (const t of this.alertTimers) window.clearTimeout(t);
+    this.alertTimers = [];
+    $('round-alert').hidden = true;
+    window.clearTimeout(this.confettiTimer);
+    $('rs-confetti').replaceChildren();
+  }
+
+  private render(): void {
+    const r = this.round;
+    const show = this.visible && !!r;
+    $('round-bar').hidden = !show;
+    $('app').classList.toggle('in-round', show);
+    if (!show) {
+      this.setCount('', null);
+      $('results').hidden = true;
+      return;
+    }
+    $('rb-mode').textContent = this.room ? MODES[this.room.mode].name : '';
+    $('rb-code').textContent = this.room?.code ?? '';
+    const results = (r.state === 'results' || r.state === 'returning') && r.outcome !== 'cancelled' && !!r.standings;
+    $('results').hidden = !results;
+    if (results) this.renderResults(r);
+  }
+
+  private setCount(key: string, r: RoundView | null): void {
+    if (key === this.countKey) return;
+    this.countKey = key;
+    const el = $('round-count');
+    el.hidden = key === '';
+    el.className = `round-count${key.startsWith('wait') ? ' waiting' : ''}`;
+    if (!key) return el.replaceChildren();
+    const big = document.createElement('b');
+    const small = document.createElement('span');
+    if (key === 'go') {
+      big.className = 'go';
+      big.textContent = 'GO!';
+    } else if (key.startsWith('n:')) {
+      big.textContent = key.slice(2);
+      small.textContent = 'Get ready…';
+    } else {
+      big.textContent = 'Get ready…';
+      const n = r?.waitingFor ?? 0;
+      small.textContent = n > 0 ? `Waiting for ${n} player${n === 1 ? '' : 's'} to load` : '';
+    }
+    el.replaceChildren(big, small);
+  }
+
+  private alert(text: string, urgent: boolean): void {
+    const el = $('round-alert');
+    for (const t of this.alertTimers) window.clearTimeout(t);
+    el.textContent = text;
+    el.className = `round-alert${urgent ? ' urgent' : ''}`;
+    el.hidden = false;
+    this.alertTimers = [
+      window.setTimeout(() => el.classList.add('fade'), ALERT_MS),
+      window.setTimeout(() => (el.hidden = true), ALERT_MS + 400),
+    ];
+  }
+
+  private confetti(): void {
+    const box = $('rs-confetti');
+    const pieces: HTMLElement[] = [];
+    for (let i = 0; i < 30; i++) {
+      const p = document.createElement('i');
+      p.style.left = `${(i * 37) % 100}%`;
+      p.style.background = CONFETTI[i % CONFETTI.length];
+      p.style.setProperty('--d', `${((i * 7) % 10) * 0.09}s`);
+      p.style.setProperty('--t', `${2.2 + ((i * 13) % 10) * 0.08}s`);
+      p.style.setProperty('--x', `${((i * 29) % 21) - 10}vw`);
+      p.style.setProperty('--r', `${360 + ((i * 53) % 360)}deg`);
+      pieces.push(p);
+    }
+    box.replaceChildren(...pieces);
+    window.clearTimeout(this.confettiTimer);
+    this.confettiTimer = window.setTimeout(() => box.replaceChildren(), 4000);
+  }
+
+  private renderResults(r: RoundView): void {
+    const room = this.room!;
+    const host = room.hostId === room.you;
+    const key = JSON.stringify([r.id, r.state, room.hostId, room.you, r.standings]);
+    if (key === this.resultsKey) return;
+    this.resultsKey = key;
+    const list = r.standings ?? [];
+    const top = list.filter((s) => s.rank === 1);
+    const best = top[0]?.score ?? 0;
+    const me = list.find((s) => s.id === room.you) ?? null;
+
+    const kicker = $('rs-kicker');
+    kicker.textContent = r.outcome === 'completed' ? 'Time’s up!' : r.seconds === UNLIMITED ? 'Round over' : 'Ended early by the host';
+    kicker.classList.toggle('early', r.outcome === 'host-ended');
+    let title: string, sub = '';
+    if (!list.length) title = 'Round over';
+    else if (best === 0) {
+      title = 'No knockouts this round';
+      sub = 'Everyone shares first place.';
+    } else if (top.length === 1) {
+      title = top[0].id === room.you ? 'You win!' : `${top[0].name} wins!`;
+      sub = `${best} knockout${best === 1 ? '' : 's'}`;
+    } else {
+      title = 'Shared first place!';
+      const names = top.slice(0, 4).map((s) => (s.id === room.you ? 'You' : s.name));
+      sub = `${names.join(' · ')}${top.length > 4 ? ` and ${top.length - 4} more` : ''} — ${best} knockout${best === 1 ? '' : 's'} each`;
+    }
+    $('rs-title').textContent = title;
+    $('rs-sub').textContent = sub;
+
+    // The winner (or up to three shared winners), drawn with the game's characters.
+    const art = $<HTMLImageElement>('rs-art');
+    const winners = best > 0 ? top.slice(0, 3) : [];
+    if (winners.length) {
+      const looks = winners.map((s) => sanitizeLook(s.look));
+      const artKey = 'win:' + looks.map((l) => Object.values(l).join(',')).join('|');
+      art.dataset.key = artKey;
+      const xs = winners.length === 1 ? [0] : winners.length === 2 ? [-0.5, 0.5] : [-0.95, 0, 0.95];
+      void this.studio
+        .get(artKey, {
+          width: 300, height: 150, colors: ['#ffc98a', '#fff3dc', '#ffe58a'],
+          figures: looks.map((look, i) => ({ look, x: xs[i], z: i === 1 && winners.length === 3 ? 0.25 : 0, yaw: -xs[i] * 0.35, pose: 'idle' as const })),
+        })
+        .then((url) => {
+          if (art.dataset.key === artKey) {
+            art.src = url;
+            art.hidden = false;
+          }
+        });
+    } else {
+      art.hidden = true;
+      art.dataset.key = '';
+    }
+
+    const you = $('rs-you');
+    you.className = 'rs-you';
+    if (!me) you.textContent = 'You joined after this round ended.';
+    else if (me.rank === 1 && best > 0) {
+      you.textContent = top.length > 1 ? 'You share first place!' : 'You finished first!';
+      you.classList.add('win');
+    } else {
+      you.textContent = `You finished ${top.length > 1 && me.rank === 1 ? '=' : ''}${ordinal(me.rank)} of ${list.length} with ${me.score} knockout${me.score === 1 ? '' : 's'}`;
+    }
+
+    $('rs-board').replaceChildren(...list.map((s) => this.row(s, room.you)));
+    const elapsed = Math.max(0, r.endedAt - r.goAt);
+    const played = elapsed - (elapsed % 1000); // time played counts whole seconds down (the clock counts up)
+    $('rs-meta').textContent = `${MODES[room.mode].name} · Round ${r.id} · ${r.seconds === UNLIMITED ? 'Unlimited round' : `${roundLabel(r.seconds)} round`} · played ${formatClock(played)}`;
+
+    const returning = r.state === 'returning';
+    const again = $<HTMLButtonElement>('rs-again');
+    const lobby = $<HTMLButtonElement>('rs-lobby');
+    again.disabled = lobby.disabled = !host || returning;
+    again.title = host ? 'A new round with everyone in the room' : 'Only the host can start a rematch';
+    lobby.title = host ? 'Everyone back to the room’s lobby' : 'Only the host can take the room back to its lobby';
+    const hostName = room.members.find((m) => m.id === room.hostId)?.name ?? 'the host';
+    $('rs-wait').textContent = returning ? 'Returning to the lobby…' : host ? '' : `Waiting for ${hostName} to play again or return to the lobby…`;
+  }
+
+  private row(s: RoundStanding, you: number): HTMLElement {
+    const li = document.createElement('li');
+    li.className = `rs-row${s.rank <= 3 ? ` p${s.rank}` : ''}${s.id === you ? ' me' : ''}`;
+    li.dataset.rank = String(s.rank);
+    const rank = document.createElement('span');
+    rank.className = 'rs-rank';
+    if (s.rank <= 3) {
+      const m = document.createElement('span');
+      m.className = 'medal';
+      m.textContent = MEDALS[s.rank - 1];
+      m.title = ordinal(s.rank);
+      rank.append(m);
+    } else rank.textContent = String(s.rank);
+    const look = sanitizeLook(s.look);
+    const av = document.createElement('img');
+    av.className = 'rs-av';
+    av.alt = '';
+    av.style.setProperty('--swatch', bodySwatch(look.body));
+    const key = avatarKey(look);
+    av.dataset.key = key;
+    void this.studio.get(key, avatarSpec(look)).then((url) => {
+      if (av.dataset.key === key) av.src = url;
+    });
+    const name = document.createElement('span');
+    name.className = 'rs-name';
+    const nick = document.createElement('span');
+    nick.className = 'nick';
+    nick.textContent = s.name;
+    nick.title = s.name;
+    name.append(nick);
+    const note = s.id === you ? 'you' : s.away ? 'disconnected' : '';
+    if (note) name.append(Object.assign(document.createElement('small'), { textContent: note }));
+    const score = document.createElement('span');
+    score.className = 'rs-score';
+    score.append(String(s.score), Object.assign(document.createElement('small'), { textContent: ' KO' }));
+    const out = document.createElement('span');
+    out.className = 'rs-out';
+    out.textContent = `${s.out} out`;
+    li.append(rank, av, name, score, out);
+    return li;
+  }
+
+  /** Round HUD state (tests). */
+  describe(): Record<string, unknown> {
+    const r = this.round;
+    const msg = (id: string) => ($(id).hidden ? '' : ($(id).textContent ?? ''));
+    return {
+      id: r?.id ?? null,
+      state: r?.state ?? null,
+      outcome: r?.outcome ?? null,
+      frozen: this.frozen,
+      left: r && r.state === 'active' && r.endsAt ? Math.round(r.endsAt - this.serverTime(performance.now())) : null,
+      bar: $('round-bar').hidden ? null : { mode: $('rb-mode').textContent, code: $('rb-code').textContent, time: $('rb-time').textContent, timeClass: $('rb-time').className, score: $('rb-score').textContent, rank: $('rb-rank').textContent, players: $('rb-players').textContent },
+      count: msg('round-count'),
+      alert: msg('round-alert'),
+      results: this.resultsShown
+        ? {
+            kicker: $('rs-kicker').textContent, title: $('rs-title').textContent, sub: $('rs-sub').textContent, you: $('rs-you').textContent, meta: $('rs-meta').textContent, wait: $('rs-wait').textContent,
+            rows: [...$('rs-board').children].map((li) => ({ rank: Number((li as HTMLElement).dataset.rank), name: li.querySelector('.nick')?.textContent, score: Number(li.querySelector('.rs-score')?.firstChild?.textContent), top: /\bp[123]\b/.test(li.className), me: li.classList.contains('me') })),
+            again: !$<HTMLButtonElement>('rs-again').disabled, lobby: !$<HTMLButtonElement>('rs-lobby').disabled, art: !$('rs-art').hidden, confetti: $('rs-confetti').childElementCount,
+          }
+        : null,
+      cues: [...this.cues],
+    };
+  }
+}

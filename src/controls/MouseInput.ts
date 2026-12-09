@@ -71,7 +71,7 @@ export class MouseInput {
         }
         return;
       }
-      if (this.dragging || (e.target as HTMLElement).closest('.hud, .loader, .welcome, .lobby')) return;
+      if (this.dragging || (e.target as HTMLElement).closest('.hud, .loader, .welcome, .lobby, .results')) return;
       // Release focus from UI controls (e.g. the quality <select>) so keys reach the game.
       (document.activeElement as HTMLElement | null)?.blur?.();
       const capture = e.pointerType === 'mouse' && this.lockSupported;
@@ -116,7 +116,7 @@ export class MouseInput {
       'wheel',
       (e) => {
         // Scrolling lists in overlays (the customization screen, Phase 3.8; the lobby, Phase 3.14) scroll as usual.
-        if ((e.target as HTMLElement).closest?.('.welcome, .lobby')) return;
+        if ((e.target as HTMLElement).closest?.('.welcome, .lobby, .results')) return;
         e.preventDefault();
         // Normalise line/page modes to pixels.
         const scale = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;

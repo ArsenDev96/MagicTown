@@ -5,26 +5,20 @@ import {
   normalizeRoomCode,
   parseRoomSettings,
   ROOM_CODE_LENGTH,
-  ROUND_MINUTES,
   startProblem,
   type RoomReply,
   type RoomSettings,
   type RoomView,
 } from '../../shared/rooms.ts';
+import { ROUND_DURATIONS, ROUND_TEST_DURATIONS, roundLabel, UNLIMITED } from '../../shared/rounds.ts';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
 import type { RoomClient } from '../net/RoomClient';
-import type { Figure, PortraitSpec, PortraitStudio } from './Portraits';
+import { avatarKey, avatarSpec, type Figure, type PortraitStudio } from './Portraits';
 
 type Screen = 'modes' | 'create' | 'join' | 'room';
 export type LobbyLink = 'connecting' | 'connected' | 'offline';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-/** Avatar backdrops per species (the customization preview's colours). */
-const AVATAR_COLORS: Record<SpeciesId, [string, string, string]> = {
-  alien: ['#fff1c4', '#dcfff1', '#8de8d0'],
-  zombie: ['#ffe2c6', '#f1e9ff', '#c4b0ff'],
-};
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!;
 const A = DEFAULT_LOOKS.alien;
@@ -60,7 +54,9 @@ const MODE_ART: Record<ModeId, { colors: [string, string, string]; figures: Figu
   },
 };
 
-const minutes = (seconds: number) => `${Math.round(seconds / 60)} min`;
+/** "5 minutes", "1 minute", "Unlimited" (the round-length choices). */
+const durationName = (seconds: number) =>
+  seconds === UNLIMITED ? 'Unlimited' : seconds % 60 === 0 ? `${seconds / 60} minute${seconds === 60 ? '' : 's'}` : `${seconds} seconds (test)`;
 const speciesLabel = (s: SpeciesId) => {
   const info = SPECIES.find((x) => x.id === s)!;
   return `${info.icon} ${info.name}`;
@@ -76,6 +72,8 @@ class SettingsFields {
   private readonly max: HTMLInputElement;
   private readonly range: HTMLElement;
   private readonly duration: HTMLSelectElement;
+  private readonly durationNote: HTMLElement;
+  private readonly testGroup: HTMLOptGroupElement;
   readonly name: HTMLInputElement;
   private readonly steps: HTMLButtonElement[] = [];
   private enabled = true;
@@ -160,18 +158,26 @@ class SettingsFields {
 
     const duration = document.createElement('select');
     duration.id = `${prefix}-duration`;
-    for (const m of ROUND_MINUTES) {
+    for (const sec of ROUND_DURATIONS) {
       const o = document.createElement('option');
-      o.value = String(m * 60);
-      o.textContent = `${m} minute${m === 1 ? '' : 's'}`;
+      o.value = String(sec);
+      o.textContent = durationName(sec);
       duration.append(o);
+    }
+    // Short rounds for development and test servers (shown only when the server accepts them).
+    this.testGroup = document.createElement('optgroup');
+    this.testGroup.label = 'Testing (this server only)';
+    for (const sec of ROUND_TEST_DURATIONS) {
+      const o = document.createElement('option');
+      o.value = String(sec);
+      o.textContent = durationName(sec);
+      this.testGroup.append(o);
     }
     duration.addEventListener('change', () => this.emit({ roundSeconds: Number(duration.value) }));
     this.duration = duration;
-    const note = document.createElement('span');
-    note.className = 'lb-note';
-    note.textContent = 'Saved with the room for timed rounds, coming in a later update. For now the game runs until the host ends it.';
-    const durLabel = field('Round length', duration, note);
+    this.durationNote = document.createElement('span');
+    this.durationNote.className = 'lb-note';
+    const durLabel = field('Round length', duration, this.durationNote);
     durLabel.id = `${prefix}-duration-label`;
     duration.setAttribute('aria-labelledby', durLabel.id);
   }
@@ -201,8 +207,18 @@ class SettingsFields {
     this.steps[0].disabled = !this.enabled || s.maxPlayers <= mode.players.min;
     this.steps[1].disabled = !this.enabled || s.maxPlayers >= mode.players.max;
     this.duration.value = String(s.roundSeconds);
+    this.durationNote.textContent =
+      s.roundSeconds === UNLIMITED ? 'The round goes on until the host ends it.' : 'Most knockouts when the time runs out wins. Equal scores share the place.';
     if (document.activeElement !== this.name) this.name.value = s.name;
     this.name.placeholder = placeholder;
+  }
+
+  /** Offers the short test round lengths (development and test servers). */
+  setTestRounds(on: boolean): void {
+    if (on === !!this.testGroup.parentElement) return;
+    if (on) this.duration.append(this.testGroup);
+    else this.testGroup.remove();
+    this.duration.value = String(this.values.roundSeconds);
   }
 
   setEnabled(enabled: boolean): void {
@@ -405,7 +421,7 @@ export class Lobby {
       desc.textContent = m.description;
       const meta = document.createElement('div');
       meta.className = 'lb-meta';
-      meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip('⏱', minutes(m.roundSeconds)));
+      meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip('⏱', roundLabel(m.roundSeconds)));
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'lb-card-btn';
@@ -469,7 +485,7 @@ export class Lobby {
     p.textContent = m.description;
     const meta = document.createElement('div');
     meta.className = 'lb-meta';
-    meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip('⏱', `${minutes(m.roundSeconds)} default`));
+    meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip('⏱', `${roundLabel(m.roundSeconds)} default`));
     box.append(img, h, p, meta);
   }
 
@@ -510,6 +526,8 @@ export class Lobby {
     const chipEl = $('lb-room-mode');
     chipEl.textContent = mode.name;
     chipEl.dataset.mode = mode.id;
+    $('lb-room-time').textContent = `⏱ ${roundLabel(room.roundSeconds)}`;
+    $('lb-room-time').title = room.roundSeconds === UNLIMITED ? 'Unlimited round: it goes on until the host ends it' : `Round length: ${durationName(room.roundSeconds)}`;
     $('lb-count').textContent = `${room.members.length} / ${room.maxPlayers}`;
 
     // Players, then open places.
@@ -554,6 +572,7 @@ export class Lobby {
     list.replaceChildren(...rows);
 
     // Settings: the host changes them while waiting; everyone sees them.
+    this.roomFields.setTestRounds(room.soloTesting);
     this.roomFields.setEnabled(host && waiting);
     this.roomFields.set({ mode: room.mode, maxPlayers: room.maxPlayers, roundSeconds: room.roundSeconds, name: room.name }, room.name);
     $('lb-settings').dataset.host = String(host);
@@ -562,7 +581,7 @@ export class Lobby {
     const problem = startProblem(mode, connected.length, ready, false, room.soloTesting);
     let status: string;
     if (room.phase === 'starting') status = 'Starting the game…';
-    else if (room.phase === 'playing') status = 'The game is running.';
+    else if (room.phase === 'playing') status = room.round?.state === 'results' ? 'The round is over: results.' : 'A round is being played.';
     else if (host) {
       status = !problem
         ? 'Everyone is ready. Start the game!'
@@ -594,7 +613,7 @@ export class Lobby {
     const room = this.rooms.room;
     if (!room) return;
     const base: RoomSettings = { mode: room.mode, maxPlayers: room.maxPlayers, roundSeconds: room.roundSeconds, name: room.name };
-    const check = parseRoomSettings(patch, base, room.members.length);
+    const check = parseRoomSettings(patch, base, room.members.length, room.soloTesting);
     if (!check.ok) {
       this.message('lb-settings-msg', check.message);
       this.renderRoom(room); // back to the room's real values
@@ -687,7 +706,7 @@ export class Lobby {
 
   /** Shows `look`'s avatar in `img` (made once per look). */
   private avatar(img: HTMLImageElement, look: Look): void {
-    const key = 'av:' + Object.values(look).join(',');
+    const key = avatarKey(look);
     img.dataset.key = key;
     const known = this.avatars.get(key);
     if (known) {
@@ -695,8 +714,7 @@ export class Lobby {
       return;
     }
     img.removeAttribute('src');
-    const spec: PortraitSpec = { width: 72, height: 72, framing: 'head', colors: AVATAR_COLORS[look.species], figures: [{ look, x: 0, yaw: 0.3 }] };
-    void this.studio.get(key, spec).then((url) => {
+    void this.studio.get(key, avatarSpec(look)).then((url) => {
       this.avatars.set(key, url);
       if (img.dataset.key === key) img.src = url;
     });

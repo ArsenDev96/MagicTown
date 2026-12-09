@@ -90,7 +90,7 @@ export class GameAudio {
 
   /** Renders every effect in the background (footsteps first); call once the game is loaded. */
   prepare(): void {
-    void this.engine.prepareAll(['step-asphalt', 'step-grass', 'step-snow', 'step-roof', 'step-gravel', 'jump', 'land', 'land-snow', 'swing', 'toss', 'snow-puff']);
+    void this.engine.prepareAll(['step-asphalt', 'step-grass', 'step-snow', 'step-roof', 'step-gravel', 'jump', 'land', 'land-snow', 'swing', 'toss', 'snow-puff', 'round-tick', 'round-go']);
   }
 
   /** The look changed (Winter / Evening Mode): ambience and music crossfade to its preset. */
@@ -265,6 +265,15 @@ export class GameAudio {
   }
 
   /**
+   * Round cues (Phase 3.15), heard by the player only: the countdown's 3-2-1 and GO, the final-time
+   * warnings (30 s and 10 s left), the end of the round, and a win (alone or shared first place).
+   */
+  round(cue: RoundCue): void {
+    const c = ROUND_CUES[cue];
+    this.engine.play(c.id, { local: true, variant: c.variant, delay: c.delay });
+  }
+
+  /**
    * Disconnected from the server: sounds that follow remote players stop and their counters are
    * forgotten (a reconnect starts clean). Music and ambience are untouched (never doubled).
    */
@@ -296,4 +305,16 @@ const SNOWMAN_SOUNDS: Record<SnowmanSound, SoundId> = {
   slump: 'snowman-slump',
   rebuild: 'snowman-rebuild',
   rebuilt: 'snowman-rebuilt',
+};
+
+export type RoundCue = 'tick' | 'go' | 'warning-30' | 'warning-10' | 'end' | 'victory' | 'shared';
+
+const ROUND_CUES: Record<RoundCue, { id: SoundId; variant?: number; delay?: number }> = {
+  tick: { id: 'round-tick' },
+  go: { id: 'round-go' },
+  'warning-30': { id: 'round-warning', variant: 0 },
+  'warning-10': { id: 'round-warning', variant: 1 },
+  end: { id: 'round-end' },
+  victory: { id: 'round-victory', delay: 0.9 },
+  shared: { id: 'round-shared', delay: 0.9 },
 };

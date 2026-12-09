@@ -13,6 +13,14 @@
  *
  * Cleanup: a room with nobody connected closes after the cleanup period (its world stops, its code
  * stops working). Anyone who joins or reconnects in the meantime keeps it open.
+ *
+ * Rounds (Phase 3.15): a playing room always has one round (server/round.ts) and one world for it.
+ * The round decides when play is on; this file gives it its players (who loads, who scores) and
+ * turns its end into the final standings. Play Again replaces both with new ones.
+ *
+ * Scores of players who are not there when a round ends: a player whose page dropped keeps their
+ * place and score for the reconnect window and is ranked with it (marked away); a player who left
+ * the room, or whose window ran out, is not in the final standings.
  */
 import { randomInt } from 'node:crypto';
 import { DEFAULT_LOOK, lookToWire, sanitizeLook, type LookWire } from '../shared/cosmetics.ts';
@@ -33,6 +41,8 @@ import {
   type RoomSettings,
   type RoomView,
 } from '../shared/rooms.ts';
+import { rankByScore, UNLIMITED, type RoundView } from '../shared/rounds.ts';
+import { Round, type RoundTiming } from './round.ts';
 import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig } from './world.ts';
 
 /** One connected page. */
@@ -84,6 +94,23 @@ export interface Room {
   startTimer: ReturnType<typeof setTimeout> | undefined;
   /** Created by a development quick-play connection. */
   quick: boolean;
+  /** The round being played (Phase 3.15; null unless `playing`), how many have been played, and its final standings. */
+  round: Round | null;
+  rounds: number;
+  standings: Standing[] | null;
+  /** The last start was a solo test start (a rematch may then be solo too). */
+  solo: boolean;
+}
+
+/** A line of a round's final standings (kept by member, so the view shows each player's current id). */
+interface Standing {
+  member: Member;
+  name: string;
+  look: LookWire;
+  score: number;
+  out: number;
+  rank: number;
+  away: boolean;
 }
 
 export interface LobbyOptions {
@@ -97,6 +124,8 @@ export interface LobbyOptions {
   soloTesting: boolean;
   world: WorldConfig;
   nextPlayerId: () => number;
+  /** Round timing overrides (tests); production uses shared/rounds.ts. */
+  roundTiming?: Partial<RoundTiming>;
 }
 
 /** Room requests: sustained rate per second and burst. */
@@ -125,7 +154,7 @@ export class Lobby {
     const fail = this.precheck(conn, ack, false);
     if (fail) return;
     if (this.rooms.size >= this.opts.maxRooms) return this.reply(conn, ack, error('too-many-rooms'));
-    const parsed = parseRoomSettings(raw ?? {}, defaultRoomSettings(), 1);
+    const parsed = parseRoomSettings(raw ?? {}, defaultRoomSettings(), 1, this.opts.soloTesting);
     if (!parsed.ok) return this.reply(conn, ack, { ok: false, code: parsed.error, message: parsed.message });
     const room = this.newRoom(parsed.settings);
     const m = this.addMember(room, conn);
@@ -179,7 +208,7 @@ export class Lobby {
     const room = m.room;
     if (room.host !== m) return this.reply(conn, ack, error('not-host'));
     if (room.phase !== 'waiting') return this.reply(conn, ack, error('wrong-phase'));
-    const parsed = parseRoomSettings(raw, room.settings, room.members.length);
+    const parsed = parseRoomSettings(raw, room.settings, room.members.length, this.opts.soloTesting);
     if (!parsed.ok) return this.reply(conn, ack, { ok: false, code: parsed.error, message: parsed.message });
     const next = parsed.settings;
     if (!next.name) next.name = `${m.name}'s room`;
@@ -201,27 +230,79 @@ export class Lobby {
     const problem = startProblem(MODES[room.settings.mode], connected.length, connected.filter((x) => x.ready).length, solo, this.opts.soloTesting);
     if (problem) return this.reply(conn, ack, { ok: false, ...problem });
     room.phase = 'starting';
+    room.solo = solo;
     this.log(room, `starting${solo ? ' (solo test)' : ''} with ${connected.length} player${connected.length === 1 ? '' : 's'}`);
     this.reply(conn, ack, { ok: true });
     this.broadcast(room);
     room.startTimer = setTimeout(() => this.open(room, solo), ROOM_STARTING_MS);
   }
 
-  /** Host: the game ends for everyone and the room goes back to its lobby (ready states cleared). */
+  /**
+   * Host: everyone back to the room's lobby (ready states cleared). From the results this is Return
+   * to Lobby; before or during a round it cancels the round (no results). Either way the room passes
+   * through the round's short `returning` state first.
+   */
   end(conn: Conn, ack: unknown): void {
     if (this.precheck(conn, ack, true)) return;
     const m = conn.member!;
     const room = m.room;
     if (room.host !== m) return this.reply(conn, ack, error('not-host'));
-    if (room.phase !== 'playing' && room.phase !== 'starting') return this.reply(conn, ack, error('wrong-phase'));
-    clearTimeout(room.startTimer);
-    room.startTimer = undefined;
-    this.closeWorld(room);
-    room.phase = 'waiting';
-    for (const x of room.members) x.ready = false;
-    this.log(room, `back to the lobby (ended by ${m.name})`);
+    if (room.phase === 'starting') {
+      clearTimeout(room.startTimer);
+      room.startTimer = undefined;
+      this.toLobby(room, `back to the lobby (start cancelled by ${m.name})`);
+      this.reply(conn, ack, { ok: true });
+      this.broadcast(room);
+      return;
+    }
+    const round = room.round;
+    if (room.phase !== 'playing' || !round || round.state === 'returning') return this.reply(conn, ack, error('wrong-phase'));
     this.reply(conn, ack, { ok: true });
-    this.broadcast(room);
+    if (round.state === 'results') {
+      this.log(room, `round ${round.id}: back to the lobby (${m.name})`);
+      round.returnToLobby();
+    } else {
+      this.log(room, `round ${round.id} cancelled by ${m.name} (${round.state})`);
+      round.cancel();
+    }
+  }
+
+  /** Host: ends the active round now, with results (also the way an unlimited round ends). */
+  endRound(conn: Conn, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (room.host !== m) return this.reply(conn, ack, error('not-host'));
+    if (room.round?.state !== 'active') return this.reply(conn, ack, error('wrong-phase'));
+    this.log(room, `round ${room.round.id} ended early by ${m.name}`);
+    this.reply(conn, ack, { ok: true });
+    room.round.endEarly();
+  }
+
+  /** Host, from the results: Play Again. Same room, players, settings and looks; a new round and a fresh world. */
+  rematch(conn: Conn, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (room.host !== m) return this.reply(conn, ack, error('not-host'));
+    if (room.round?.state !== 'results') return this.reply(conn, ack, error('wrong-phase'));
+    const connected = room.members.filter((x) => x.conn).length;
+    // Everyone is already in: readiness isn't asked again. Alone: only where solo starts are allowed.
+    const solo = this.opts.soloTesting && connected === 1;
+    const problem = startProblem(MODES[room.settings.mode], connected, connected, solo, this.opts.soloTesting);
+    if (problem) return this.reply(conn, ack, { ok: false, ...problem });
+    room.solo = solo;
+    this.log(room, `rematch (${m.name})`);
+    this.reply(conn, ack, { ok: true });
+    this.beginRound(room, false);
+  }
+
+  /** A page reports that it is ready for round `raw` (world shown): the countdown waits for everyone. */
+  roundLoaded(conn: Conn, raw: unknown): void {
+    const m = conn.member;
+    const round = m?.room.round;
+    if (!m || !round || raw !== round.id || !m.player) return; // not this round (stale) or not in its world
+    round.ready(m);
   }
 
   /** A validated appearance change: kept for the room's lobby, relayed in the game (rate-limited there). */
@@ -258,10 +339,10 @@ export class Lobby {
     let room = this.rooms.get(code);
     if (!room) {
       if (this.rooms.size >= this.opts.maxRooms) return deny('too-many-rooms');
-      room = this.newRoom({ ...defaultRoomSettings(), maxPlayers: MODES['free-for-all'].players.max, name: 'Quick play' }, code);
+      // An unlimited round that is active at once (no countdown): the game as it was before rounds.
+      room = this.newRoom({ ...defaultRoomSettings(), maxPlayers: MODES['free-for-all'].players.max, name: 'Quick play', roundSeconds: UNLIMITED }, code);
       room.quick = true;
-      room.world = this.newWorld(room);
-      room.phase = 'playing';
+      this.beginRound(room, true);
       this.log(room, 'created for quick play');
     } else if (!this.accepting(room)) {
       return deny('in-progress');
@@ -314,6 +395,7 @@ export class Lobby {
     m.conn = null;
     if (m.player && room.world) room.world.remove(m.player, true, reason);
     m.player = null;
+    room.round?.forget(m); // the countdown doesn't wait for a page that dropped
     m.expiry = setTimeout(() => this.expire(m), this.opts.reservationMs);
     this.log(room, `${m.name} disconnected (${reason}); place kept for ${Math.round(this.opts.reservationMs / 1000)} s`);
     if (room.host === m) this.ensureHost(room, m.name);
@@ -365,6 +447,7 @@ export class Lobby {
     const room: Room = {
       code, settings: { ...settings }, phase: 'waiting', host: null, members: [], world: null, nextOrder: 0,
       createdAt: Date.now(), emptyTimer: undefined, startTimer: undefined, quick: false,
+      round: null, rounds: 0, standings: null, solo: false,
     };
     this.rooms.set(code, room);
     return room;
@@ -378,8 +461,8 @@ export class Lobby {
     }
   }
 
-  private newWorld(room: Room): GameWorld {
-    return new GameWorld(this.io, room.code, MODES[room.settings.mode], this.opts.world, this.opts.reservationMs);
+  private newWorld(room: Room, round: number): GameWorld {
+    return new GameWorld(this.io, room.code, round, MODES[room.settings.mode], this.opts.world, this.opts.reservationMs);
   }
 
   private addMember(room: Room, conn: Conn): Member {
@@ -408,6 +491,7 @@ export class Lobby {
     if (i < 0) return;
     if (m.player && room.world) room.world.remove(m.player, false, reason);
     m.player = null;
+    room.round?.forget(m);
     clearTimeout(m.expiry);
     m.expiry = undefined;
     room.members.splice(i, 1);
@@ -445,6 +529,14 @@ export class Lobby {
 
   private afterChange(room: Room): void {
     if (room.phase === 'closed') return;
+    // Before the round begins, too few players left (a dropped page still counts while its place is kept).
+    const round = room.round;
+    const min = MODES[room.settings.mode].players.min;
+    if (round && (round.state === 'loading' || round.state === 'countdown') && !room.solo && room.members.length < min) {
+      this.log(room, `round ${round.id} cancelled: players left`);
+      room.host?.conn?.socket.emit('room:error', error('not-enough-players', min));
+      round.cancel();
+    }
     if (room.members.some((x) => x.conn)) {
       clearTimeout(room.emptyTimer);
       room.emptyTimer = undefined;
@@ -460,6 +552,7 @@ export class Lobby {
     if (!world || !m.conn || m.player) return;
     m.player = world.add({ id: m.id, name: m.name, session: m.session, look: m.look, socket: m.conn.socket, resume: m.conn.resume });
     m.conn.resume = null; // only for the first entry after a reconnect
+    m.room.round?.expect(m); // joined while the round is loading: the countdown waits for this page too
   }
 
   /** `starting` is over: the world opens for everyone connected (unless too few players are left). */
@@ -476,15 +569,77 @@ export class Lobby {
       this.broadcast(room);
       return;
     }
-    room.world = this.newWorld(room);
-    room.phase = 'playing';
     this.log(room, `playing (${room.settings.mode})`);
+    this.beginRound(room, false);
+  }
+
+  /**
+   * A new round (first start or Play Again): a fresh world, everyone connected put in it at the
+   * spawn points, then loading (the countdown waits for their pages). `instant` (quick play): active
+   * at once, without a countdown.
+   */
+  private beginRound(room: Room, instant: boolean): void {
+    this.closeWorld(room);
+    const id = ++room.rounds;
+    room.phase = 'playing';
+    room.world = this.newWorld(room, id);
+    const round: Round = new Round(id, room.settings.roundSeconds, {
+      onChange: () => this.roundChanged(room, round),
+      onFinish: () => this.roundFinished(room, round),
+      onReturn: () => this.roundReturned(room, round),
+    }, this.opts.roundTiming);
+    room.round = round;
+    this.log(room, `round ${id} (${room.settings.roundSeconds ? room.settings.roundSeconds + ' s' : 'unlimited'})${instant ? ', active at once' : ''}`);
+    // Loading waits for every connected page (each one reports round:loaded once its world is up).
+    if (instant) round.startNow();
+    else round.load(room.members.filter((x) => x.conn));
+    // The new round's state first, then everyone's world:init: a page always knows which round it loads.
     this.broadcast(room);
     for (const x of room.members) this.enterWorld(x);
   }
 
+  private roundChanged(room: Room, round: Round): void {
+    if (room.round !== round) return;
+    room.world?.setPlay(round.live);
+    if (round.state === 'countdown' || round.state === 'active') this.log(room, `round ${round.id} ${round.state}`);
+    this.broadcast(room);
+  }
+
+  /** The round ended with results: play stops (scores freeze), and everyone still in the room is ranked. */
+  private roundFinished(room: Room, round: Round): void {
+    if (room.round !== round) return;
+    const world = room.world;
+    world?.setPlay(false);
+    const list: Omit<Standing, 'rank'>[] = [];
+    for (const m of room.members) {
+      const s = m.player ? { ko: m.player.info.ko, out: m.player.info.out } : world?.reserved(m.session);
+      if (s) list.push({ member: m, name: m.name, look: m.look, score: s.ko, out: s.out, away: !m.conn });
+    }
+    room.standings = rankByScore(list);
+    const top = room.standings.filter((x) => x.rank === 1);
+    this.log(room, `round ${round.id} ${round.outcome}: ${top.length ? `${top.map((x) => x.name).join(' & ')} ${top.length > 1 ? 'share first place' : 'wins'} with ${top[0].score}` : 'no players'}`);
+  }
+
+  /** `returning` is over: the room's waiting lobby again. */
+  private roundReturned(room: Room, round: Round): void {
+    if (room.round !== round) return;
+    this.toLobby(room, `back to the lobby after round ${round.id}${round.outcome === 'cancelled' ? ' (cancelled)' : ''}`);
+    this.broadcast(room);
+  }
+
+  private toLobby(room: Room, text: string): void {
+    this.closeWorld(room);
+    room.phase = 'waiting';
+    for (const x of room.members) x.ready = false;
+    this.log(room, text);
+  }
+
+  /** The world and the round go (their timers with them). */
   private closeWorld(room: Room): void {
     for (const x of room.members) x.player = null;
+    room.round?.dispose();
+    room.round = null;
+    room.standings = null;
     room.world?.dispose();
     room.world = null;
   }
@@ -522,10 +677,19 @@ export class Lobby {
       hostId: room.host?.id ?? null,
       you: viewer.id,
       soloTesting: this.opts.soloTesting,
+      round: room.round ? this.roundView(room, room.round) : null,
       members: room.members.map((x) => {
         const look = sanitizeLook(x.look);
         return { id: x.id, name: x.name, species: look.species, body: look.body, look: x.look, ready: x.ready, host: x === room.host, connected: !!x.conn };
       }),
+    };
+  }
+
+  private roundView(room: Room, r: Round): RoundView {
+    return {
+      id: r.id, state: r.state, seconds: r.seconds, serverNow: Date.now(), goAt: r.goAt, endsAt: r.endsAt, endedAt: r.endedAt,
+      outcome: r.outcome, waitingFor: r.waitingFor,
+      standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away })) ?? null,
     };
   }
 
@@ -543,14 +707,17 @@ export class Lobby {
     console.log(`[room ${room.code}] ${text}`);
   }
 
-  /** Totals for logs. */
-  stats(): { rooms: number; members: number; playing: number } {
-    let members = 0, playing = 0;
+  /** Totals for logs and tests: rooms, members, players in worlds, rounds running and pending timers. */
+  stats(): { rooms: number; members: number; playing: number; rounds: number; timers: number } {
+    let members = 0, playing = 0, rounds = 0, timers = 0;
     for (const r of this.rooms.values()) {
       members += r.members.length;
       playing += r.world?.size ?? 0;
+      if (r.round) rounds++;
+      timers += (r.round?.pending ? 1 : 0) + (r.emptyTimer ? 1 : 0) + (r.startTimer ? 1 : 0) + (r.world?.describe().timers ?? 0);
+      for (const m of r.members) if (m.expiry) timers++;
     }
-    return { rooms: this.rooms.size, members, playing };
+    return { rooms: this.rooms.size, members, playing, rounds, timers };
   }
 }
 

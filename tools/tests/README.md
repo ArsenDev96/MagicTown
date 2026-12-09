@@ -1,16 +1,17 @@
 # Browser regression tests
 
 End-to-end tests that drive the real game in headless Google Chrome through `playwright-core`.
-They were written during Phases 3.9–3.14 and preserved here, apart from making them portable (no
-machine-specific paths) and, in Phase 3.14, the harness changes described under "Rooms and quick
-play" below. No assertion was changed. They are not part of the app build.
+They were written during Phases 3.9–3.15 and preserved here, apart from making them portable (no
+machine-specific paths) and the harness changes described under "Rooms and quick play" and
+"Rounds" below. No assertion was removed or weakened. They are not part of the app build.
 
-| Script | Covers | Checks | RTX 4060 (Phase 3.9.5 build) | Latest: HD 5450 (Phase 3.14 build) |
+| Script | Covers | Checks | RTX 4060 (Phase 3.9.5 build) | Latest: HD 5450 (Phase 3.15 build) |
 |---|---|---|---|---|
-| `lobby.mjs` | Phases 3.13–3.14: game modes, room creation and validation, unique codes, joining, invalid codes, capacity, ready sync, host-only actions, minimum players, starting Free-for-All, leaving, back to the lobby, host transfer, empty-room cleanup, reconnection, simultaneous rooms, isolation of state and scores, customization persistence; protocol (raw clients) and UI | 180 | — (added in Phase 3.14) | **180/180** (dev server, and production build with solo testing off) |
+| `rounds.mjs` | Phase 3.15: timed Free-for-All rounds. Round lengths, host-only settings, synchronized countdown, no scoring before GO or after the end, server timer accuracy, automatic completion, rankings, shared first place, Unlimited, early ending by the host, rematch reset, return to the lobby, reconnecting during the countdown, the round and the results, host transfer mid-round, independent timers in several rooms, no stale events, slow loaders, timer and resource cleanup (in-process); protocol (raw clients) and UI | 149 | — (added in Phase 3.15) | **149/149** (production build and dev server) |
+| `lobby.mjs` | Phases 3.13–3.14 (adapted to 3.15 rounds, see below): game modes, room creation and validation, unique codes, joining, invalid codes, capacity, ready sync, host-only actions, minimum players, starting Free-for-All, leaving, back to the lobby, host transfer, empty-room cleanup, reconnection, simultaneous rooms, isolation of state and scores, customization persistence; protocol (raw clients) and UI | 180 | — (added in Phase 3.14) | **180/180** (dev server, and production build with solo testing off) |
 | `winter-mode.mjs` | Phase 3.9: Winter Mode UI and persistence, live switching while playing, Classic and Christmas players together | 22 | 22/22 | 22/22 |
 | `atmosphere.mjs` | Phases 3.9.3–3.9.4: snowfall, animated glow, Evening Mode, the four looks, exact restoration, 150 rapid switches | 41 | 41/41 | **38/41** (39/41 muted, Phase 3.11) |
-| `snowmen.mjs` | Phase 3.9.5: interactive snowmen; real mouse click, multiplayer sync, late joiner, server guards, Winter Mode during a fall, quality presets, resource stability | 30 | 30/30 on Low, Medium and High | **27/30** on Medium (29/30 muted, Phase 3.11); one of two Phase 3.14 runs 26/30 (late-joiner timing) |
+| `snowmen.mjs` | Phase 3.9.5: interactive snowmen; real mouse click, multiplayer sync, late joiner, server guards, Winter Mode during a fall, quality presets, resource stability | 30 | 30/30 on Low, Medium and High | **28/30** on Low (Phase 3.15); 27/30 on Medium (29/30 muted, Phase 3.11); one of two Phase 3.14 runs 26/30 (late-joiner timing) |
 | `snowballs.mjs` | Phase 3.10: snowball supplies and snowball tag; the arc at every distance, real `E` key and mouse click, hits and scoring, spawn protection, shield, walls, server guards against raw clients, late joiners, Winter Mode mid-flight, reconnect, Flame Blaster / snowball / axe priority, resource stability | 48 | — (added in Phase 3.10) | 48/48 on Medium (production build) |
 | `audio.mjs` | Phase 3.11: sound. Start-up and failure without Web Audio, unlock on a gesture, settings (defaults, panels, saving, mute, restore, reload, `M`), music and ambience per look (seamless loops, crossfades, rapid switching, cache, render skipping), footsteps per surface and in Winter Mode, jump and landing, snowball, power-up, knockout and snowman cues (each once, local and positional), panning, attenuation and culling, pause ducking, hidden tab, voice limits and release, no heap growth, reconnect, file cache | 69 | — (added in Phase 3.11) | 69/69 on Medium (production build; Low and High too in Phase 3.11) |
 | `species.mjs` | Phase 3.12: species step with two live, draggable previews; per-species options and colours; switching species keeps both looks; costumes; saving, reload and migration of a Phase 3.8 save; multiplayer sync, in-game species change without duplicates, late joiner, reconnect; raw client with an invalid species, alien items on a zombie and a 6-field look; rig detail levels | 34 | — (added in Phase 3.12) | 34/34 (dev server) |
@@ -89,6 +90,23 @@ handshake for the same effect (`snowmen.mjs`'s raw client deliberately stays out
 game). Quick play needs `SOLO_TESTING` on the server: on with `npm run dev`; set
 `$env:SOLO_TESTING=1` before `npm start`.
 
+### Rounds (Phase 3.15)
+
+Since Phase 3.15 a started game is a round: every page loads the round's world, then a 3 s
+countdown, during which nobody can move or act. Quick play is unaffected: it makes an
+Unlimited round that is active at once, so the older suites run exactly as before.
+
+`lobby.mjs` starts rooms through the lobby, so it was adapted, without changing what it checks:
+
+- Its raw clients report `round:loaded` when their world arrives, as a page does.
+- After each start it waits for the round to be active (`await H.active()` and the like) before
+  checking moves, knockouts or pickups. Before Phase 3.15 these were possible right after the
+  start.
+- Four places used a **4-minute** round length (`roundSeconds: 240`, and `'240'` in the create
+  form). 4 minutes is no longer offered (the lengths are now 1, 3, 5, 10, 15 min and Unlimited),
+  so they use **3 minutes** (180). The checks around them test that a valid length is accepted
+  and synced; they are otherwise unchanged.
+
 ## Running
 
 The Phase 3.9–3.9.5 suites run against the **dev server** (the snowball suite is below): two of them import TypeScript modules through
@@ -103,6 +121,7 @@ the multiplayer server: the snowmen suite knocks snowmen over, and every suite c
 players.
 
 ```powershell
+node tools/tests/rounds.mjs --shots test-shots/rounds           # [baseUrl] [serverUrl] [--shots DIR]; see below
 node tools/tests/lobby.mjs  --shots test-shots/lobby            # [baseUrl] [serverUrl] [--shots DIR]; see below
 node tools/tests/movement.mjs                                   # optional: [baseUrl], default http://localhost:5173/
 node tools/tests/species.mjs                                    # [baseUrl] [serverUrl]; production (SOLO_TESTING=1): http://localhost:3310/ http://localhost:3310
@@ -166,6 +185,49 @@ $env:ROOM_CLEANUP_MS=4000; node tools/tests/lobby.mjs http://localhost:3310/   #
 `--shots DIR` saves the nine screenshots in `docs/screenshots/phase3/lobby/` (welcome, modes,
 create, join, the host's and a guest's view of the lobby, the game, its pause menu, and two
 rooms side by side). The suite imports `shared/modes.ts` directly (Node strips its types).
+
+### Rounds suite
+
+`rounds.mjs` checks timed rounds (Phase 3.15) in three parts:
+
+1. **Protocol**, with raw Socket.IO clients. Every production length is started for real (six
+   rooms at once) and checked by its exact server timestamps (`endsAt − goAt`), not waited out.
+   The rounds that do run to the end use the short test lengths (5, 10, 20 and 40 s). It checks
+   host-only settings, End round and Play again; the countdown (same `goAt` for everyone, 3 s,
+   GO within 100 ms of it); that moves, swings, pickups, snowballs and snowmen are ignored before
+   GO and after the end (including a swing sent 110 ms before the end); the end on time (never
+   early); four-player rankings; shared first place; Unlimited; ending early; rematch (new id,
+   new world, scores, power-ups and snowmen reset, members, settings and looks kept); return to
+   the lobby; reconnecting during the countdown, the round and the results; host transfer
+   mid-round without a timer change; two rooms with independent timers and rematches; a stale
+   `round:loaded` and a respawn from the previous round; a page that never loads (the countdown
+   starts after 10 s); and a room left mid-round closing after `ROOM_CLEANUP_MS`.
+2. **Cleanup, in-process.** It imports the server's own `Lobby` and `Round` classes (Node strips
+   their types) with fake sockets and very short timings, plays a round, lets everyone drop and
+   checks that the closed room leaves no room, round or timer (`lobby.stats()`). It also checks
+   that a rematch, a cancelled round and a disposed `Round` leave no timer.
+3. **Interface**, in headless Chrome, two pages (Anna, Zed) and two raw clients: the length in
+   the create form and the room lobby, the countdown (frozen controls, `W` does nothing, the
+   camera turns), the round bar (mode, code, time, score, place, players), the 30 s and 10 s
+   warnings, the winner and the leaderboard (host and guest), the round sounds requested, Play
+   again, shared first place after **End round now** from the pause menu, Return to lobby, an
+   Unlimited round (∞), and Leave clearing every bit of the round's interface.
+
+```powershell
+# dev server (SOLO_TESTING is on; the cleanup check takes seconds instead of a minute)
+$env:ROOM_CLEANUP_MS=4000; npm run dev                                       # terminal 1
+$env:ROOM_CLEANUP_MS=4000; node tools/tests/rounds.mjs --shots test-shots/rounds   # terminal 2
+
+# production build: needs SOLO_TESTING=1 (solo starts and the test lengths)
+npm run build
+$env:PORT=3310; $env:ROOM_CLEANUP_MS=4000; $env:SOLO_TESTING=1; npm start      # terminal 1
+$env:ROOM_CLEANUP_MS=4000; node tools/tests/rounds.mjs http://localhost:3310/  # terminal 2
+```
+
+- Without `SOLO_TESTING` the suite stops at once with a message: production lengths are never
+  waited out, and the short ones exist only on test servers.
+- `--shots DIR` saves the nine screenshots in `docs/screenshots/phase3/rounds/`.
+- Duration on the HD 5450 PC: about 3 minutes (2 min 56 s on the production build).
 
 ### Snowball suite (production build)
 

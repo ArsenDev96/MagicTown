@@ -7,6 +7,12 @@
  *
  * The world knows nothing about lobbies: server/rooms.ts adds and removes players (on start, join,
  * leave, disconnect) and calls dispose() when the room's game ends or the room closes.
+ *
+ * Rounds (Phase 3.15): every round gets a fresh world (scores, power-ups, snowmen, snowballs and
+ * reconnect reservations all start empty). The round controller switches play on and off: while
+ * play is off (loading, countdown, results) the world ignores movement and every gameplay action,
+ * and switching it off cancels whatever could still score (flames, snowballs in flight, an axe
+ * swing about to land). Appearance changes are always relayed.
  */
 import type { Server, Socket } from 'socket.io';
 import { LOOK_MIN_INTERVAL_MS, type LookWire } from '../shared/cosmetics.ts';
@@ -179,6 +185,8 @@ export class GameWorld {
   /** Pending power-up respawns, cancelled by dispose(). */
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
+  /** Play is on (the round is active): movement, actions and scoring are accepted. */
+  private play = false;
   private readonly io: GameServer;
   /** Room code, for logs. */
   private readonly label: string;
@@ -189,10 +197,11 @@ export class GameWorld {
   /** Collectible kinds that appear: the mode's, narrowed by POWERUP_KINDS. */
   private readonly kinds: readonly CollectibleKind[];
 
-  constructor(io: GameServer, code: string, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number) {
+  constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number) {
     this.io = io;
-    this.label = code;
-    this.channel = `world:${code}`;
+    this.label = `${code}#${round}`;
+    // Its own channel per round: nothing addressed to an earlier round's world can reach this one.
+    this.channel = `world:${code}#${round}`;
     this.cfg = cfg;
     this.reservationMs = reservationMs;
     this.maxPowerups = mode.powerups.enabled ? cfg.maxPowerups : 0;
@@ -334,6 +343,34 @@ export class GameWorld {
     this.snowmanFell.clear();
   }
 
+  /**
+   * Play on (active round) or off (loading, countdown, results). Off cancels everything that could
+   * still change a score: flames, snowballs in flight, and (through `knockout`) swings about to land.
+   */
+  setPlay(on: boolean): void {
+    if (this.disposed || on === this.play) return;
+    this.play = on;
+    if (on) return;
+    for (const rec of this.players.values()) {
+      clearTimeout(rec.flameTimer);
+      rec.flameTimer = undefined;
+      rec.flameUntil = 0;
+    }
+    clearInterval(this.flightTimer);
+    this.flightTimer = undefined;
+    this.flights.clear();
+  }
+
+  get playing(): boolean {
+    return this.play && !this.disposed;
+  }
+
+  /** Scores kept for a page that dropped (within the reconnect window), by its session. */
+  reserved(session: string | null): { ko: number; out: number } | null {
+    const r = session ? this.reservations.get(session) : undefined;
+    return r && r.until >= Date.now() ? { ko: r.ko, out: r.out } : null;
+  }
+
   /** The appearance a page has asked for (waiting for the relay's rate limit) or wears now. */
   lookOf(rec: PlayerRecord): LookWire {
     return rec.lookPending ?? rec.info.look;
@@ -376,7 +413,7 @@ export class GameWorld {
   }
 
   move(rec: PlayerRecord, payload: unknown): void {
-    if (!this.live(rec) || !this.takeToken(rec, Date.now())) return;
+    if (!this.live(rec) || !this.takeToken(rec, Date.now()) || !this.play) return; // frozen: countdown, results
     const info = rec.info;
     const move = parseMove(payload);
     if (!move || move[0] <= info.seq) return; // malformed or out of date
@@ -389,7 +426,7 @@ export class GameWorld {
 
   swing(rec: PlayerRecord, payload: unknown): void {
     const now = Date.now();
-    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play) return;
     const info = rec.info;
     const parsed = parseSwing(payload);
     if (parsed === null) return;
@@ -415,7 +452,7 @@ export class GameWorld {
    */
   collect(rec: PlayerRecord, payload: unknown): void {
     const now = Date.now();
-    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play) return;
     const info = rec.info;
     const cid = parseCollect(payload);
     if (cid === null || rec.respawnAt > 0 || info.seq < 0) return;
@@ -455,7 +492,7 @@ export class GameWorld {
    */
   snowmanHit(rec: PlayerRecord, payload: unknown): void {
     const now = Date.now();
-    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play) return;
     const info = rec.info;
     const sid = parseSnowmanId(payload);
     if (sid === null || rec.respawnAt > 0 || info.seq < 0) return;
@@ -483,7 +520,7 @@ export class GameWorld {
     const near = Math.hypot(info.x - spot.x, info.z - spot.z) <= SNOWBALLS.supplyReach + SNOWBALLS.supplySlack
       && Math.abs(info.y - spot.y) <= SNOWBALLS.supplyRise + 0.3;
     const snow = info.snow ?? 0;
-    if (rec.respawnAt > 0 || !near || snow >= SNOWBALLS.capacity || now - rec.refillAt < SNOWBALLS.refillMinIntervalMs) {
+    if (!this.play || rec.respawnAt > 0 || !near || snow >= SNOWBALLS.capacity || now - rec.refillAt < SNOWBALLS.refillMinIntervalMs) {
       rec.socket.emit('snowball:count', snow);
       return;
     }
@@ -504,7 +541,7 @@ export class GameWorld {
     if (seq <= rec.throwSeq) return; // duplicate or out of date
     rec.throwSeq = seq;
     const snow = info.snow ?? 0;
-    if (rec.respawnAt > 0 || snow <= 0 || now - rec.throwAt < SNOWBALLS.throwMinIntervalMs) {
+    if (!this.play || rec.respawnAt > 0 || snow <= 0 || now - rec.throwAt < SNOWBALLS.throwMinIntervalMs) {
       rec.socket.emit('snowball:count', snow);
       return;
     }
@@ -648,6 +685,7 @@ export class GameWorld {
 
   /** `rec` tagged `best`: scores, the three-second respawn and the knockout message (axe, flame and snowball alike). */
   private knockout(rec: PlayerRecord, best: PlayerRecord, now: number): void {
+    if (!this.play) return; // the round is over (or not started): nothing scores
     const a = rec.info;
     const v = best.info;
     a.ko++;
@@ -805,8 +843,11 @@ export class GameWorld {
   }
 
   /** Test and log aid: what this world holds right now. */
-  describe(): { players: number; powerups: number; flights: number; snowmenDown: number } {
-    return { players: this.players.size, powerups: this.collectibles.size, flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length };
+  describe(): { players: number; powerups: number; flights: number; snowmenDown: number; play: boolean; timers: number } {
+    return {
+      players: this.players.size, powerups: this.collectibles.size, flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length,
+      play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0),
+    };
   }
 }
 

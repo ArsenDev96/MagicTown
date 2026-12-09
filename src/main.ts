@@ -39,6 +39,7 @@ import { MODES } from '../shared/modes.ts';
 import { Hud, isolate } from './ui/Hud';
 import { Lobby } from './ui/Lobby';
 import { PortraitStudio } from './ui/Portraits';
+import { RoundUi } from './ui/RoundUi';
 import { loadLook, loadNickname, Welcome } from './ui/Welcome';
 import { Environment } from './world/Environment';
 import { ChristmasTown } from './world/seasons/ChristmasTown';
@@ -234,7 +235,7 @@ async function start(): Promise<void> {
   const pickRay = new Raycaster();
   const pickNdc = new Vector2();
   const clickSnowman = (x: number | null, y: number | null): number => {
-    if (!playing || welcome.visible || welcome.editing || !christmas.isEnabled) return -1;
+    if (!playing || welcome.visible || welcome.editing || !christmas.isEnabled || frozen()) return -1;
     const rect = ctx.renderer.domElement.getBoundingClientRect();
     if (x === null || y === null) pickNdc.set(0, 0);
     else pickNdc.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
@@ -248,7 +249,7 @@ async function start(): Promise<void> {
   keyboard.onPress('Space', () => controller.requestJump());
   // "Click to play" hint whenever the cursor is free on a desktop pointer (once in the game).
   const lockHint = mouse.lockSupported && matchMedia('(pointer: fine)').matches;
-  mouse.onLockChange = (locked) => hud.setLockHint(lockHint && !locked);
+  mouse.onLockChange = (locked) => hud.setLockHint(lockHint && !locked && !roundUi.resultsShown);
 
   // Welcome screen (Phase 3.4): no movement, swings or network until Play with a valid nickname.
   // Phase 3.8: also the character customization screen, before entering and during the game.
@@ -264,6 +265,8 @@ async function start(): Promise<void> {
   let nickname = '';
   /** The pause menu opened from the HUD's room button (touch screens have no Esc). */
   let menuForced = false;
+  /** Rounds (Phase 3.15): before GO and after the end, the player waits (the camera still turns). */
+  const frozen = () => !offlineExplore && roundUi.frozen;
   /** In-game customization (Phase 3.8): frees the cursor; gameplay input is off while it is open. */
   const openCustomize = () => {
     if (!playing || welcome.visible) return;
@@ -479,8 +482,13 @@ async function start(): Promise<void> {
       wasConnected = status === 'connected';
     },
     onWelcome: (you, first) => {
-      // The room made the name unique: say so once (kept as is on refreshes and reconnects).
-      if (first && you.name !== nickname) hud.feed(`${isolate(nickname)} is taken in this room, so you are ${isolate(you.name)}`, true);
+      // The room made the name unique: say so once per room (kept as is on refreshes, reconnects and rematches).
+      const code = rooms.room?.code ?? '';
+      if (first && you.name !== nickname && nameNoticeRoom !== code) hud.feed(`${isolate(nickname)} is taken in this room, so you are ${isolate(you.name)}`, true);
+      nameNoticeRoom = code;
+      // Rounds (Phase 3.15): our page shows this round's world; the countdown waits for that (one frame drawn).
+      const round = rooms.room?.round;
+      if (round?.state === 'loading') requestAnimationFrame(() => rooms.loaded(round.id));
       // Entering a room's game (not a reconnect): start at the spawn spot the server assigned.
       if (first) {
         placeOnGround(you.x, you.z);
@@ -567,6 +575,21 @@ async function start(): Promise<void> {
   const rooms = new RoomClient(net.socket);
   const studio = new PortraitStudio();
   const lobby = new Lobby(rooms, studio);
+  /** The room whose "name taken" notice was shown. */
+  let nameNoticeRoom = '';
+  // Rounds (Phase 3.15): the round bar, countdown, warnings and results (one for the page).
+  const roundUi = new RoundUi(studio, {
+    cue: (cue) => audio.round(cue),
+    onAgain: async () => {
+      const reply = await rooms.rematch();
+      if (!reply.ok) roundUi.notice(reply.message);
+    },
+    onLobby: async () => {
+      const reply = await rooms.end();
+      if (!reply.ok) roundUi.notice(reply.message);
+    },
+    onLeave: () => void leaveRoom(),
+  });
   const $ = (id: string) => document.getElementById(id)!;
   /** Shows the room's code in the HUD and the room actions in the pause menu. */
   const updateRoomUi = () => {
@@ -577,6 +600,8 @@ async function start(): Promise<void> {
     $('esc-room').hidden = !inRoomGame;
     $('esc-room').textContent = room ? `Room ${room.code} · ${MODES[room.mode].name}` : '';
     $('esc-end').hidden = !(inRoomGame && rooms.isHost);
+    $('esc-end-round').hidden = !(inRoomGame && rooms.isHost && room?.round?.state === 'active');
+    roundUi.setVisible(inRoomGame);
     $('esc-leave').hidden = !(inRoomGame || (playing && offlineExplore));
     $('esc-leave').lastChild!.textContent = offlineExplore ? ' Back to the lobby' : ' Leave room';
   };
@@ -605,8 +630,11 @@ async function start(): Promise<void> {
     updateRoomUi();
   };
   rooms.onState = (room, previous) => {
+    roundUi.setRoom(room?.phase === 'playing' ? room : null);
     // A running game: world:init (right after this) brings us in.
     if (room && room.phase === 'playing') {
+      // Play Again: a new round with a fresh world. Forget the last one; its world:init follows.
+      if (playing && !offlineExplore && previous?.round && room.round && previous.round.id !== room.round.id) net.leaveWorld();
       lobby.update(room);
       updateRoomUi();
       return;
@@ -653,6 +681,10 @@ async function start(): Promise<void> {
   $('esc-leave').addEventListener('click', () => void leaveRoom());
   $('esc-end').addEventListener('click', async () => {
     const reply = await rooms.end();
+    if (!reply.ok) hud.feed(reply.message, true);
+  });
+  $('esc-end-round').addEventListener('click', async () => {
+    const reply = await rooms.endRound();
     if (!reply.ok) hud.feed(reply.message, true);
   });
   $('room-chip').addEventListener('click', () => {
@@ -788,6 +820,9 @@ async function start(): Promise<void> {
   let audioBroken = false;
 
   const escMenu = { el: document.getElementById('esc-menu')!, shown: false };
+  /** Everyone's knockouts in the game (refreshed with the roster), for the live place. */
+  let roundScores: number[] = [];
+  let resultsShown = false;
   const customizeBtn = { el: document.getElementById('customize-btn')!, shown: false };
   const timer = new Timer();
   timer.connect(document);
@@ -810,7 +845,8 @@ async function start(): Promise<void> {
     const now = cpuStart / 1000;
     const game = net.game;
     const customizing = welcome.editing;
-    controller.enabled = playing && !game.down && !customizing;
+    const waiting = frozen();
+    controller.enabled = playing && !game.down && !customizing && !waiting;
     state.down = game.down;
     state.protectTime = Math.max(0, game.protectUntil - now);
     // Power-ups (server-timed): the controller eases into and out of the speed boost itself.
@@ -826,7 +862,7 @@ async function start(): Promise<void> {
     controller.update(dt, keyboard.moveIntent(), follow.yaw);
     net.update();
     // Touching a collectible asks the server for it (it decides; the effect plays on its answer).
-    if (playing && !game.down) {
+    if (playing && !game.down && !waiting) {
       const p = state.position;
       const r2 = COLLECTIBLES.pickupRadius * COLLECTIBLES.pickupRadius;
       for (const c of collectibles.list.values()) {
@@ -851,7 +887,7 @@ async function start(): Promise<void> {
     }
     snowballs.update(now, dt);
     // Supply point in reach: the ring under it and the prompt.
-    nearSupply = playing && !game.down && !customizing ? supplies.inReach(state.position.x, state.position.y, state.position.z) : -1;
+    nearSupply = playing && !game.down && !customizing && !waiting ? supplies.inReach(state.position.x, state.position.y, state.position.z) : -1;
     supplies.highlight(nearSupply, now);
     stars.update(now);
     follow.update(dt, cameraFollow(), town.collision, town.heightfield);
@@ -887,11 +923,21 @@ async function start(): Promise<void> {
       scoreVersion = net.rosterVersion;
       const me = net.me;
       hud.setScore(net.status === 'connected' && me ? me : null);
+      roundScores = [...net.roster.values()].map((r) => r.ko);
+    }
+    // Rounds (Phase 3.15): time left, countdown, warnings, score and place.
+    roundUi.update(cpuStart, net.status === 'connected' ? (net.me ?? null) : null, roundScores, net.count);
+    // The results card frees the cursor for its buttons; after it, "Click to play" again.
+    const results = roundUi.resultsShown;
+    if (results !== resultsShown) {
+      resultsShown = results;
+      if (results && mouse.locked) document.exitPointerLock();
+      hud.setLockHint(lockHint && playing && !results && !mouse.locked);
     }
     // Pause menu while the cursor is free (desktop) or opened from the room button, and the
     // Customize button, during the game.
     if (mouse.locked) menuForced = false;
-    const menu = playing && !welcome.visible && ((lockHint && !mouse.locked) || menuForced);
+    const menu = playing && !welcome.visible && !resultsShown && ((lockHint && !mouse.locked) || menuForced);
     if (menu !== escMenu.shown) {
       escMenu.shown = menu;
       escMenu.el.hidden = !menu;
@@ -965,6 +1011,8 @@ async function start(): Promise<void> {
     welcome: () => ({ visible: welcome.visible, editing: welcome.editing, playing, nickname }),
     /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
     lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),
+    /** Rounds (Phase 3.15): the round as shown (bar, countdown, alerts, results, cues) and whether the player waits. */
+    round: () => ({ ...roundUi.describe(), controller: controller.enabled, menu: !escMenu.el.hidden, lockHint: !document.getElementById('lock-hint')!.hidden }),
     /** Appearance (Phase 3.8): applied, selected on the customization screen, and its preview. */
     look: () => ({ applied: character.appearance, selected: welcome.selected, accessoryTop: character.accessoryTop, preview: welcome.preview.describe() }),
     selectLook: (l: Look) => welcome.setLook(l),

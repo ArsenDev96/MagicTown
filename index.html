@@ -44,6 +44,16 @@
         <button type="button" id="room-chip" class="customize-btn room-chip" title="Room menu: leave the room or return to its lobby" hidden><span aria-hidden="true">🚪</span> <span id="room-chip-code"></span></button>
       </div>
 
+      <!-- Rounds (Phase 3.15): mode, room, time left, your score and place, players in the game. -->
+      <div id="round-bar" class="hud round-bar" hidden>
+        <span class="rb-room"><b id="rb-mode">Free-for-All</b><span id="rb-code" class="rb-code"></span></span>
+        <span id="rb-time" class="rb-time" role="timer" title="Time left in the round">5:00</span>
+        <span class="rb-me" title="Your knockouts and your place in the room right now"><span class="score-star" aria-hidden="true">★</span><b id="rb-score">0</b><span id="rb-rank" class="rb-rank"></span></span>
+        <span class="rb-players" title="Players in the game"><span aria-hidden="true">👥</span><b id="rb-players">1</b></span>
+      </div>
+      <div id="round-alert" class="round-alert" role="status" hidden></div>
+      <div id="round-count" class="round-count" aria-live="assertive" hidden></div>
+
       <div id="abilities" class="hud abilities" aria-label="Active power-ups" hidden></div>
 
       <!-- Snowballs (Phase 3.10): count, the refill prompt near a supply point (also a button for
@@ -244,6 +254,7 @@
                 <div class="lb-room-title">
                   <h2 id="lb-room-name-title" class="lb-h nick"></h2>
                   <span id="lb-room-mode" class="lb-mode-chip"></span>
+                  <span id="lb-room-time" class="lb-mode-chip lb-time-chip"></span>
                 </div>
                 <div class="lb-code-box">
                   <span class="welcome-label">Room code</span>
@@ -284,9 +295,32 @@
         <button type="button" id="esc-evening" class="cz-btn evening-btn" aria-pressed="false"><span aria-hidden="true">🌙</span> Evening Mode: <b class="toggle-state">Off</b></button>
         <button type="button" id="esc-audio" class="cz-btn" aria-expanded="false" aria-controls="esc-audio-panel"><span aria-hidden="true">🔊</span> Audio settings</button>
         <div id="esc-audio-panel" role="group" aria-label="Audio settings" hidden></div>
-        <!-- Rooms (Phase 3.14): the host can send everyone back to the room's lobby; anyone can leave. -->
+        <!-- Rooms (Phase 3.14): the host can send everyone back to the room's lobby; anyone can leave.
+             Rounds (Phase 3.15): the host can also end the round now, with results. -->
+        <button type="button" id="esc-end-round" class="cz-btn" hidden><span aria-hidden="true">🏁</span> End round now: show the results</button>
         <button type="button" id="esc-end" class="cz-btn" hidden><span aria-hidden="true">⏹</span> End game: everyone back to the lobby</button>
         <button type="button" id="esc-leave" class="cz-btn esc-leave" hidden><span aria-hidden="true">🚪</span> Leave room</button>
+      </div>
+
+      <!-- Round results (Phase 3.15). -->
+      <div id="results" class="results" hidden>
+        <div id="rs-confetti" class="rs-confetti" aria-hidden="true"></div>
+        <section class="rs-card" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+          <div id="rs-kicker" class="rs-kicker"></div>
+          <h2 id="rs-title" class="rs-title"></h2>
+          <div id="rs-sub" class="rs-sub"></div>
+          <img id="rs-art" class="rs-art" alt="" hidden />
+          <p id="rs-you" class="rs-you"></p>
+          <ol id="rs-board" class="rs-board" aria-label="Final leaderboard"></ol>
+          <div id="rs-meta" class="rs-meta"></div>
+          <div class="rs-actions">
+            <button type="button" id="rs-leave" class="cz-btn"><span aria-hidden="true">🚪</span> Leave room</button>
+            <span class="rs-spacer"></span>
+            <button type="button" id="rs-lobby" class="cz-btn">Return to lobby</button>
+            <button type="button" id="rs-again" class="play rs-again">Play again</button>
+          </div>
+          <div id="rs-wait" class="rs-wait" role="status"></div>
+        </section>
       </div>
 
       <div id="loader" class="loader">

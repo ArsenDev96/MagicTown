@@ -9,8 +9,10 @@
  * them, but their team and infection rules are not implemented yet: `available: false` keeps them
  * out of rooms (the server refuses to create or start one) and the lobby shows them as Coming Soon.
  *
- * What the engine reads today (Free-for-All): player limits, `powerups`, `rules.joinInProgress`.
- * Everything else in `rules` and `teams` describes the planned rules for the next phases.
+ * What the engine reads today (Free-for-All): player limits, `roundSeconds`, `powerups`,
+ * `rules.joinInProgress`, and `rules.scoring` / `victory` / `results` through the round controller
+ * (Phase 3.15, individual scores only). The rest of `rules` and `teams` describes the planned rules
+ * for the next phases.
  */
 
 import type { SpeciesId } from './cosmetics.ts';
@@ -31,7 +33,7 @@ export interface ModeRules {
   scoring: 'individual' | 'team-and-individual' | 'survival';
   /** Where players (re)appear: the shared spawn points, each team on its own side, or the first zombie away from the aliens. */
   spawns: 'shared' | 'team-sides' | 'zombie-apart';
-  /** How a round is won (rounds are not implemented yet: Free-for-All plays without a timer). */
+  /** How a round is won (Phase 3.15 implements `most-knockouts`: the highest score wins, ties share first place). */
   victory: 'most-knockouts' | 'team-knockouts' | 'all-converted-or-time';
   /** What a round's results would show. */
   results: 'individual' | 'team' | 'survivors';
@@ -52,7 +54,7 @@ export interface ModeDefinition {
   available: boolean;
   /** Players in a room: the fewest to start, the most allowed, and the default capacity. */
   players: { min: number; max: number; default: number };
-  /** Default round length (s). Metadata only in this phase: there are no timed rounds yet. */
+  /** Default round length (s; one of ROUND_DURATIONS in shared/rounds.ts). */
   roundSeconds: number;
   /** Power-ups in this mode: on or off, and which collectible kinds appear ('all' = the server's choice). */
   powerups: { enabled: boolean; kinds: 'all' | readonly CollectibleKind[] };

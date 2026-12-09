@@ -75,9 +75,24 @@ export class RoomClient {
     return this.request((ack) => this.socket.emit('room:start', solo ? { solo: true } : {}, ack));
   }
 
-  /** Host: ends the game for everyone; the room goes back to its lobby. */
+  /** Host: everyone back to the room's lobby (from the results; before or during a round it cancels the round). */
   end(): Promise<RoomReply> {
     return this.request((ack) => this.socket.emit('room:end', ack));
+  }
+
+  /** Our page shows round `id`'s world (Phase 3.15): the countdown waits for this. */
+  loaded(id: number): void {
+    if (this.socket.connected) this.socket.emit('round:loaded', id);
+  }
+
+  /** Host: ends the active round now, with results. */
+  endRound(): Promise<RoomReply> {
+    return this.request((ack) => this.socket.emit('round:end', ack));
+  }
+
+  /** Host, from the results: Play Again. */
+  rematch(): Promise<RoomReply> {
+    return this.request((ack) => this.socket.emit('round:rematch', ack));
   }
 
   private request(send: (ack: (reply: RoomReply) => void) => void): Promise<RoomReply> {

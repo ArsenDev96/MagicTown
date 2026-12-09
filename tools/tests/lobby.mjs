@@ -70,7 +70,8 @@ function client(name, { session = 'lt' + rand(), look, quick } = {}) {
     s.on('room:state', (r) => { c.room = r; c.states.push(r); });
     s.on('room:host', (h) => c.hosts.push(h));
     s.on('room:error', (e) => c.errors.push(e));
-    s.on('world:init', (m) => { c.init = m; c.inits++; });
+    // Like a page (Phase 3.15): report this round's world as loaded, so its countdown can begin.
+    s.on('world:init', (m) => { c.init = m; c.inits++; if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
     s.on('connect_error', (e) => reject(new Error(`${name}: ${e.message}`)));
     s.once('room:state', () => resolve(c));
     // The server answers a request, then sends the room state it produced: wait for that state too
@@ -85,6 +86,8 @@ function client(name, { session = 'lt' + rand(), look, quick } = {}) {
     c.me = () => c.room?.members.find((m) => m.id === c.room.you) ?? null;
     c.member = (n) => c.room?.members.find((m) => m.name === n) ?? null;
     c.move = (x, y, z, yaw = 0) => s.emit('player:move', [++c.seq, x, y, z, yaw, 0, 0, 0]);
+    // Rounds (Phase 3.15): play begins after the countdown (moves and actions before GO are ignored).
+    c.active = (ms = 8000) => waitFor(() => c.room?.round?.state === 'active', ms);
     c.close = () => { s.disconnect(); clients.delete(c); };
   });
 }
@@ -251,8 +254,9 @@ head('8 host only');
   check('a guest cannot start', !r.ok && r.code === 'not-host', r.code);
   r = await G.req('room:end');
   check('a guest cannot end the game', !r.ok && r.code === 'not-host', r.code);
-  r = await H.req('room:settings', { name: 'Snow Fort', maxPlayers: 10, roundSeconds: 240 });
-  check('the host changes name, capacity and round length; everyone sees them', r.ok && (await waitFor(() => G.room.name === 'Snow Fort' && G.room.maxPlayers === 10 && G.room.roundSeconds === 240)));
+  // Phase 3.15: round lengths are 1, 3, 5, 10, 15 minutes or unlimited (4 minutes was used here before).
+  r = await H.req('room:settings', { name: 'Snow Fort', maxPlayers: 10, roundSeconds: 180 });
+  check('the host changes name, capacity and round length; everyone sees them', r.ok && (await waitFor(() => G.room.name === 'Snow Fort' && G.room.maxPlayers === 10 && G.room.roundSeconds === 180)));
   r = await H.req('room:settings', { mode: 'infection' });
   check('switching to a coming-soon mode refused', !r.ok && r.code === 'mode-unavailable' && H.room.mode === 'free-for-all', r.code);
   r = await H.req('room:settings', { hostId: G.room.you, phase: 'playing' });
@@ -295,6 +299,7 @@ head('10 start Free-for-All');
   check('the game is the Free-for-All world: power-ups and each other only',
     H.init?.powerups.length > 0 && H.init.players.map((p) => p.name).join() === '' && G.init?.players.map((p) => p.name).join() === 'Hosty', `${H.init?.players.map((p) => p.name)} | ${G.init?.players.map((p) => p.name)}`);
   check('the room keeps its players in the lobby view (in game)', H.room.members.length === 2);
+  await H.active(); // Phase 3.15: the countdown
 }
 
 head('16 simultaneous rooms');
@@ -308,6 +313,7 @@ await Q.req('room:ready', true);
 r = await P.req('room:start', {});
 check('a second room starts while the first is playing', r.ok && (await waitFor(() => P.inits === 1 && Q.inits === 1, 5000)) && ROOM2 !== ROOM1);
 check('the first room is still playing', H.room.phase === 'playing' && G.room.phase === 'playing');
+await P.active();
 
 head('17 no cross-room visibility');
 {
@@ -547,14 +553,14 @@ let code = '';
   await A.press('#lb-create-name', 'Tab');
   await A.click('#lb-create-fields .lb-step[aria-label="More players"]');
   await A.click('#lb-create-fields .lb-step[aria-label="More players"]');
-  await A.selectOption('#lb-create-duration', '240');
+  await A.selectOption('#lb-create-duration', '180');
   check('stepper raises the capacity', (await A.inputValue('#lb-create-max')) === '10');
   await shot(A, '03-create.png');
   await A.click('#lb-create-go');
   check('room created: the waiting lobby', await waitL(A, () => window.koreez.lobby().screen === 'room'));
   const l = await L(A);
   code = l.room?.code ?? '';
-  check('room has the chosen settings', l.room?.name === 'Snowball Alley' && l.room.maxPlayers === 10 && l.room.roundSeconds === 240 && l.room.mode === 'free-for-all', JSON.stringify(l.room && { n: l.room.name, m: l.room.maxPlayers, r: l.room.roundSeconds }));
+  check('room has the chosen settings', l.room?.name === 'Snowball Alley' && l.room.maxPlayers === 10 && l.room.roundSeconds === 180 && l.room.mode === 'free-for-all', JSON.stringify(l.room && { n: l.room.name, m: l.room.maxPlayers, r: l.room.roundSeconds }));
   check('the code is shown', CODE_RE.test(code) && (await text(A, '#lb-room-code')) === code);
   check('count and mode shown', (await text(A, '#lb-count')) === '1 / 10' && /Free-for-All/.test(await text(A, '#lb-room-mode')));
   check('host: Start shown but disabled alone; solo button follows the server', l.start.shown && !l.start.enabled && l.solo === soloTesting);
@@ -645,6 +651,7 @@ head('10 start (UI)');
   const names = await A.evaluate(() => window.koreez.net().remotes.map((r) => r.name).sort().join());
   check('the game has exactly this room\'s players', names === 'Cosmo,Mabel,Zed', names);
   check('raw players are in the game too', (await waitFor(() => C.inits === 1 && D.inits === 1, 3000)));
+  await C.active(); // Phase 3.15: the countdown
   check('the Free-for-All is the existing game: power-ups in town, scoreboard roster', await waitL(A, () => window.koreez.powerups().list.length > 0 && window.koreez.game().roster.length === 4, null, 4000));
   // B walks up to A for the picture.
   const me = await A.evaluate(() => window.koreez.net().you);

@@ -6,13 +6,15 @@
  *                                the Vite dev proxy (started for you by `npm run dev`)
  *
  * Rooms (Phase 3.14): players meet in isolated rooms (server/rooms.ts); each playing room runs its
- * own game world (server/world.ts) in this one process.
+ * own game world (server/world.ts) in this one process. Rounds (Phase 3.15): each playing room's
+ * round controller (server/round.ts) runs its countdown, timer, results and rematches.
  *
  * Environment: PORT, HOST (default 0.0.0.0), MP_PORT (dev),
  * MAX_PLAYERS (connected pages on the whole server, default 64),
  * MAX_ROOMS (rooms open at once, default 32; each holds 2–16 players, set by its host),
  * ROOM_CLEANUP_MS (a room with nobody connected closes after this long, default 60000),
- * SOLO_TESTING (1 = hosts may start alone and `?quickplay` works; on by default with --dev, 0 turns it off),
+ * SOLO_TESTING (1 = hosts may start alone, `?quickplay` works and the short test round lengths
+ *   of shared/rounds.ts are accepted; on by default with --dev, 0 turns it off),
  * MAX_POWERUPS (power-ups lying in each room's town at once, default from shared/powerups.ts),
  * POWERUP_KINDS (testing: only these collectible kinds appear, e.g. "flame,mystery"; default all),
  * FLAME_RANGE (the Flame Blaster's tagging reach in m, for balancing; default from shared/powerups.ts).
@@ -226,6 +228,10 @@ io.on('connection', (socket) => {
   socket.on('room:settings', (settings, ack) => lobby.settings(conn, settings, ack));
   socket.on('room:start', (options, ack) => lobby.start(conn, options, ack));
   socket.on('room:end', (ack) => lobby.end(conn, ack));
+  // Rounds (Phase 3.15).
+  socket.on('round:loaded', (id) => lobby.roundLoaded(conn, id));
+  socket.on('round:end', (ack) => lobby.endRound(conn, ack));
+  socket.on('round:rematch', (ack) => lobby.rematch(conn, ack));
 
   // Gameplay: only for a player in their own room's running world. Anything else is ignored, so a
   // message can never act on another room.

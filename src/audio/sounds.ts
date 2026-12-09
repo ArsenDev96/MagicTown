@@ -335,6 +335,69 @@ export const SOUNDS = {
     },
   }),
 
+  // --- Rounds (Phase 3.15): countdown, start, final-time warnings, the end and the winners. ----
+  'round-tick': def({
+    duration: 0.45, variants: 1, gain: 0.42, max: 2, priority: 5, pitch: 0, vary: 0,
+    render(ctx, out) {
+      // A soft wooden "tock" with a small bell on top: 3, 2, 1.
+      tone(ctx, out, 0, { freq: midiHz(74), freqTo: midiHz(72), glide: 0.05, gain: 0.45, attack: 0.003, hold: 0.03, decay: 0.09, type: 'triangle' });
+      bell(ctx, out, 0, midiHz(86), 0.22, 0.25, [[1, 1], [2.76, 0.15]]);
+      thump(ctx, out, 0, 220, 0.25, 0.03);
+    },
+  }),
+  'round-go': def({
+    duration: 1.2, variants: 1, gain: 0.5, max: 1, priority: 6, pitch: 0, vary: 0,
+    render(ctx, out, _v, r) {
+      // GO!: a rising swoosh into a bright major chord.
+      whoosh(ctx, out, 0, 500, 3800, 0.28, 0.5, r);
+      tone(ctx, out, 0, { freq: midiHz(67), freqTo: midiHz(79), glide: 0.14, gain: 0.3, attack: 0.01, hold: 0.06, decay: 0.08, type: 'triangle' });
+      [79, 83, 86, 91].forEach((m, i) => bell(ctx, out, 0.16 + i * 0.012, midiHz(m), 0.26, 0.75, [[1, 1], [2, 0.25], [3, 0.08]], (i - 1.5) * 0.25));
+      sparkle(ctx, out, 0.22, [91, 95, 98], 0.05, 0.14, r);
+    },
+  }),
+  'round-warning': def({
+    duration: 0.8, variants: 2, gain: 0.42, max: 1, priority: 5, pitch: 0, vary: 0,
+    render(ctx, out, v) {
+      // 30 seconds left: two calm chimes. 10 seconds left: three quicker, higher ones.
+      const notes = v === 0 ? [79, 74] : [84, 79, 84];
+      const step = v === 0 ? 0.2 : 0.13;
+      notes.forEach((m, i) => {
+        bell(ctx, out, i * step, midiHz(m), 0.32, 0.35, [[1, 1], [2.01, 0.3], [3.02, 0.1]]);
+        tone(ctx, out, i * step, { freq: midiHz(m - 12), gain: 0.16, attack: 0.005, hold: 0.04, decay: 0.08, type: 'triangle' });
+      });
+    },
+  }),
+  'round-end': def({
+    duration: 1.3, variants: 1, gain: 0.46, max: 1, priority: 6, pitch: 0, vary: 0,
+    render(ctx, out) {
+      // Time's up: a cartoon slide whistle going down, and two soft drum taps.
+      tone(ctx, out, 0, { freq: 1250, freqTo: 420, glide: 0.75, gain: 0.32, attack: 0.03, hold: 0.62, decay: 0.12, vibrato: [7, 0.012] });
+      thump(ctx, out, 0.82, 150, 0.55, 0.07);
+      thump(ctx, out, 0.98, 110, 0.6, 0.1);
+    },
+  }),
+  'round-victory': def({
+    duration: 2.0, variants: 1, gain: 0.48, max: 1, priority: 6, pitch: 0, vary: 0,
+    render(ctx, out, _v, r) {
+      // A little fanfare: up the major arpeggio, then the chord ringing with sparkles.
+      [67, 72, 76].forEach((m, i) => tone(ctx, out, i * 0.12, { freq: midiHz(m), gain: 0.32, attack: 0.008, hold: 0.07, decay: 0.05, type: 'triangle' }));
+      tone(ctx, out, 0.36, { freq: midiHz(79), gain: 0.34, attack: 0.01, hold: 0.42, decay: 0.3, type: 'triangle', vibrato: [5.5, 0.006] });
+      [72, 76, 79, 84].forEach((m, i) => bell(ctx, out, 0.36 + i * 0.015, midiHz(m), 0.22, 1.1, [[1, 1], [2, 0.3], [3, 0.1]], (i - 1.5) * 0.3));
+      sparkle(ctx, out, 0.5, [88, 91, 96, 100], 0.09, 0.16, r);
+    },
+  }),
+  'round-shared': def({
+    duration: 2.1, variants: 1, gain: 0.46, max: 1, priority: 6, pitch: 0, vary: 0,
+    render(ctx, out, _v, r) {
+      // Shared first place: two voices climbing together in thirds, meeting on one chord.
+      const a = [67, 69, 71, 72], b = [64, 65, 67, 69];
+      a.forEach((m, i) => tone(ctx, out, i * 0.14, { freq: midiHz(m), gain: 0.24, attack: 0.008, hold: 0.08, decay: 0.05, type: 'triangle' }));
+      b.forEach((m, i) => tone(ctx, out, i * 0.14 + 0.07, { freq: midiHz(m), gain: 0.22, attack: 0.008, hold: 0.07, decay: 0.05, type: 'triangle' }));
+      [72, 76, 79, 81].forEach((m, i) => bell(ctx, out, 0.62 + i * 0.02, midiHz(m), 0.2, 1.1, [[1, 1], [2, 0.25], [3, 0.08]], i % 2 ? 0.35 : -0.35));
+      sparkle(ctx, out, 0.75, [86, 91, 93], 0.1, 0.14, r);
+    },
+  }),
+
   // --- Ambience one-shots (played on the ambience channel). ---------------------------------
   'bird-chirp': def({
     duration: 1.4, variants: 5, gain: 0.3, max: 2, bus: 'ambience', pitch: 0.08, rate: 24000,

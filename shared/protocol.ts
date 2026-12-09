@@ -36,7 +36,11 @@
  *                    room:ready     boolean, ack       you are (not) ready
  *                    room:settings  partial settings, ack  host: change mode, capacity, round length, name
  *                    room:start     { solo? }, ack     host: start the game
- *                    room:end       ack                host: end the game, everyone back to the room's lobby
+ *                    room:end       ack                host: everyone back to the room's lobby (from the results: Return
+ *                                                       to Lobby; before or during a round: the round is cancelled)
+ *                    round:loaded   number             your page shows round `id`'s world (Phase 3.15): the countdown waits for it
+ *                    round:end      ack                host: end the active round now, with results (Phase 3.15)
+ *                    round:rematch  ack                host, from the results: Play Again (a new round, same room)
  *   Every room request is answered through its acknowledgement (RoomReply); a request sent without
  *   one gets room:error on failure. The new state itself always arrives as room:state.
  *
@@ -89,6 +93,14 @@
  * range. Everyone draws the flight from snowball:thrown; misses end on their own at `stop`. Anything
  * invalid, too fast, out of reach or without snowballs is ignored; a refused throw or refill is answered
  * with the sender's real count (snowball:count) so its page never drifts.
+ *
+ * Rounds (Phase 3.15, shared/rounds.ts, server/round.ts): a playing room's state carries its round
+ * (RoomView.round): id, state (loading, countdown, active, results, returning), length, server
+ * timestamps for the start and end, how it ended, and the final standings. It is sent with every
+ * transition only, never as a ticking clock: pages count down from the timestamps themselves. Each
+ * round has its own world (a new world:init at every start and rematch), and outside the active
+ * state that world ignores movement and every gameplay action, so nothing scores before GO or after
+ * the end.
  *
  * Rooms (Phase 3.14, shared/rooms.ts, server/rooms.ts): the page connects when the player leaves
  * the character screen and starts in no room (room:state null). Creating or joining a room puts it
@@ -269,6 +281,9 @@ export interface ClientToServerEvents {
   'room:settings': (settings: Partial<RoomSettings>, ack: RoomAck) => void;
   'room:start': (options: { solo?: boolean }, ack: RoomAck) => void;
   'room:end': (ack: RoomAck) => void;
+  'round:loaded': (id: number) => void;
+  'round:end': (ack: RoomAck) => void;
+  'round:rematch': (ack: RoomAck) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------

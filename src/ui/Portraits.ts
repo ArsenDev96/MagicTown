@@ -14,7 +14,7 @@ import {
   type ShaderMaterial,
   type WebGLRenderer,
 } from 'three';
-import type { Look } from '../../shared/cosmetics.ts';
+import type { Look, SpeciesId } from '../../shared/cosmetics.ts';
 import { PlayerCharacter } from '../character/PlayerCharacter';
 import { createPlayerState, NO_SWING } from '../character/PlayerState';
 import { backdropMaterial } from './CharacterPreview';
@@ -41,6 +41,21 @@ export interface PortraitSpec {
   colors: [string, string, string];
   /** 'full': whole characters (mode cards); 'head': head and shoulders (avatars). */
   framing?: 'full' | 'head';
+}
+
+/** Avatar backdrops per species (the customization preview's colours). */
+const AVATAR_COLORS: Record<SpeciesId, [string, string, string]> = {
+  alien: ['#fff1c4', '#dcfff1', '#8de8d0'],
+  zombie: ['#ffe2c6', '#f1e9ff', '#c4b0ff'],
+};
+
+/** A player's avatar (head and shoulders), as the lobby and the round results show it: its cache key and picture. */
+export function avatarKey(look: Look): string {
+  return 'av:' + Object.values(look).join(',');
+}
+
+export function avatarSpec(look: Look, size = 72): PortraitSpec {
+  return { width: size, height: size, framing: 'head', colors: AVATAR_COLORS[look.species], figures: [{ look, x: 0, yaw: 0.3 }] };
 }
 
 interface Job {

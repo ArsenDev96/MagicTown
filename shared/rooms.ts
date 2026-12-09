@@ -9,14 +9,15 @@
  * Lifecycle
  *   waiting   the lobby: players join, get ready; the host changes settings and starts
  *   starting  the host pressed Start: a short moment (ROOM_STARTING_MS) before the world opens
- *   playing   the game runs (Free-for-All: the existing arcade rules, no timer). Players can join
- *             if the mode allows it; the host can send everyone back to `waiting`
+ *   playing   a round is on (Phase 3.15, shared/rounds.ts): loading → countdown → active →
+ *             results → returning, with Play Again starting a new round in the same room. Players
+ *             can join if the mode allows it; the host can send everyone back to `waiting`
  *   closed    the room is gone (empty for the cleanup period); its code no longer works
- * Reserved for timed rounds (not used yet): countdown, round-active, results.
  */
 
 import type { LookWire } from './cosmetics.ts';
 import { DEFAULT_MODE, isModeId, MODES, type ModeDefinition, type ModeId } from './modes.ts';
+import { isRoundDuration, ROUND_DURATIONS, roundLabel, type RoundView } from './rounds.ts';
 
 // --- Room codes ---------------------------------------------------------------------------
 
@@ -41,8 +42,6 @@ export function normalizeRoomCode(raw: unknown): string | null {
 /** Room capacity limits (each mode narrows them: shared/modes.ts). */
 export const ROOM_PLAYERS_MIN = 2;
 export const ROOM_PLAYERS_MAX = 16;
-/** Round lengths the host can choose (minutes). Metadata only in this phase: no round timer runs. */
-export const ROUND_MINUTES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20] as const;
 export const ROOM_NAME_MAX = 24;
 /** How long the room stays in `starting` before the game opens (ms). */
 export const ROOM_STARTING_MS = 1200;
@@ -51,7 +50,7 @@ export interface RoomSettings {
   mode: ModeId;
   /** Capacity: mode minimum … mode maximum (2–16). */
   maxPlayers: number;
-  /** Round length (s), one of ROUND_MINUTES. Stored and shown; not enforced yet. */
+  /** Round length (s): one of ROUND_DURATIONS (0 = unlimited; test servers also ROUND_TEST_DURATIONS). */
   roundSeconds: number;
   /** Display name ('' = the server names it after the host). */
   name: string;
@@ -80,8 +79,9 @@ export type SettingsResult = { ok: true; settings: RoomSettings } | { ok: false;
 /**
  * Validates room settings sent by a client: `raw` fields override `base` (a partial update keeps the
  * rest). Capacity must fit the mode and hold the players already in the room (`present`).
+ * `testRounds`: also accept the short test round lengths (development and test servers only).
  */
-export function parseRoomSettings(raw: unknown, base: RoomSettings, present = 0): SettingsResult {
+export function parseRoomSettings(raw: unknown, base: RoomSettings, present = 0, testRounds = false): SettingsResult {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return fail('bad-settings', 'Those room settings are not valid.');
   const r = raw as Record<string, unknown>;
   const out: RoomSettings = { ...base };
@@ -102,8 +102,8 @@ export function parseRoomSettings(raw: unknown, base: RoomSettings, present = 0)
   }
   if (out.maxPlayers < present) return fail('bad-settings', `There are already ${present} players in the room.`);
   if (r.roundSeconds !== undefined) {
-    if (typeof r.roundSeconds !== 'number' || !(ROUND_MINUTES as readonly number[]).includes(r.roundSeconds / 60)) {
-      return fail('bad-settings', `Round length must be one of ${ROUND_MINUTES.join(', ')} minutes.`);
+    if (!isRoundDuration(r.roundSeconds, testRounds)) {
+      return fail('bad-settings', `Round length must be one of ${ROUND_DURATIONS.map(roundLabel).join(', ')}.`);
     }
     out.roundSeconds = r.roundSeconds;
   } else if (r.mode !== undefined && r.mode !== base.mode) {
@@ -121,9 +121,7 @@ const fail = (error: RoomErrorCode, message: string): SettingsResult => ({ ok: f
 
 // --- State sent to the room's players -------------------------------------------------------
 
-export type RoomPhase = 'waiting' | 'starting' | 'playing' | 'closed' | 'countdown' | 'round-active' | 'results';
-/** Phases kept for timed rounds in a later phase; never entered yet. */
-export const RESERVED_PHASES: readonly RoomPhase[] = ['countdown', 'round-active', 'results'];
+export type RoomPhase = 'waiting' | 'starting' | 'playing' | 'closed';
 
 export interface RoomMemberView {
   /** Server-assigned player id (a new one after a reconnect, like in the game). */
@@ -155,6 +153,8 @@ export interface RoomView {
   members: RoomMemberView[];
   /** The server allows the host to start alone (development and test servers only). */
   soloTesting: boolean;
+  /** The round being played (Phase 3.15): set while `playing`, null otherwise. */
+  round: RoundView | null;
 }
 
 /** The host changed (left or dropped): the new host's id and name, and who held it before. Not sent for a new room's first host. */
