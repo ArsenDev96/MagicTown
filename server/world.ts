@@ -1,0 +1,842 @@
+/**
+ * One room's game world (Phase 3.14): the knockout game, power-ups, snowmen and snowballs of
+ * Phases 3.1–3.10, unchanged in their rules, but with all state belonging to one room. Every
+ * playing room has its own GameWorld; the server process, the Socket.IO server and all
+ * configuration are shared. Messages go only to the sockets in this world's channel, and every
+ * check (tags, pickups, hits) looks only at this world's players, so nothing crosses rooms.
+ *
+ * The world knows nothing about lobbies: server/rooms.ts adds and removes players (on start, join,
+ * leave, disconnect) and calls dispose() when the room's game ends or the room closes.
+ */
+import type { Server, Socket } from 'socket.io';
+import { LOOK_MIN_INTERVAL_MS, type LookWire } from '../shared/cosmetics.ts';
+import type { ModeDefinition } from '../shared/modes.ts';
+import { POWERUP_POINTS } from '../shared/powerup-points.ts';
+import {
+  ABILITY_INDEX,
+  ABILITY_KINDS,
+  COLLECTIBLES,
+  COLLECTIBLE_KINDS,
+  POWERUPS,
+  flameFront,
+  parseCollect,
+  type AbilityKind,
+  type AbilityTimes,
+  type CollectibleKind,
+} from '../shared/powerups.ts';
+import {
+  MAX_MOVES_PER_SECOND,
+  MOVE_BURST,
+  RESPAWN_MS,
+  SPAWN_POINTS,
+  SPAWN_PROTECTION_MS,
+  SWING_IMPACT_MS,
+  SWING_MIN_INTERVAL_MS,
+  TAG_HALF_ANGLE,
+  TAG_RANGE,
+  parseMove,
+  parseSwing,
+  wrapAngle,
+  type ClientToServerEvents,
+  type CollectibleMessage,
+  type KnockoutMessage,
+  type LookMessage,
+  type MovedMessage,
+  type PlayerId,
+  type PlayerInfo,
+  type RefilledMessage,
+  type RespawnMessage,
+  type ServerToClientEvents,
+  type SnowHitMessage,
+  type SnowmanMessage,
+  type SwungMessage,
+  type TakenMessage,
+  type ThrownMessage,
+} from '../shared/protocol.ts';
+import { RESPAWN_POINTS } from '../shared/respawn-points.ts';
+import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
+import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
+import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
+
+export type GameServer = Server<ClientToServerEvents, ServerToClientEvents>;
+export type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+
+/** Server-wide gameplay configuration (environment variables), the same for every room. */
+export interface WorldConfig {
+  /** Power-ups lying in the town at once (MAX_POWERUPS). */
+  maxPowerups: number;
+  /** Testing aid (POWERUP_KINDS): only these collectible kinds appear; empty = all. */
+  onlyKinds: readonly CollectibleKind[];
+  /** Flame Blaster tagging reach (FLAME_RANGE), sent to clients so the visible flame matches. */
+  flameRange: number;
+}
+
+/** A player entering the world, as the room knows them (name already unique within the room). */
+export interface Entrant {
+  id: PlayerId;
+  name: string;
+  session: string | null;
+  look: LookWire;
+  socket: GameSocket;
+  /** Position to continue from (a page reconnecting during the game), or null for a spawn point. */
+  resume: [number, number, number, number] | null;
+}
+
+export interface PlayerRecord {
+  info: PlayerInfo;
+  session: string | null;
+  socket: GameSocket;
+  tokens: number;
+  tokensAt: number;
+  dropped: number;
+  /** When the last swing was accepted (ms). */
+  swingAt: number;
+  /** Knockout game: when a knocked-out player respawns (ms, 0 = in play) and protection end (ms). */
+  respawnAt: number;
+  protectUntil: number;
+  respawnTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Power-ups (Phase 3.5): when each ability ends (ms; [speed, jump, shield, flame]; 0 = not active). */
+  abilityUntil: AbilityTimes;
+  /**
+   * Flame Blaster flame (Phase 3.6.1): when the current flame started growing and when it goes
+   * out (ms), the latest click's wall reach (m), whether that click already tagged, and the
+   * timer that checks it.
+   */
+  flameFrom: number;
+  flameUntil: number;
+  flameReach: number;
+  flameTagged: boolean;
+  flameTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Appearance changes (Phase 3.8): when the last one was relayed (ms), the newest change waiting
+   * for the rate limit (validated), and the timer that relays it.
+   */
+  lookAt: number;
+  lookPending: LookWire | null;
+  lookTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Snowballs (Phase 3.10; the count itself is `info.snow`): last throw counter seen, when the last throw and refill were accepted (ms). */
+  throwSeq: number;
+  throwAt: number;
+  refillAt: number;
+}
+
+/** What a page keeps when it drops and reconnects (or refreshes) within the reconnect window. */
+interface Reservation {
+  ko: number;
+  out: number;
+  /** Still knocked out until then (ms; 0 = was in play). */
+  respawnAt: number;
+  /** Ability end times (ms): they keep running while away, so a reconnect never extends them. */
+  abilityUntil: AbilityTimes;
+  /** Snowballs carried (Phase 3.10): kept, like the scores. */
+  snow: number;
+  until: number;
+}
+
+interface Collectible {
+  id: number;
+  kind: CollectibleKind;
+  /** Index into POWERUP_POINTS. */
+  spot: number;
+}
+
+/** A snowball in flight. Its path: from the thrower's feet (ox, oy, oz) offset to the throwing hand, along (dx, dz). */
+interface Flight {
+  id: number;
+  owner: PlayerRecord;
+  seq: number;
+  ox: number; oy: number; oz: number;
+  yaw: number;
+  /** Start of the path line (the hand's side offset applied) and its direction (unit). */
+  bx: number; bz: number;
+  dx: number; dz: number;
+  /** Metres along the path where it ends (wall or ground, as the thrower's page measured it; at most the range). */
+  stop: number;
+  /** When the throw arrived and when the snowball leaves the hand (ms). */
+  thrownAt: number;
+  releaseAt: number;
+  /** Metres along the path already checked for hits. */
+  s: number;
+}
+
+type SpawnSpot = (typeof RESPAWN_POINTS)[number];
+
+const SHIELD = ABILITY_INDEX.shield;
+const FLAME = ABILITY_INDEX.flame;
+
+export class GameWorld {
+  readonly players = new Map<PlayerId, PlayerRecord>();
+  /** Socket.IO room holding exactly this world's sockets. */
+  readonly channel: string;
+  private readonly reservations = new Map<string, Reservation>();
+  private readonly collectibles = new Map<number, Collectible>();
+  private nextCollectibleId = 1;
+  /** Snowmen (Phase 3.9.5): when each one was knocked over (Date.now()); decoration only, no score. */
+  private readonly snowmanFell = new Map<number, number>();
+  private readonly flights = new Map<number, Flight>();
+  private nextFlightId = 1;
+  private flightTimer: ReturnType<typeof setInterval> | undefined;
+  /** Pending power-up respawns, cancelled by dispose(). */
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private disposed = false;
+  private readonly io: GameServer;
+  /** Room code, for logs. */
+  private readonly label: string;
+  private readonly cfg: WorldConfig;
+  /** How long a dropped page's scores are kept (ms). */
+  private readonly reservationMs: number;
+  private readonly maxPowerups: number;
+  /** Collectible kinds that appear: the mode's, narrowed by POWERUP_KINDS. */
+  private readonly kinds: readonly CollectibleKind[];
+
+  constructor(io: GameServer, code: string, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number) {
+    this.io = io;
+    this.label = code;
+    this.channel = `world:${code}`;
+    this.cfg = cfg;
+    this.reservationMs = reservationMs;
+    this.maxPowerups = mode.powerups.enabled ? cfg.maxPowerups : 0;
+    const modeKinds = mode.powerups.kinds === 'all' ? COLLECTIBLE_KINDS : mode.powerups.kinds;
+    const only = cfg.onlyKinds.filter((k) => modeKinds.includes(k));
+    this.kinds = only.length ? only : modeKinds;
+    // Power-ups lie in the town from the start, waiting for players.
+    for (let i = 0; i < this.maxPowerups; i++) this.spawnCollectible();
+  }
+
+  private emit<E extends keyof ServerToClientEvents>(event: E, ...args: Parameters<ServerToClientEvents[E]>): void {
+    this.io.to(this.channel).emit(event, ...args);
+  }
+
+  /** Everyone in this world except `rec`. */
+  private others(rec: PlayerRecord) {
+    return rec.socket.to(this.channel);
+  }
+
+  private log(text: string): void {
+    console.log(`[mp ${this.label}] ${text}`);
+  }
+
+  get size(): number {
+    return this.players.size;
+  }
+
+  // --- Entering and leaving ---------------------------------------------------------------
+
+  /**
+   * Puts a player in the world: their page gets world:init, everyone else player:joined. A page
+   * coming back within the reconnect window keeps its scores, abilities, snowballs and knockout.
+   */
+  add(e: Entrant): PlayerRecord {
+    const now = Date.now();
+    let reserved: Reservation | undefined;
+    if (e.session) {
+      reserved = this.reservations.get(e.session);
+      this.reservations.delete(e.session);
+      if (reserved && reserved.until < now) reserved = undefined;
+    }
+    const spawn = e.resume ? { x: e.resume[0], z: e.resume[2], yaw: e.resume[3] } : this.pickSpawn(e.id);
+    const info: PlayerInfo = {
+      id: e.id,
+      name: e.name,
+      look: e.look,
+      seq: -1,
+      x: spawn.x,
+      y: e.resume ? e.resume[1] : 0,
+      z: spawn.z,
+      yaw: spawn.yaw,
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      swing: -1,
+      ko: reserved?.ko ?? 0,
+      out: reserved?.out ?? 0,
+      down: 0,
+      protect: 0,
+      abilities: [0, 0, 0, 0],
+      // Snowballs carried before a refresh or a dropped connection are kept (none if knocked out meanwhile).
+      snow: reserved && reserved.respawnAt === 0 ? Math.min(SNOWBALLS.capacity, reserved.snow) : 0,
+    };
+    const others = [...this.players.values()].map((p) => wire(p, now));
+    const rec: PlayerRecord = {
+      info, session: e.session, socket: e.socket, tokens: MOVE_BURST, tokensAt: now, dropped: 0, swingAt: 0,
+      respawnAt: 0, protectUntil: 0, respawnTimer: undefined,
+      flameFrom: 0, flameUntil: 0, flameReach: 0, flameTagged: false, flameTimer: undefined,
+      lookAt: 0, lookPending: null, lookTimer: undefined,
+      throwSeq: -1, throwAt: 0, refillAt: 0,
+      // Abilities picked up before a refresh or a dropped connection keep their original end times.
+      abilityUntil: reserved ? [...reserved.abilityUntil] : [0, 0, 0, 0],
+    };
+    this.players.set(e.id, rec);
+    // Knocked out when the page dropped: still out for the rest of the countdown, then a normal
+    // respawn (straight away if the countdown already ran out while disconnected).
+    if (reserved && reserved.respawnAt > 0) {
+      rec.respawnAt = Math.max(reserved.respawnAt, now + 1);
+      this.scheduleRespawn(rec);
+    }
+    e.socket.join(this.channel);
+    e.socket.emit('world:init', {
+      you: wire(rec, now),
+      players: others,
+      count: this.players.size,
+      powerups: [...this.collectibles.values()].map(collectibleMessage),
+      flameRange: this.cfg.flameRange,
+      snowmen: this.activeSnowmen(now),
+      snowballs: this.activeFlights(now),
+    });
+    this.others(rec).emit('player:joined', wire(rec, now));
+    this.emit('world:count', this.players.size);
+    this.log(`+ ${info.name} (#${e.id}${e.resume ? ', resumed' : ''}${reserved ? ', returning' : ''}), ${this.players.size} in game`);
+    return rec;
+  }
+
+  /**
+   * Takes a player out (left the room, the game ended for them, or their page dropped). With
+   * `reserve`, their scores and timers are kept for a page coming back with the same session.
+   */
+  remove(rec: PlayerRecord, reserve: boolean, reason: string): void {
+    if (this.players.get(rec.info.id) !== rec) return;
+    this.players.delete(rec.info.id);
+    clearTimeout(rec.respawnTimer);
+    clearTimeout(rec.lookTimer);
+    clearTimeout(rec.flameTimer);
+    rec.flameTimer = undefined;
+    const info = rec.info;
+    if (reserve && rec.session) {
+      this.reservations.set(rec.session, {
+        ko: info.ko, out: info.out, respawnAt: rec.respawnAt, abilityUntil: [...rec.abilityUntil],
+        snow: info.snow ?? 0, until: Date.now() + this.reservationMs,
+      });
+    }
+    rec.socket.leave(this.channel);
+    this.emit('player:left', info.id);
+    this.emit('world:count', this.players.size);
+    this.log(`- ${info.name} (#${info.id}, ${reason}), ${this.players.size} in game`);
+  }
+
+  /** Ends the world: everyone leaves its channel and every timer stops. The room decides what players see next. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const rec of this.players.values()) {
+      clearTimeout(rec.respawnTimer);
+      clearTimeout(rec.lookTimer);
+      clearTimeout(rec.flameTimer);
+      rec.socket.leave(this.channel);
+    }
+    this.players.clear();
+    this.reservations.clear();
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+    clearInterval(this.flightTimer);
+    this.flightTimer = undefined;
+    this.flights.clear();
+    this.collectibles.clear();
+    this.snowmanFell.clear();
+  }
+
+  /** The appearance a page has asked for (waiting for the relay's rate limit) or wears now. */
+  lookOf(rec: PlayerRecord): LookWire {
+    return rec.lookPending ?? rec.info.look;
+  }
+
+  private pickSpawn(id: number): { x: number; z: number; yaw: number } {
+    // First spawn point with nobody standing on it (by last known position).
+    for (const s of SPAWN_POINTS) {
+      let free = true;
+      for (const p of this.players.values()) {
+        if (Math.hypot(p.info.x - s.x, p.info.z - s.z) < 1.2) { free = false; break; }
+      }
+      if (free) return s;
+    }
+    return SPAWN_POINTS[(id - 1) % SPAWN_POINTS.length];
+  }
+
+  // --- Message handlers (the socket's player is in this world) ------------------------------
+
+  /**
+   * Token bucket shared by all player messages: tolerates bursts (e.g. the "stopped" update)
+   * but caps the sustained rate.
+   */
+  private takeToken(rec: PlayerRecord, now: number): boolean {
+    rec.tokens = Math.min(MOVE_BURST, rec.tokens + ((now - rec.tokensAt) / 1000) * MAX_MOVES_PER_SECOND);
+    rec.tokensAt = now;
+    if (rec.tokens < 1) {
+      if (++rec.dropped === 500) {
+        console.warn(`[mp ${this.label}] ${rec.info.name} (#${rec.info.id}) is flooding; disconnecting`);
+        rec.socket.disconnect(true);
+      }
+      return false;
+    }
+    rec.tokens -= 1;
+    return true;
+  }
+
+  private live(rec: PlayerRecord): boolean {
+    return !this.disposed && this.players.get(rec.info.id) === rec;
+  }
+
+  move(rec: PlayerRecord, payload: unknown): void {
+    if (!this.live(rec) || !this.takeToken(rec, Date.now())) return;
+    const info = rec.info;
+    const move = parseMove(payload);
+    if (!move || move[0] <= info.seq) return; // malformed or out of date
+    if (rec.respawnAt > 0) return; // knocked out: can't move until respawned
+    const [seq, x, y, z, yaw, vx, vz, vy] = move;
+    info.seq = seq; info.x = x; info.y = y; info.z = z; info.yaw = yaw; info.vx = vx; info.vz = vz; info.vy = vy;
+    const msg: MovedMessage = [info.id, seq, x, y, z, yaw, vx, vz, vy];
+    this.others(rec).emit('player:moved', msg);
+  }
+
+  swing(rec: PlayerRecord, payload: unknown): void {
+    const now = Date.now();
+    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    const info = rec.info;
+    const parsed = parseSwing(payload);
+    if (parsed === null) return;
+    const [swing, reach] = parsed;
+    // Duplicate/out of date, or faster than the cooldown allows.
+    if (swing <= info.swing || now - rec.swingAt < SWING_MIN_INTERVAL_MS) return;
+    if (rec.respawnAt > 0) return; // knocked out players can't swing
+    info.swing = swing;
+    rec.swingAt = now;
+    rec.protectUntil = 0; // swinging ends your own spawn protection (clients do the same on player:swung)
+    const msg: SwungMessage = [info.id, swing];
+    this.others(rec).emit('player:swung', msg);
+    // With the Flame Blaster (Phase 3.6) the same input puffs a magical flame instead of
+    // swinging the axe; the flame tags with its own, longer reach (Phase 3.6.1).
+    if (rec.abilityUntil[FLAME] > now) this.startFlame(rec, reach, now);
+    else setTimeout(() => this.resolveSwing(rec), SWING_IMPACT_MS);
+  }
+
+  /**
+   * Power-ups: the first valid request for a collectible wins it. Everything else is ignored without
+   * a reply: malformed ids, unknown or already collected ones, players knocked out or not yet
+   * placed, and players too far away by their last reported position.
+   */
+  collect(rec: PlayerRecord, payload: unknown): void {
+    const now = Date.now();
+    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    const info = rec.info;
+    const cid = parseCollect(payload);
+    if (cid === null || rec.respawnAt > 0 || info.seq < 0) return;
+    const c = this.collectibles.get(cid);
+    if (!c || !canReach(info, POWERUP_POINTS[c.spot])) return;
+    this.collectibles.delete(cid); // synchronous: a second request for it finds nothing
+    const ability: AbilityKind = c.kind === 'mystery' ? ABILITY_KINDS[Math.floor(Math.random() * ABILITY_KINDS.length)] : c.kind;
+    const durationMs = POWERUPS[ability].durationMs;
+    rec.abilityUntil[ABILITY_INDEX[ability]] = now + durationMs; // picking it up again restarts it; never stacks
+    const msg: TakenMessage = [cid, info.id, ability, durationMs];
+    this.emit('powerup:taken', msg);
+    this.scheduleCollectible(c.spot);
+    this.log(`${info.name} collected ${c.kind}${c.kind === 'mystery' ? ' → ' + ability : ''}`);
+  }
+
+  /**
+   * Appearance changes (Phase 3.8), already validated: relayed to the others at most once per
+   * LOOK_MIN_INTERVAL_MS. A faster change replaces the one waiting, so the newest always arrives
+   * and nothing piles up. Returns false if rate-limited (the change is then ignored).
+   */
+  look(rec: PlayerRecord, look: LookWire): boolean {
+    const now = Date.now();
+    if (!this.live(rec) || !this.takeToken(rec, now)) return false;
+    rec.lookPending = look;
+    if (rec.lookTimer) return true; // already waiting: it will relay this newer one
+    const wait = rec.lookAt + LOOK_MIN_INTERVAL_MS - now;
+    if (wait <= 0) this.applyLook(rec);
+    else rec.lookTimer = setTimeout(() => this.applyLook(rec), wait);
+    return true;
+  }
+
+  /**
+   * Snowmen (Phase 3.9.5): the first click on a standing snowman knocks it over for everyone in this
+   * world. Ignored without a reply while it is already down or rebuilding (no restart, nothing
+   * duplicated), from players not placed yet or knocked out, and from too far away (by the last
+   * reported position, with some slack for the time since). No score, no effect on the game.
+   */
+  snowmanHit(rec: PlayerRecord, payload: unknown): void {
+    const now = Date.now();
+    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    const info = rec.info;
+    const sid = parseSnowmanId(payload);
+    if (sid === null || rec.respawnAt > 0 || info.seq < 0) return;
+    const at = this.snowmanFell.get(sid);
+    if (at !== undefined && now - at < SNOWMAN_CYCLE_MS) return;
+    const spot = SNOWMAN_SPOTS[sid];
+    if (Math.hypot(info.x - spot.x, info.z - spot.z) > SNOWMAN.reach + 3) return;
+    this.snowmanFell.set(sid, now);
+    const msg: SnowmanMessage = [sid, 0];
+    this.emit('snowman:state', msg);
+  }
+
+  /**
+   * Snowballs (Phase 3.10). Refill: a placed player in play, near the supply point (by the last
+   * reported position, with some slack), not full, at most once per refillMinIntervalMs. Malformed
+   * payloads and unknown ids are ignored silently; any other refusal is answered with the real count.
+   */
+  refill(rec: PlayerRecord, payload: unknown): void {
+    const now = Date.now();
+    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    const info = rec.info;
+    const sid = parseSupplyId(payload, SNOWBALL_POINTS.length);
+    if (sid === null || info.seq < 0) return;
+    const spot = SNOWBALL_POINTS[sid];
+    const near = Math.hypot(info.x - spot.x, info.z - spot.z) <= SNOWBALLS.supplyReach + SNOWBALLS.supplySlack
+      && Math.abs(info.y - spot.y) <= SNOWBALLS.supplyRise + 0.3;
+    const snow = info.snow ?? 0;
+    if (rec.respawnAt > 0 || !near || snow >= SNOWBALLS.capacity || now - rec.refillAt < SNOWBALLS.refillMinIntervalMs) {
+      rec.socket.emit('snowball:count', snow);
+      return;
+    }
+    rec.refillAt = now;
+    info.snow = SNOWBALLS.capacity;
+    const msg: RefilledMessage = [info.id, sid, info.snow];
+    this.emit('snowball:refilled', msg);
+  }
+
+  /** Throw: a new throw counter, in play, at least one snowball, not faster than throwMinIntervalMs. */
+  throwSnowball(rec: PlayerRecord, payload: unknown): void {
+    const now = Date.now();
+    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    const info = rec.info;
+    const parsed = parseThrow(payload);
+    if (!parsed || info.seq < 0) return;
+    const [seq, yaw, stop] = parsed;
+    if (seq <= rec.throwSeq) return; // duplicate or out of date
+    rec.throwSeq = seq;
+    const snow = info.snow ?? 0;
+    if (rec.respawnAt > 0 || snow <= 0 || now - rec.throwAt < SNOWBALLS.throwMinIntervalMs) {
+      rec.socket.emit('snowball:count', snow);
+      return;
+    }
+    info.snow = snow - 1;
+    rec.throwAt = now;
+    rec.protectUntil = 0; // throwing ends your own spawn protection, like swinging (clients do the same)
+    this.emit('snowball:thrown', thrownMessage(this.launch(rec, seq, wrapAngle(yaw), stop, now), now));
+  }
+
+  // --- Appearance ------------------------------------------------------------------------
+
+  /**
+   * Relays a player's newest appearance change to everyone else in the world (Phase 3.8), unless
+   * it's what they already wear. Called at most once per LOOK_MIN_INTERVAL_MS per player.
+   */
+  private applyLook(rec: PlayerRecord): void {
+    rec.lookTimer = undefined;
+    const look = rec.lookPending;
+    rec.lookPending = null;
+    if (!look || !this.live(rec)) return;
+    if (look.every((v, i) => v === rec.info.look[i])) return;
+    rec.info.look = look;
+    rec.lookAt = Date.now();
+    const msg: LookMessage = [rec.info.id, look];
+    this.others(rec).emit('player:look', msg);
+  }
+
+  // --- Knockout game (Phase 3.1): the server decides tags, scores and respawns ---------
+
+  /** A random respawn spot with nobody in play within 6 m (any spot if all are busy). */
+  private pickRespawn(self: PlayerRecord): SpawnSpot {
+    const clear = RESPAWN_POINTS.filter((s) => {
+      for (const p of this.players.values()) {
+        if (p !== self && p.respawnAt === 0 && Math.hypot(p.info.x - s.x, p.info.z - s.z) < 6) return false;
+      }
+      return true;
+    });
+    const list = clear.length ? clear : RESPAWN_POINTS;
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  /** Puts a knocked-out player back in play at a random spot, with spawn protection. */
+  private respawn(rec: PlayerRecord): void {
+    clearTimeout(rec.respawnTimer);
+    if (!this.live(rec)) return;
+    const s = this.pickRespawn(rec);
+    const info = rec.info;
+    rec.respawnAt = 0;
+    rec.protectUntil = Date.now() + SPAWN_PROTECTION_MS;
+    rec.abilityUntil.fill(0); // already cleared by the tag; abilities never carry over a respawn
+    info.x = s.x; info.y = s.y; info.z = s.z; info.yaw = s.yaw; info.vx = 0; info.vz = 0; info.vy = 0;
+    const msg: RespawnMessage = [info.id, s.x, s.y, s.z, s.yaw, SPAWN_PROTECTION_MS];
+    this.emit('player:respawn', msg);
+  }
+
+  private scheduleRespawn(rec: PlayerRecord): void {
+    clearTimeout(rec.respawnTimer);
+    rec.respawnTimer = setTimeout(() => this.respawn(rec), Math.max(0, rec.respawnAt - Date.now()));
+  }
+
+  /**
+   * Runs at the swing's impact moment: tags the nearest other player in play, unprotected,
+   * within TAG_RANGE and inside the cone in front of the swinger (by the latest reported
+   * positions). One tag per swing.
+   */
+  private resolveSwing(rec: PlayerRecord): void {
+    if (!this.live(rec) || rec.respawnAt > 0) return;
+    const now = Date.now();
+    const a = rec.info;
+    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+    const minDot = Math.cos(TAG_HALF_ANGLE);
+    let best: PlayerRecord | null = null;
+    let bestD = TAG_RANGE;
+    for (const p of this.players.values()) {
+      if (p === rec || !taggable(p, now)) continue;
+      const dx = p.info.x - a.x, dz = p.info.z - a.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bestD || Math.abs(p.info.y - a.y) > 1.2) continue;
+      if (d > 0.3 && (dx * fx + dz * fz) / d < minDot) continue; // behind or beside the swinger
+      best = p;
+      bestD = d;
+    }
+    if (best) this.knockout(rec, best, now);
+  }
+
+  /**
+   * Flame Blaster (Phase 3.6.1): a click starts or continues the flame. A new flame grows from the
+   * nozzle like the visible one; clicking during a flame keeps it at its length. Each click can tag
+   * one player.
+   */
+  private startFlame(rec: PlayerRecord, reach: number, now: number): void {
+    if (now > rec.flameUntil) rec.flameFrom = now;
+    rec.flameUntil = now + POWERUPS.flame.puffMs;
+    // Without a reach (not sent) assume nothing in the way; never beyond the flame's range.
+    rec.flameReach = Math.min(this.cfg.flameRange, reach < 0 ? this.cfg.flameRange : reach);
+    rec.flameTagged = false;
+    if (!rec.flameTimer) rec.flameTimer = setTimeout(() => this.flameTick(rec), POWERUPS.flame.tickMs);
+  }
+
+  /** Checks a burning flame for a tag; reschedules itself until the flame goes out. */
+  private flameTick(rec: PlayerRecord): void {
+    rec.flameTimer = undefined;
+    const now = Date.now();
+    // Gone, knocked out, out of Flame Blaster time, or the flame went out: stop checking.
+    if (!this.live(rec) || rec.respawnAt > 0 || rec.abilityUntil[FLAME] <= now || now > rec.flameUntil) return;
+    if (!rec.flameTagged) {
+      const best = this.flameTarget(rec, Math.min(rec.flameReach, flameFront(now - rec.flameFrom, this.cfg.flameRange)), now);
+      if (best) {
+        rec.flameTagged = true; // this click has scored; the next click can tag again
+        this.knockout(rec, best, now);
+      }
+    }
+    rec.flameTimer = setTimeout(() => this.flameTick(rec), POWERUPS.flame.tickMs);
+  }
+
+  /**
+   * The nearest taggable player inside the flame: ahead of the player (centre to centre at most
+   * `reach`, along the flame's axis), within the flame's widening half-width of the axis, and at
+   * about the same height. Uses the latest reported positions, like the axe.
+   */
+  private flameTarget(rec: PlayerRecord, reach: number, now: number): PlayerRecord | null {
+    const f = POWERUPS.flame;
+    const a = rec.info;
+    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+    // The character's +x (the side the gadget is held on); the flame's axis is offset by nozzleSide.
+    const sx = Math.cos(a.yaw), sz = -Math.sin(a.yaw);
+    let best: PlayerRecord | null = null;
+    let bestD = Infinity;
+    for (const p of this.players.values()) {
+      if (p === rec || !taggable(p, now)) continue;
+      const dx = p.info.x - a.x, dz = p.info.z - a.z;
+      const ahead = dx * fx + dz * fz;
+      if (ahead <= 0 || ahead > reach || Math.abs(p.info.y - a.y) > f.maxRise) continue;
+      const side = Math.abs(dx * sx + dz * sz - f.nozzleSide);
+      if (side > f.halfWidth + f.widen * ahead || ahead >= bestD) continue;
+      best = p;
+      bestD = ahead;
+    }
+    return best;
+  }
+
+  /** `rec` tagged `best`: scores, the three-second respawn and the knockout message (axe, flame and snowball alike). */
+  private knockout(rec: PlayerRecord, best: PlayerRecord, now: number): void {
+    const a = rec.info;
+    const v = best.info;
+    a.ko++;
+    v.out++;
+    v.vx = 0; v.vz = 0; v.vy = 0;
+    v.snow = 0; // a knockout empties the snowball pockets (clients do the same on player:ko)
+    best.respawnAt = now + RESPAWN_MS;
+    best.protectUntil = 0;
+    best.abilityUntil.fill(0);
+    this.scheduleRespawn(best);
+    const msg: KnockoutMessage = [v.id, a.id, a.ko, v.out, RESPAWN_MS];
+    this.emit('player:ko', msg);
+    this.log(`${a.name} tagged ${v.name} (${a.ko} knockouts / ${v.out} times out)`);
+  }
+
+  // --- Power-ups (Phase 3.5): the server places them, accepts pickups and keeps the ability timers ---
+
+  private pickKind(): CollectibleKind {
+    const w = COLLECTIBLES.weights;
+    let total = 0;
+    for (const k of this.kinds) total += Math.max(0, w[k]);
+    let r = Math.random() * total;
+    for (const k of this.kinds) {
+      r -= Math.max(0, w[k]);
+      if (r < 0) return k;
+    }
+    return this.kinds[0] ?? 'mystery';
+  }
+
+  /**
+   * A random free spot (never one holding a power-up, and not `avoid`, the spot just emptied, unless
+   * nothing else is free). Preferred: away from other power-ups and from players in play; then
+   * just away from players; then anywhere free.
+   */
+  private pickSpot(avoid: number): number | null {
+    const used = new Set<number>();
+    for (const c of this.collectibles.values()) used.add(c.spot);
+    const quality = (i: number): number => {
+      const s = POWERUP_POINTS[i];
+      for (const p of this.players.values()) {
+        if (p.respawnAt === 0 && Math.hypot(p.info.x - s.x, p.info.z - s.z) < COLLECTIBLES.playerClearance) return 0;
+      }
+      for (const c of this.collectibles.values()) {
+        const o = POWERUP_POINTS[c.spot];
+        if (Math.hypot(o.x - s.x, o.z - s.z) < COLLECTIBLES.minSpacing) return 1;
+      }
+      return 2;
+    };
+    const free: number[] = [];
+    for (let i = 0; i < POWERUP_POINTS.length; i++) if (!used.has(i) && i !== avoid) free.push(i);
+    if (free.length === 0) return avoid >= 0 && !used.has(avoid) ? avoid : null;
+    const scored = free.map((i) => [i, quality(i)] as const);
+    for (const level of [2, 1, 0]) {
+      const list = scored.filter(([, q]) => q >= level);
+      if (list.length) return list[Math.floor(Math.random() * list.length)][0];
+    }
+    return null;
+  }
+
+  private spawnCollectible(avoid = -1): void {
+    if (this.disposed || this.collectibles.size >= this.maxPowerups) return;
+    const spot = this.pickSpot(avoid);
+    if (spot === null) return;
+    const c: Collectible = { id: this.nextCollectibleId++, kind: this.pickKind(), spot };
+    this.collectibles.set(c.id, c);
+    this.emit('powerup:spawned', collectibleMessage(c));
+  }
+
+  /** A replacement appears after a random delay (COLLECTIBLES.respawnMinMs–respawnMaxMs). */
+  private scheduleCollectible(emptied: number): void {
+    const { respawnMinMs: min, respawnMaxMs: max } = COLLECTIBLES;
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      this.spawnCollectible(emptied);
+    }, min + Math.random() * (max - min));
+    this.timers.add(t);
+  }
+
+  // --- Snowmen ----------------------------------------------------------------------------
+
+  /** Snowmen still collapsing, lying in a pile or rebuilding, as [id, ms since they fell]. */
+  private activeSnowmen(now: number): SnowmanMessage[] {
+    const out: SnowmanMessage[] = [];
+    for (const [id, at] of this.snowmanFell) {
+      if (now - at < SNOWMAN_CYCLE_MS) out.push([id, now - at]);
+      else this.snowmanFell.delete(id);
+    }
+    return out;
+  }
+
+  // --- Snowballs (Phase 3.10): the server flies every snowball and decides hits ---------------
+
+  /**
+   * The first taggable player (not the thrower) the snowball meets between `s0` and `s1` metres
+   * along its path: its centre within hitRadius of the path (horizontally) and the snowball at body
+   * height there. Swept, so a fast snowball never skips anyone between two ticks. Latest reported
+   * positions, like the axe and the flame.
+   */
+  private flightTarget(f: Flight, s0: number, s1: number, now: number): { p: PlayerRecord; s: number } | null {
+    let best: PlayerRecord | null = null;
+    let bestS = Infinity;
+    const handY = f.oy + SNOWBALLS.handUp;
+    for (const p of this.players.values()) {
+      if (p === f.owner || !taggable(p, now) || p.info.seq < 0) continue;
+      const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, handY, s0, s1, p.info.x, p.info.y, p.info.z);
+      if (s < 0 || s >= bestS) continue;
+      best = p;
+      bestS = s;
+    }
+    return best ? { p: best, s: bestS } : null;
+  }
+
+  /** Advances every snowball to now: hits end it (one knockout per snowball), the end of its path removes it. */
+  private flightTick(): void {
+    const now = Date.now();
+    for (const f of this.flights.values()) {
+      if (!this.live(f.owner)) { this.flights.delete(f.id); continue; } // thrower left: no one to score
+      if (now < f.releaseAt) continue;
+      const s1 = Math.min(f.stop, SNOWBALLS.handAhead + (SNOWBALLS.speed * (now - f.releaseAt)) / 1000);
+      const hit = this.flightTarget(f, f.s, s1, now);
+      if (hit) {
+        this.flights.delete(f.id); // synchronous: never scores twice
+        const x = f.bx + f.dx * hit.s, z = f.bz + f.dz * hit.s;
+        const msg: SnowHitMessage = [f.id, hit.p.info.id, x, f.oy + SNOWBALLS.handUp + snowballHeight(hit.s), z];
+        this.emit('snowball:hit', msg);
+        this.knockout(f.owner, hit.p, now);
+        continue;
+      }
+      f.s = s1;
+      if (s1 >= f.stop || now - f.releaseAt > SNOWBALL_MAX_FLIGHT_S * 1000 + 100) this.flights.delete(f.id);
+    }
+    if (this.flights.size === 0) {
+      clearInterval(this.flightTimer);
+      this.flightTimer = undefined;
+    }
+  }
+
+  private launch(rec: PlayerRecord, seq: number, yaw: number, stop: number, now: number): Flight {
+    const a = rec.info;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    // The character's +x is (cos yaw, -sin yaw); the throwing hand is on its right (handSide < 0).
+    const f: Flight = {
+      id: this.nextFlightId++, owner: rec, seq, ox: a.x, oy: a.y, oz: a.z, yaw,
+      bx: a.x + Math.cos(yaw) * SNOWBALLS.handSide, bz: a.z - Math.sin(yaw) * SNOWBALLS.handSide,
+      dx, dz, stop: Math.max(SNOWBALLS.handAhead, stop), thrownAt: now, releaseAt: now + SNOWBALLS.releaseMs, s: SNOWBALLS.handAhead,
+    };
+    this.flights.set(f.id, f);
+    this.flightTimer ??= setInterval(() => this.flightTick(), SNOWBALLS.tickMs);
+    return f;
+  }
+
+  /** Snowball flights in progress, for late joiners. */
+  private activeFlights(now: number): ThrownMessage[] {
+    return [...this.flights.values()].map((f) => thrownMessage(f, now));
+  }
+
+  /** Test and log aid: what this world holds right now. */
+  describe(): { players: number; powerups: number; flights: number; snowmenDown: number } {
+    return { players: this.players.size, powerups: this.collectibles.size, flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length };
+  }
+}
+
+// --- Helpers (no world state) ---------------------------------------------------------------
+
+/** The record as sent to clients, with the countdowns as "ms from now". */
+function wire(rec: PlayerRecord, now = Date.now()): PlayerInfo {
+  rec.info.down = rec.respawnAt > 0 ? Math.max(1, rec.respawnAt - now) : 0;
+  rec.info.protect = Math.max(0, rec.protectUntil - now);
+  const a = rec.info.abilities;
+  for (let i = 0; i < a.length; i++) a[i] = Math.max(0, rec.abilityUntil[i] - now);
+  return rec.info;
+}
+
+/** In play and unprotected: spawn protection and the Protection Shield power-up each save you. */
+function taggable(p: PlayerRecord, now: number): boolean {
+  return p.respawnAt === 0 && p.protectUntil <= now && p.abilityUntil[SHIELD] <= now;
+}
+
+function collectibleMessage(c: Collectible): CollectibleMessage {
+  const s = POWERUP_POINTS[c.spot];
+  return [c.id, c.kind, s.x, s.y, s.z];
+}
+
+/** Can this player touch the power-up at `s`, judging by its last reported position? */
+function canReach(info: PlayerInfo, s: (typeof POWERUP_POINTS)[number]): boolean {
+  const dy = info.y - s.y;
+  return Math.hypot(info.x - s.x, info.z - s.z) <= COLLECTIBLES.serverReach && dy >= -COLLECTIBLES.serverBelow && dy <= COLLECTIBLES.serverAbove;
+}
+
+function thrownMessage(f: Flight, now: number): ThrownMessage {
+  return [f.id, f.owner.info.id, f.seq, f.ox, f.oy, f.oz, f.yaw, f.stop, f.owner.info.snow ?? 0, now - f.thrownAt];
+}

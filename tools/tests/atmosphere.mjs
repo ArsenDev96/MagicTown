@@ -6,11 +6,21 @@ import { mkdirSync } from 'node:fs';
 
 const [base, shotDir] = process.argv.slice(2);
 mkdirSync(shotDir, { recursive: true });
-const browser = await chromium.launch({
+// One Chrome per browser context (Phase 3.14): several WebGL pages in one Chrome stall on weak GPUs.
+const launchOptions = {
   ...chromeOptions(),
   headless: true,
   args: ['--ignore-gpu-blocklist', '--use-angle=d3d11', '--js-flags=--expose-gc'],
-});
+};
+const browsers = [];
+const browser = {
+  newContext: async (options) => {
+    const b = await chromium.launch(launchOptions);
+    browsers.push(b);
+    return b.newContext(options);
+  },
+  close: async () => { for (const b of browsers) await b.close(); },
+};
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -24,7 +34,7 @@ async function open(ctx, query = '', label = 'A') {
     const m = typeof f.payload === 'string' ? /^\d+(?:\/[^,]*,)?\d*\["([^"]+)"/.exec(f.payload) : null;
     page.sent.push({ t: Date.now(), ev: m ? m[1] : typeof f.payload === 'string' ? `raw:${f.payload.slice(0, 2)}` : 'binary' });
   }));
-  await page.goto(base + query);
+  await page.goto(base + query + (query ? '&' : '?') + 'quickplay'); // straight into the shared test game (Phase 3.14)
   await page.waitForFunction(() => window.koreez?.world && !document.getElementById('welcome').hidden && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 180000 });
   await sleep(600);
   return page;
@@ -121,11 +131,11 @@ await A.waitForFunction(() => window.koreez?.world && !document.getElementById('
 a = await atm(A);
 check('both choices restored after reload (Classic Evening)', !a.winter && a.evening && a.look.amount === 1 && !a.look.fading, JSON.stringify(a.look));
 check('welcome toggles reflect restored state', (await btn(A, 'cz-winter')).pressed === 'false' && (await btn(A, 'cz-evening')).pressed === 'true');
-await A.goto(base + '?quality=high&evening=0');
+await A.goto(base + '?quality=high&evening=0&quickplay');
 await A.waitForFunction(() => window.koreez?.world && !document.getElementById('welcome').hidden, null, { timeout: 180000 });
 a = await atm(A);
 check('?evening=0 overrides for this visit without saving', !a.evening && (await saved(A)).evening === 'on');
-await A.goto(base + '?quality=high');
+await A.goto(base + '?quality=high&quickplay');
 await A.waitForFunction(() => window.koreez?.world && !document.getElementById('welcome').hidden, null, { timeout: 180000 });
 await A.click('#cz-winter');
 await A.click('#cz-evening');

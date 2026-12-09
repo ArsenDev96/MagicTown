@@ -1,4 +1,4 @@
-# MagicTown (Aliens vs. Zombies) — development checkpoint after Phase 3.12.1
+# MagicTown (Aliens vs. Zombies) — development checkpoint after Phases 3.13–3.14
 
 **Checkpoint date:** 2026-12-09. **Branch:** `feature/aliens-vs-zombies` (experimental, **not
 merged into `main`**), remote `https://github.com/ArsenDev96/MagicTown.git` (repository name
@@ -11,15 +11,21 @@ what's built, how it fits together, how to set up a machine, how to test, and wh
 - [`README.md`](README.md) holds the detailed notes for every phase.
 - [`tools/tests/README.md`](tools/tests/README.md) describes the regression tests.
 
-**Previous checkpoint:** commit `d1c562d` on `main` (Phases 3.10 and 3.11). **This checkpoint:**
-Phases 3.12 and 3.12.1, rebranding to **Aliens vs. Zombies**, two playable species and their
-visual refinement, committed together on the **`feature/aliens-vs-zombies`** branch.
+**Previous checkpoints:** commit `d1c562d` on `main` (Phases 3.10 and 3.11); commit `618e3d3` on
+`feature/aliens-vs-zombies` (Phases 3.12 and 3.12.1: rebranding to **Aliens vs. Zombies**, two
+playable species and their visual refinement). **This checkpoint:** Phases 3.13–3.14, the shared
+game-mode architecture and the multiplayer lobby with isolated rooms, in the working tree of
+`feature/aliens-vs-zombies` on top of `618e3d3`. **Not committed yet**: waiting for review.
 
 > **The rebranded version is experimental.** It has not been merged into `main` and no pull
 > request exists. `main` is still the Koreez Town game of Phase 3.11. Merge only after the
 > visual approval and the weak-GPU check below.
 
 **Status:**
+- Phases 3.13–3.14 (game modes, rooms, lobby, room protocol, host management, lifecycle) are
+  **implemented, tested and documented** (`README.md`, "Phases 3.13–3.14"), **not committed,
+  waiting for review**. Only Free-for-All is playable; Aliens vs. Zombies and Infection are
+  configuration only, shown as "Coming soon".
 - Phase 3.12 (rebranding, species, customization, animation, multiplayer sync, save
   migration) is **implemented, tested and documented** (`README.md`, "Phase 3.12").
 - Phase 3.12.1 (refined silhouettes, faces, hair, jackets, horns, footwear, accessory fits,
@@ -33,8 +39,8 @@ visual refinement, committed together on the **`feature/aliens-vs-zombies`** bra
   13).
 - **The sound has not been reviewed by ear.** That review is still pending (open the game with
   `?soundboard`).
-- **Nothing after Phase 3.12.1 has been started.** Everything in section 18 under "Planned" is
-  **planned, not implemented**.
+- **Nothing after Phases 3.13–3.14 has been started.** Everything in section 18 under "Planned"
+  is **planned, not implemented**.
 
 ---
 
@@ -62,6 +68,8 @@ visual refinement, committed together on the **`feature/aliens-vs-zombies`** bra
 | 3.11 | Sound effects, positional sound, ambience, music, sound settings | ✅ done; listening review pending |
 | **3.12** | **Rebranding to Aliens vs. Zombies; playable Alien and Zombie with species selection, per-species customization and animation** | ✅ **done (feature branch, not merged)** |
 | **3.12.1** | **Character visual refinement: silhouettes, faces, hair, jackets, horns, footwear, accessory fits, preview** | ✅ **done (feature branch, not merged); visual approval pending** |
+| **3.13** | **Shared game-mode architecture: Free-for-All (playable), Aliens vs. Zombies and Infection (configured, "Coming soon")** | ✅ **done (working tree, not committed); review pending** |
+| **3.14** | **Multiplayer lobby: isolated rooms with codes, create/join, ready, host management, lifecycle, reconnect, cleanup** | ✅ **done (working tree, not committed); review pending** |
 
 ---
 
@@ -85,12 +93,14 @@ src/world/atmosphere/ snowfall, animated glow, lit windows, Evening Mode layer (
 src/character/        player state, movement controller, mascot, axe, cosmetics
 src/camera/           third-person orbit camera with collision avoidance
 src/controls/         keyboard, mouse (Pointer Lock), touch
-src/net/              Socket.IO client, remote players, interpolation
+src/net/              Socket.IO client, room client (Phase 3.14), remote players, interpolation
 src/fx/               knockout stars, power-up and flame effects, flying snowballs and their puffs (Phase 3.10)
-src/ui/               HUD, welcome/customize screens, setting toggles, sound settings panel, soundboard
+src/ui/               HUD, welcome/customize screens, lobby and character pictures (Phase 3.14), setting toggles, sound settings panel, soundboard
 src/audio/            sound (Phase 3.11): Web Audio engine, 37 generated effects, music, ambience, game hooks
-shared/               code used by both browser and server: protocol, nicknames, cosmetics, power-ups, snowmen, snowballs, spawn and supply spots
-server/index.ts       the multiplayer server (HTTP + Socket.IO, in-memory state)
+shared/               code used by both browser and server: protocol, game modes, rooms, nicknames, cosmetics, power-ups, snowmen, snowballs, spawn and supply spots
+server/index.ts       the multiplayer server (HTTP + Socket.IO, in-memory state): connections, limits, routing
+server/rooms.ts       rooms: registry, members, hosts, ready, lifecycle, reconnect places, cleanup (Phase 3.14)
+server/world.ts       one room's game world: players, knockouts, power-ups, snowmen, snowballs (Phase 3.14)
 public/models/        town.glb (original) and town-optimized.glb (KTX2), both unchanged since Phase 1.1
 public/audio/         place for future audio files (only a README today)
 tools/                dev launcher, benchmark, bots, spot generators, texture optimization, tests/
@@ -123,8 +133,13 @@ docs/screenshots/     review screenshots per phase
   on `127.0.0.1:3001`. Vite proxies `/socket.io`.
 - **Production:** `npm start` runs one server that serves `dist/` and Socket.IO on one
   origin. The port is `PORT` (default 3000); it listens on `HOST` (default `0.0.0.0`).
-- **State** is in memory only: players, scores, power-ups, snowball counts and fallen snowmen are forgotten
-  on restart.
+- **Rooms** (Phase 3.14). A page connects once and stays connected through the lobby and the
+  game. Rooms (`server/rooms.ts`) hold members, the host, ready states and the phase
+  (`waiting` → `starting` → `playing` → back to `waiting`; `closed` when empty for
+  `ROOM_CLEANUP_MS`). Each playing room has its own `GameWorld` (`server/world.ts`), the
+  pre-3.14 game, on its own Socket.IO channel `world:CODE`. All rooms share one process.
+- **State** is in memory only: rooms, players, scores, power-ups, snowball counts and fallen
+  snowmen are forgotten on restart.
 - **Validation and trust.** The server checks payloads, rate limits, reach and facing.
   Positions are client-reported; there's no anti-cheat, by design.
 
@@ -393,6 +408,21 @@ them 10–20 s later. All numbers are in `shared/powerups.ts`.
 ## 10. Multiplayer protocol
 
 The full list is in `shared/protocol.ts`.
+
+**Phase 3.14 changes** (details in `README.md`, "Phases 3.13–3.14"):
+- **Client → server, with an acknowledgement** `{ ok: true }` or `{ ok: false, code, message }`:
+  `room:create` (settings), `room:join` (code), `room:leave`, `room:ready` (boolean),
+  `room:settings` (host), `room:start` (host; `{ solo }` only with solo testing),
+  `room:end` (host).
+- **Server → client:** `room:state` (the room as this member sees it, or `null`), `room:host`
+  (`{ id, name, previous }` when the role moves) and `room:error` (`{ code, message }`).
+- **Handshake:** optional `quick` (development and tests: straight into a running
+  Free-for-All room).
+- The game's events are unchanged. They now flow within the sender's room's world only, and a
+  page in no room or in a waiting room has its gameplay messages ignored.
+- Settings, codes and start conditions are validated by shared code (`shared/rooms.ts`).
+  Membership, host rights, phase and capacity are server state; nothing a client claims is
+  trusted. Room requests are limited to 6 per second per connection (bursts of 12).
 - **Client → server:** `player:move`, `player:swing`, `player:look`, `powerup:collect`,
   `snowman:hit`, `snowball:refill` and `snowball:throw`.
 - **Server → client:** `world:init`, `world:count`, `player:left`, `player:ko`,
@@ -448,7 +478,10 @@ The full list is in `shared/protocol.ts`.
 | `PORT` | `npm start` | 3000 | production HTTP + Socket.IO port |
 | `HOST` | `npm start` | `0.0.0.0` | listen address (LAN-exposed) |
 | `MP_PORT` | `npm run dev` | 3001 | dev multiplayer server port (`127.0.0.1` only) |
-| `MAX_PLAYERS` | server | 32 | player limit |
+| `MAX_PLAYERS` | server | 64 (32 before 3.14) | connected pages on the server, in lobbies and games |
+| `MAX_ROOMS` | server | 32 | rooms open at once (Phase 3.14) |
+| `ROOM_CLEANUP_MS` | server (and `lobby.mjs`) | 60000 | a room with nobody connected closes after this long |
+| `SOLO_TESTING` | server | on with `npm run dev`, off with `npm start` | `1`: solo starts and `?quickplay` allowed (development, tests) |
 | `MAX_POWERUPS` | server | from `shared/powerups.ts` (6) | collectibles in town at once |
 | `POWERUP_KINDS` | server | all | testing: only these kinds spawn, e.g. `flame,mystery` |
 | `FLAME_RANGE` | server | from `shared/powerups.ts` (3.6) | Flame Blaster tagging reach (m) |
@@ -559,6 +592,8 @@ See [`tools/tests/README.md`](tools/tests/README.md) for details.
   | `PORT` | the production server | `snowballs.mjs`, `audio.mjs` (3310 in the commands below) |
   | `MAX_POWERUPS` | the server | `snowballs.mjs`, `audio.mjs`: 46 fills every power-up spot |
   | `POWERUP_KINDS` | the server | `snowballs.mjs`: `shield,flame` |
+  | `SOLO_TESTING` | the production server | `1` for every suite except `lobby.mjs` (quick play) |
+  | `ROOM_CLEANUP_MS` | the server and `lobby.mjs` | the same short value (e.g. 4000) for a quick cleanup check |
 
 - Each script takes its URLs and quality as arguments; there are no machine-specific paths.
   Screenshot folders such as `test-shots/` are ignored by git.
@@ -566,7 +601,9 @@ See [`tools/tests/README.md`](tools/tests/README.md) for details.
 ```powershell
 npm install --no-save playwright-core@1.65.2   # test-only dependency, not in package.json
 npm run dev                                     # terminal 1, keep running
-node tools/tests/movement.mjs                   # terminal 2, one suite at a time
+node tools/tests/lobby.mjs --shots test-shots/lobby   # terminal 2, one suite at a time (ROOM_CLEANUP_MS: see above)
+node tools/tests/species.mjs
+node tools/tests/movement.mjs
 node tools/tests/winter-mode.mjs http://localhost:5173/ test-shots/winter
 node tools/tests/atmosphere.mjs  http://localhost:5173/ test-shots/atmosphere
 node tools/tests/snowmen.mjs     http://localhost:5173/ http://127.0.0.1:3001 medium
@@ -577,7 +614,7 @@ a shield and a Flame Blaster straight away:
 
 ```powershell
 npm run build
-$env:PORT=3310; $env:POWERUP_KINDS='shield,flame'; $env:MAX_POWERUPS=46; npm start   # terminal 1
+$env:PORT=3310; $env:POWERUP_KINDS='shield,flame'; $env:MAX_POWERUPS=46; $env:SOLO_TESTING=1; npm start   # terminal 1
 node tools/tests/snowballs.mjs http://localhost:3310/ http://localhost:3310 medium   # terminal 2
 ```
 
@@ -586,15 +623,20 @@ spot filled:
 
 ```powershell
 npm run build
-$env:PORT=3310; $env:MAX_POWERUPS=46; npm start                  # terminal 1
+$env:PORT=3310; $env:MAX_POWERUPS=46; $env:SOLO_TESTING=1; npm start   # terminal 1
 node tools/tests/audio.mjs http://localhost:3310/ medium        # terminal 2 (or low / high)
 ```
 
-**Weak GPUs.** `winter-mode.mjs`, `atmosphere.mjs` and `snowmen.mjs` open several pages in
-one Chrome. On an AMD Radeon HD 5450 (ANGLE/D3D11) the second page never finishes compiling
-its shaders while the first one renders, so those suites stall there. Their timing checks also
-assume a fast GPU. `snowballs.mjs` and `audio.mjs` start one Chrome per page. On a fast GPU
-(the RTX 4060 PC) all suites ran as committed.
+**Rooms and quick play (Phase 3.14).** Pages now go from the welcome screen to the lobby. The
+older suites test the game itself, so they open the page with `?quickplay` (straight into a
+running Free-for-All, room `TESTS`) and their raw clients send `quick: ''`. Quick play needs
+`SOLO_TESTING` (on with `npm run dev`).
+
+**Weak GPUs.** On an AMD Radeon HD 5450 (ANGLE/D3D11) a page never finishes compiling its
+shaders while other pages in the same Chrome render. This was confirmed on the Phase 3.12.1
+build too. Since Phase 3.14 every suite starts one Chrome per page (`species`, `winter-mode`,
+`atmosphere` and `snowmen` were changed; their checks were not). Their timing checks still
+assume a fast GPU.
 
 To benchmark, first build and serve the production build (`npm run build`, then `npm start`),
 then run:
@@ -608,6 +650,27 @@ The benchmark also needs `playwright-core`.
 ---
 
 ## 13. Test results at this checkpoint
+
+**Phases 3.13–3.14 results** (2026-12-09, HD 5450 PC, i5-7400, headless Chrome):
+
+| Suite | Result |
+|---|---|
+| `tools/tests/lobby.mjs` (new; dev server, `ROOM_CLEANUP_MS=4000`, solo testing on) | **180/180**, no page errors |
+| `tools/tests/lobby.mjs` (production build, solo testing off) | **180/180**; with solo testing on, 179/179 on an earlier build (before the quick-play check was added) |
+| `tools/tests/species.mjs` (dev server) | **34/34** |
+| `tools/tests/snowballs.mjs` (production build, Medium) | **48/48** |
+| `tools/tests/audio.mjs` (production build, Medium) | **69/69** |
+| `tools/tests/winter-mode.mjs` (dev server) | **22/22** |
+| `tools/tests/atmosphere.mjs` (dev server) | **38/41**: the three known failures (checks 4–6 below) |
+| `tools/tests/snowmen.mjs` (dev server, Medium) | **27/30**: the three known failures (checks 1–3 below). One of two runs was 26/30: "late joiner receives the current state" also failed, because the joining page (a fresh Chrome) finished loading after the snowman had rebuilt |
+| `tools/tests/movement.mjs` | identical wall stop; roof and bench within the usual spread |
+| `npm run build` | **passes**; 1,147.9 kB JS (338.7 kB gzipped), over Vite's 900 kB warning |
+
+The six known failures are unchanged in kind. The checkpoint build `618e3d3`, served the same
+way, stalls identically when a third WebGL page opens in one Chrome, so the one-Chrome-per-page
+change in the suites fixes a test-harness limit, not a regression. Page load on the HD 5450
+(production build, Medium, four loads each): 4.0–4.4 s at `618e3d3`, 4.2–4.9 s now (the mode
+pictures are rendered behind the loading screen).
 
 **Phase 3.12.1 results** (2026-12-09, RTX 4060 PC, headless Chrome):
 
@@ -798,6 +861,7 @@ All are in `docs/screenshots/`:
 | `phase3/audio/` | Phase 3.11: sound settings on the welcome screen and in the pause menu, the HUD mute button (on / muted), the review soundboard |
 | `phase3/species/refinement/` | Phase 3.12.1: before/after sheets (`ALIEN-`, `ZOMBIE-`, `FACES-`, `CUSTOMIZATION-BEFORE-AFTER.png`) and both species together in town (`TOGETHER.png`); `node tools/refine-shots.mjs`. The raw `frames/` are not committed |
 | `phase3/species/review/` | Phase 3.12 review sheets (alien, zombie, customization, gameplay, UI); `node tools/review-sheets.mjs`. The raw `frames/` are not committed |
+| `phase3/lobby/` | Phases 3.13–3.14: welcome screen, the three mode cards, Create room, Join with a code, the host's and a guest's view of a waiting room (host badge, ready states), a Free-for-All in a room, its pause menu, two rooms playing at once (`node tools/tests/lobby.mjs --shots DIR`) |
 | `phase3/species/` | Phase 3.12: welcome screen and species selection, customization of each species, alien and zombie front/side/back (and turnarounds), both side by side, Christmas costumes on both, a mixed game in town, Low graphics (`node tools/species-shots.mjs`) |
 
 ## 16. Known limitations
@@ -834,6 +898,16 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
     stereo panning only.
   - **Snowy pavements.** Winter footsteps count pavements as snow.
   - **Remote hops.** A very short remote hop can be missed.
+- **Game modes and rooms (Phases 3.13–3.14):**
+  - **Only Free-for-All is playable.** Aliens vs. Zombies and Infection are configuration and
+    "Coming soon" cards; no team, infection, timed-round, countdown or results logic exists.
+    The round length is stored and shown only.
+  - **No room list or matchmaking.** Players share codes. Codes are short, not secret.
+  - **In memory.** A server restart ends every room.
+  - **Host transfer is immediate** when the host's connection drops; a returning host is a
+    normal player.
+  - **Reconnects are per page** (session key): another tab or browser joins as a new player.
+  - **Mode pictures** add a few tenths of a second to page loading on a weak GPU.
 - **Characters (Phase 3.12):**
   - **Accessories don't deform.** They follow the body and head but not the squash and
     stretch, so clothing can sink into or float slightly off the alien during its biggest
@@ -856,8 +930,9 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
   - Phases 3.9–3.9.5 were measured on an RTX 4060 and on SwiftShader.
   - A modern office iGPU (Intel UHD/Iris Xe, AMD Vega) and HiDPI displays were never
     measured.
-- **Vite bundle-size warning.** 1,108 kB minified, over the 900 kB warning limit. The
-  sound code adds 51.7 kB and the Phase 3.12 characters 43 kB. Only the soundboard is split off.
+- **Vite bundle-size warning.** 1,148 kB minified, over the 900 kB warning limit. The
+  sound code adds 51.7 kB, the Phase 3.12 characters 43 kB and the Phase 3.14 lobby 31 kB. Only
+  the soundboard is split off.
 - **Multiplayer was tested on one PC only.** Multiple browser windows, including over the
   LAN IP. Real multi-computer play over Wi-Fi hasn't been tested, including snowball fights
   and positional sound between physical computers.
@@ -872,7 +947,7 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
   - feet sink about 10 cm into the roof snow.
 - **One-time costs:** building the Christmas layer on the first switch from a Classic start
   (60–110 ms); compiling the other snow material set on the first Low ↔ other switch.
-- **State is in memory only.** Scores, power-ups, snowball counts and snowmen reset when the server restarts.
+- **State is in memory only.** Rooms, scores, power-ups, snowball counts and snowmen reset when the server restarts.
 - **No HTTPS.** Use it on a trusted local network only.
 - **Nickname edge cases.** Mixed-script look-alikes count as different names, and length
   counts code points.
@@ -903,9 +978,11 @@ These aren't bugs in the game, but they're worth knowing:
   behaviour.
 - **Physical multiplayer testing pending.** Two or more real computers on a LAN or Wi-Fi:
   snowball fights, positional sound, reconnects.
-- **Older suites and weak GPUs.** `winter-mode.mjs`, `atmosphere.mjs` and `snowmen.mjs` open
-  several pages in one Chrome, which stalls on some GPUs (seen on an HD 5450); and their timing
-  checks assume a fast GPU. `snowballs.mjs` starts one browser per page.
+- **Older suites and weak GPUs.** Since Phase 3.14 every suite starts one Chrome per page, so
+  they no longer stall on an HD 5450. Their timing checks still assume a fast GPU (including
+  `snowmen.mjs`'s late joiner, which must load before a snowman rebuilds).
+- **Review pending for Phases 3.13–3.14.** The lobby, rooms and screenshots in
+  `docs/screenshots/phase3/lobby/` await review; the work is not committed.
 - **`playwright-core` is a manual install** (`--no-save`). `npm install` or `npm ci` removes
   it.
 - **The movement check is timing-based** (keys held for wall-clock time), so it's compared by
@@ -924,28 +1001,35 @@ These aren't bugs in the game, but they're worth knowing:
 - **Phase 3.10:** snowball system (this checkpoint).
 - **Phase 3.11:** audio system implementation (commit `d1c562d`; listening review pending).
 - **Phases 3.12 and 3.12.1:** rebranding to Aliens vs. Zombies, playable species and their
-  visual refinement (this checkpoint, on `feature/aliens-vs-zombies`; not merged; visual
+  visual refinement (commit `618e3d3` on `feature/aliens-vs-zombies`; not merged; visual
   approval and weak-GPU check pending).
+- **Phases 3.13–3.14:** shared game-mode architecture and the multiplayer lobby (this
+  checkpoint, working tree on `feature/aliens-vs-zombies`; not committed; review pending).
 
 **Next steps on the feature branch** (before any merge into `main`):
 
-1. Visual approval of the refinement sheets; fix anything the review asks for.
-2. Measure Low and Medium on the HD 5450 with several costumed players.
-3. Run the older suites on a fast GPU and settle the six failing checks.
-4. Then decide whether to merge into `main`.
+1. Review Phases 3.13–3.14 (lobby flow, rooms, screenshots); commit them to the feature branch
+   once approved.
+2. Visual approval of the refinement sheets; fix anything the review asks for.
+3. Measure Low and Medium on the HD 5450 with several costumed players.
+4. Run the older suites on a fast GPU and settle the six failing checks.
+5. Then decide whether to merge into `main`.
 
-**Planned** (none of this exists in the code yet):
+**Planned** (none of this exists in the code yet; phase numbers to be decided, since 3.13–3.14
+became the modes and lobby):
 
-- **Phase 3.13 — Mini-map.** A top-down town outline with players, power-ups, snowball
-  supplies and points of interest.
-- **Phase 3.14 — Character gestures and emotes.** Quick gestures (wave, cheer) shown to
-  everyone, possibly with preset chat phrases.
-- **Phase 3.15 — Additional interactive decorations.** For example lamps, doors, gifts and
-  bells. The snowmen pattern (shared ids, server-timed state, pure-function animation,
-  `world:init` for late joiners) is the template.
-- **Phase 4.0 — Multiplayer game modes.** Aliens vs. Zombies teams (the species is already
-  synchronized), timed rounds, team tag, capture-the-gift or
-  snowball-fight rounds, on top of the knockout arena and snowball tag.
+- **Timed rounds and results.** Use the stored round length: countdown, round timer and a
+  results screen (the reserved `countdown`, `round-active` and `results` phases).
+- **Aliens vs. Zombies and Infection rules.** Teams, team spawns, no friendly tagging, team
+  scoring; Infection's starting zombie and conversion. The definitions in `shared/modes.ts`
+  are the starting point; switch `available` on when each is done.
+- **Mini-map.** A top-down town outline with players, power-ups, snowball supplies and points
+  of interest.
+- **Character gestures and emotes.** Quick gestures (wave, cheer) shown to everyone, possibly
+  with preset chat phrases.
+- **Additional interactive decorations.** For example lamps, doors, gifts and bells. The
+  snowmen pattern (shared ids, server-timed state, pure-function animation, `world:init` for
+  late joiners) is the template.
 - **Phase 4.1 — Additional maps.** A loader for more GLB towns, with per-map spawn, power-up
   and supply spots (the generators in `tools/` can be reused).
 - **Targeted performance and regression work.**
@@ -960,6 +1044,25 @@ These aren't bugs in the game, but they're worth knowing:
 ---
 
 ## 19. Checkpoint verification
+
+**Phases 3.13–3.14** (checked in the working tree, before any commit):
+
+- **Build and type checks.** `npm run build` passes; only the existing chunk-size warning
+  (1,147.9 kB).
+- **Map files unchanged.** `public/models/town.glb` and `town-optimized.glb` are the same git
+  blobs as before (`06e313f6…` and `7e5bd1ab…`); `git diff 618e3d3 -- public` is empty.
+- **Lockfile.** `package.json` and `package-lock.json` are unchanged since `618e3d3`. No new
+  dependency; `playwright-core` is still installed with `--no-save`.
+- **No backend additions.** No database, authentication service or framework: rooms are plain
+  objects in the one Node process.
+- **No credentials or private data.** No keys, tokens, `.env` files or machine-specific paths
+  in the changed files. The test suites take URLs as arguments.
+- **Screenshots.** Nine representative PNGs in `docs/screenshots/phase3/lobby/` (4.2 MB), all
+  referenced from `README.md`. No raw frame folders.
+- **New files:** `shared/modes.ts`, `shared/rooms.ts`, `server/rooms.ts`, `server/world.ts`,
+  `src/net/RoomClient.ts`, `src/ui/Lobby.ts`, `src/ui/Portraits.ts`, `tools/tests/lobby.mjs`.
+- **Not committed** and not pushed, on purpose: the work waits for review on
+  `feature/aliens-vs-zombies`. `main` is untouched.
 
 **Phases 3.12 and 3.12.1** (checked before the `feature/aliens-vs-zombies` commit):
 

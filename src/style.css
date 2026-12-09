@@ -869,3 +869,222 @@ kbd {
 .soundboard .sb-grid { display: flex; flex-wrap: wrap; gap: 5px; }
 .soundboard button { border: 0; border-radius: 7px; padding: 4px 8px; background: #efeaf7; font: 600 12px/1.2 system-ui, sans-serif; cursor: pointer; }
 .soundboard button:hover { background: #e2d9f2; }
+
+/* Multiplayer lobby (Phases 3.13–3.14): game modes, room creation, joining and the room's waiting
+   lobby. Floating panels over the live town like the welcome screen: opaque enough to read
+   without a backdrop blur, no animation besides the panel sliding in and the "Starting…" spinner.
+   Purple (aliens) and green (zombies) accents. */
+.lobby {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 16px 26px;
+  background: radial-gradient(ellipse at center, rgba(42, 33, 64, 0.16) 30%, rgba(42, 33, 64, 0.5));
+  cursor: default;
+}
+.lobby-open .hud:not(.credits), .lobby-open .lock-hint, .lobby-open .feed, .lobby-open .labels, .lobby-open .ko, .lobby-open .snow-toast { display: none; }
+.lb {
+  position: relative;
+  width: min(1180px, 100%);
+  height: min(760px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: welcome-in 0.35s ease-out;
+}
+.lb-panel, .lb-bar, .lb-head, .lb-card, .lb-mode-summary, .lb-offline {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 30px rgba(40, 30, 70, 0.26);
+}
+.lb-panel { padding: 18px 20px; }
+.lb .welcome-label { margin: 0; }
+.lb .welcome-msg { margin: 0; }
+.lb button:focus-visible, .lb input:focus-visible, .lb select:focus-visible { outline: 3px solid rgba(123, 92, 240, 0.55); outline-offset: 2px; }
+
+/* Top bar: brand, connection, look settings, the player. */
+.lb-bar { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 18px; }
+.lb-brand { display: flex; align-items: center; gap: 9px; }
+.lb-brand .logo-dot { transform: scale(1.25); margin: 4px 4px 0 2px; }
+.lb-game { font-size: 18px; font-weight: 800; white-space: nowrap; }
+.lb-net { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #f3effa; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.lb-net.connected .net-dot { background: #2fb344; box-shadow: 0 0 0 3px rgba(47, 179, 68, 0.18); }
+.lb-net.connecting .net-dot { background: #f0b429; animation: pulse 1.2s infinite ease-in-out; }
+.lb-net.offline .net-dot { background: #e0605a; }
+.lb-tool { height: 36px; min-width: 36px; padding: 0 10px; border: 0; border-radius: 12px; background: #efeaf7; color: var(--ink); font: 700 13px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; white-space: nowrap; }
+.lb-tool:hover { background: #e6dff3; }
+.lb-tool[aria-pressed='true']:not(.winter-btn):not(.evening-btn) { background: #f6d8d0; }
+.lb-profile { display: flex; align-items: center; gap: 9px; margin-left: 6px; padding-left: 12px; border-left: 1px solid rgba(42, 33, 64, 0.12); min-width: 0; }
+.lb-avatar { width: 40px; height: 40px; border-radius: 50%; background: #efeaf7; box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(40, 30, 70, 0.25); flex: none; }
+.lb-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.lb-who b { max-width: 150px; font-size: 14.5px; }
+.lb-who span { font-size: 12px; opacity: 0.65; white-space: nowrap; }
+.lb-edit { padding: 8px 12px; font-size: 13px; }
+.lobby[data-screen='room'] .lb-edit { display: none; }
+
+.lb-offline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 16px; background: #fff4e5; font-weight: 700; }
+.lb-offline span { flex: 1; min-width: 200px; }
+
+.lb-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.lb-h { margin: 0; font-size: 24px; font-weight: 800; }
+.lb-h3 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.6; }
+.lb-sub { margin: 2px 0 0; font-size: 14px; opacity: 0.7; }
+.lb-note { font-size: 12px; opacity: 0.6; }
+.lb-optional { font-weight: 600; opacity: 0.7; text-transform: none; }
+
+/* 1. Mode cards. */
+.lb-head { display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 20px; border-radius: 18px; }
+.lb-head > div { flex: 1; min-width: 0; }
+.lb-join-btn { padding: 12px 16px; background: #f1ebfd; color: #5d2aa8; }
+.lb-join-btn:hover { background: #e7dcfb; }
+.lb-cards { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.lb-card { --acc: #f0803e; display: flex; flex-direction: column; min-height: 0; overflow: hidden; transition: transform 0.15s, box-shadow 0.15s; }
+.lb-card[data-mode='aliens-vs-zombies'] { --acc: #8a4fe0; }
+.lb-card[data-mode='infection'] { --acc: #4f9e33; }
+.lb-card:not(.soon):hover { transform: translateY(-3px); box-shadow: 0 0 0 3px var(--acc), 0 14px 38px rgba(40, 30, 70, 0.32); }
+.lb-card-art { position: relative; flex: none; aspect-ratio: 360 / 200; background: linear-gradient(#ffe9d6, #f3eefe); }
+.lb-card-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lb-card.soon .lb-card-art img { filter: saturate(0.6) brightness(1.02); }
+.lb-badge { position: absolute; top: 10px; left: 12px; padding: 3px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+.lb-badge.available { background: #e5f8dc; color: #2f7a1d; box-shadow: 0 1px 4px rgba(40, 30, 70, 0.15); }
+.lb-badge.soon { background: var(--ink); color: #fff; }
+.lb-card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 14px 18px 18px; }
+.lb-card-name { margin: 0; font-size: 22px; font-weight: 800; }
+.lb-card-tag { margin: 0; font-size: 14.5px; font-weight: 800; color: var(--acc); }
+.lb-card-desc { margin: 0; font-size: 13px; line-height: 1.4; opacity: 0.72; }
+.lb-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+.lb-chip { display: inline-flex; align-items: center; gap: 2px; padding: 4px 10px; border-radius: 999px; background: #f3effa; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.lb-card-btn { margin-top: 8px; padding: 12px; border: 0; border-radius: 14px; background: linear-gradient(#ffb07a, #f0803e); box-shadow: 0 3px 0 #c9612a; color: #fff; font: 800 15.5px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
+.lb-card-btn:hover { filter: brightness(1.05); }
+.lb-card-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #c9612a; }
+.lb-card-btn:disabled { background: #ece8f3; box-shadow: none; color: rgba(42, 33, 64, 0.5); cursor: not-allowed; filter: none; transform: none; }
+
+/* 2. Create a room. */
+.lb-split { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+.lb-mode-summary { display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding-bottom: 18px; }
+.lb-mode-summary img { display: block; width: 100%; aspect-ratio: 360 / 200; object-fit: cover; background: #f3eefe; }
+.lb-mode-summary > :not(img) { margin-left: 20px; margin-right: 20px; }
+.lb-form { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.lb-fields { display: flex; flex-direction: column; gap: 14px; }
+.lb-field { display: flex; flex-direction: column; gap: 6px; }
+.lb input[type='text'], .lb input[type='number'], .lb select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid #e4def0;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: 600 15px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  outline: none;
+}
+.lb input:focus, .lb select:focus { border-color: var(--alien); }
+.lb input:disabled, .lb select:disabled { background: #f7f5fb; color: rgba(42, 33, 64, 0.8); opacity: 1; }
+.lb-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.lb-seg-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 2px solid transparent; border-radius: 12px; background: #f1edf8; color: var(--ink); font: 700 13.5px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
+.lb-seg-btn:hover:not(:disabled) { background: #e8e1f5; }
+.lb-seg-btn[aria-checked='true'] { border-color: var(--alien); background: rgba(138, 79, 224, 0.12); }
+.lb-seg-btn:disabled { cursor: not-allowed; }
+.lb-seg-btn:disabled:not([aria-checked='true']) { opacity: 0.55; }
+.lb-soon { padding: 1px 6px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+.lb-stepper { display: flex; align-items: center; gap: 8px; }
+.lb .lb-stepper input { width: 76px; text-align: center; font-size: 17px; font-weight: 800; -moz-appearance: textfield; appearance: textfield; }
+.lb-stepper input::-webkit-inner-spin-button, .lb-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.lb-step { width: 40px; height: 40px; border: 0; border-radius: 12px; background: #efeaf7; color: var(--ink); font: 800 20px/1 system-ui, sans-serif; cursor: pointer; }
+.lb-step:hover:not(:disabled) { background: #e6dff3; }
+.lb-step:disabled { opacity: 0.4; cursor: not-allowed; }
+.lb-fields.readonly .lb-step { display: none; }
+.lb-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.lb .play { background: linear-gradient(#a874ff, #7b3fd6); box-shadow: 0 3px 0 #5d2aa8; text-shadow: 0 1px 2px rgba(60, 20, 120, 0.35); }
+.lb .play:active { box-shadow: 0 1px 0 #5d2aa8; }
+.lb .play:disabled { background: #d9d2e6; box-shadow: none; text-shadow: none; color: rgba(42, 33, 64, 0.55); cursor: not-allowed; filter: none; transform: none; }
+
+/* 3. Join a room. */
+.lb-center { align-items: center; justify-content: center; }
+.lb-join-panel { width: min(460px, 100%); align-items: center; text-align: center; padding: 26px 28px 22px; }
+.lb-join-icon { font-size: 40px; line-height: 1; }
+.lb .lb-code-input { max-width: 300px; padding: 14px 12px; font: 800 34px/1 ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: 0.3em; text-align: center; text-transform: uppercase; }
+.lb .lb-code-input::placeholder { color: rgba(42, 33, 64, 0.2); }
+.lb-join-panel .lb-actions { align-self: stretch; }
+
+/* 4. The room's lobby. */
+.lb-room { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); }
+.lb-players { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.lb-players-head { display: flex; align-items: center; justify-content: space-between; }
+.lb-count { padding: 4px 12px; border-radius: 999px; background: #f3effa; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.lb-members { flex: 1; min-height: 0; margin: 0; padding: 2px; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain; }
+.lb-member { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 10px; border: 2px solid transparent; border-radius: 16px; background: #f7f4fc; }
+.lb-member.me { border-color: rgba(138, 79, 224, 0.45); background: #f4edff; }
+.lb-member.ready { box-shadow: inset 4px 0 0 #6cbf4a; }
+.lb-member.away { opacity: 0.55; }
+.lb-member.open { justify-content: center; border: 2px dashed #ddd5ea; background: transparent; color: rgba(42, 33, 64, 0.42); font-size: 13px; font-weight: 700; }
+.lb-member-av { width: 44px; height: 44px; flex: none; border-radius: 50%; background: #ece6f6; box-shadow: 0 0 0 3px var(--swatch, #ccc); }
+.lb-member-main { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.lb-member-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 800; }
+.lb-member-sp { overflow: hidden; text-overflow: ellipsis; font-size: 12px; opacity: 0.65; white-space: nowrap; }
+.lb-member-tags { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.lb-host, .lb-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.lb-host { background: #fff1bf; color: #8a5a00; }
+.lb-pill { background: #ece8f3; color: rgba(42, 33, 64, 0.62); }
+.lb-pill.ready { background: #d9f5cf; color: #2f7a1d; }
+.lb-pill.away { background: #ffe1d6; color: #a3401f; }
+.lb-pill.playing { background: #e3f0fc; color: #1d5a96; }
+.lb-roominfo { position: relative; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
+.lb-room-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.lb-room-title { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.lb-room-title .lb-h { max-width: 100%; }
+.lb-mode-chip { padding: 4px 11px; border-radius: 999px; background: rgba(240, 128, 62, 0.14); color: #b4581f; font-size: 13px; font-weight: 800; }
+.lb-mode-chip[data-mode='aliens-vs-zombies'] { background: rgba(138, 79, 224, 0.12); color: #6a33c2; }
+.lb-mode-chip[data-mode='infection'] { background: rgba(110, 190, 80, 0.16); color: #3f7d29; }
+.lb-code-box { display: flex; flex-direction: column; gap: 4px; }
+.lb-code-row { display: flex; align-items: center; gap: 8px; }
+.lb-code { padding: 4px 12px; border-radius: 12px; background: #f3ecff; color: #5d2aa8; font: 800 28px/1.2 ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: 0.16em; }
+.lb-copy { padding: 9px 12px; }
+.lb-settings { padding: 14px 16px; border-radius: 16px; background: #f9f7fd; }
+.lb-settings[data-host='false']::before { content: 'Only the host can change the settings.'; display: block; margin-bottom: 10px; font-size: 12.5px; font-weight: 700; opacity: 0.6; }
+.lb-room-foot { display: flex; flex-direction: column; gap: 10px; margin-top: auto; }
+.lb-status { padding: 10px 12px; border-radius: 12px; background: #f3effa; font-size: 14px; font-weight: 700; }
+.lb-status.good { background: #e5f8dc; color: #2f7a1d; }
+.lb-room-actions { margin-top: 0; }
+.lb-ready { min-width: 120px; padding: 10px 18px; border: 3px solid #6cbf4a; border-radius: 12px; background: #fff; color: #3f7d29; font: 800 16px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
+.lb-ready:hover { background: #f1fbec; }
+.lb-ready[aria-pressed='true'] { background: linear-gradient(#93d66d, #5aa83c); border-color: #5aa83c; color: #fff; }
+.lb-solo { background: #fff4e5; color: #8a4a00; font-size: 13px; }
+.lb-starting { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; border-radius: 22px; background: rgba(255, 255, 255, 0.9); font-size: 24px; font-weight: 800; }
+.lb-spinner { width: 26px; height: 26px; border-radius: 50%; border: 4px solid rgba(138, 79, 224, 0.2); border-top-color: var(--alien); animation: lb-spin 0.8s linear infinite; }
+@keyframes lb-spin { to { transform: rotate(360deg); } }
+
+.lb-toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: 90%; padding: 9px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; box-shadow: 0 8px 24px rgba(20, 14, 36, 0.35); transition: opacity 0.4s; pointer-events: none; }
+.lb-toast.fade { opacity: 0; }
+
+/* In the game: the room's code in the HUD, and the room actions in the pause menu. */
+.room-chip { font-variant-numeric: tabular-nums; }
+.esc-room { text-align: center; font-size: 12.5px; font-weight: 700; opacity: 0.65; margin-top: -4px; }
+.esc-leave { color: #a3401f; }
+
+@media (max-height: 700px) {
+  .lobby { padding: 10px; }
+  .lb { gap: 10px; }
+  .lb-card-desc { display: none; }
+  .lb-card-body { padding: 10px 14px 14px; gap: 4px; }
+  .lb-panel { padding: 14px 16px; }
+}
+@media (max-width: 900px) {
+  .lb-tool-label, .lb-who span { display: none; }
+  .lb-game { display: none; }
+  .lb-cards { grid-template-columns: minmax(0, 1fr); overflow-y: auto; align-content: start; }
+  .lb-card { flex-direction: row; min-height: 150px; flex: none; }
+  .lb-card-art { width: 40%; aspect-ratio: auto; }
+  .lb-card-desc { display: none; }
+  .lb-split, .lb-room { grid-template-columns: minmax(0, 1fr); overflow-y: auto; align-content: start; }
+  .lb-mode-summary { display: none; }
+  .lb-players { max-height: 46vh; }
+  .lb-head { flex-wrap: wrap; }
+}
+@media (max-width: 520px) {
+  .lb-net { display: none; }
+  .lb-card-art { display: none; }
+  .lb .lb-code-input { font-size: 26px; }
+}

@@ -7,11 +7,21 @@ const require = createRequire(import.meta.url);
 const { io } = require('socket.io-client');
 
 const [base, socketUrl, quality = 'medium'] = process.argv.slice(2);
-const browser = await chromium.launch({
+// One Chrome per browser context (Phase 3.14): several WebGL pages in one Chrome stall on weak GPUs.
+const launchOptions = {
   ...chromeOptions(),
   headless: true,
   args: ['--ignore-gpu-blocklist', '--use-angle=d3d11', '--js-flags=--expose-gc'],
-});
+};
+const browsers = [];
+const browser = {
+  newContext: async (options) => {
+    const b = await chromium.launch(launchOptions);
+    browsers.push(b);
+    return b.newContext(options);
+  },
+  close: async () => { for (const b of browsers) await b.close(); },
+};
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +37,7 @@ async function open(label, query) {
     const m = typeof f.payload === 'string' ? /^\d+(?:\/[^,]*,)?\d*\["([^"]+)"/.exec(f.payload) : null;
     if (m) page.sent.push({ t: Date.now(), ev: m[1] });
   }));
-  await page.goto(base + query);
+  await page.goto(base + query + '&quickplay'); // straight into the shared test game (Phase 3.14)
   await page.waitForFunction(() => window.koreez?.world && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 180000 });
   return page;
 }

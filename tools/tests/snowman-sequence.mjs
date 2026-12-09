@@ -8,7 +8,7 @@ const browser = await chromium.launch({ ...chromeOptions(), headless: true, args
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.error('[page]', m.text()); });
-await page.goto(url + `?quality=${quality}&env=christmas&evening=0`);
+await page.goto(url + `?quality=${quality}&env=christmas&evening=0&quickplay`);
 await page.waitForFunction(() => window.koreez?.world && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 180000 });
 await page.fill('#nickname', 'Snowfan'); await page.click('#play');
 await page.waitForFunction(() => window.koreez.net().status === 'connected', null, { timeout: 30000 });

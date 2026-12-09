@@ -34,7 +34,11 @@ import { POWERUP_NAMES } from './fx/powerupArt';
 import { StarBursts } from './fx/StarBursts';
 import { Multiplayer } from './net/Multiplayer';
 import { RemotePlayers } from './net/RemotePlayers';
+import { RoomClient } from './net/RoomClient';
+import { MODES } from '../shared/modes.ts';
 import { Hud, isolate } from './ui/Hud';
+import { Lobby } from './ui/Lobby';
+import { PortraitStudio } from './ui/Portraits';
 import { loadLook, loadNickname, Welcome } from './ui/Welcome';
 import { Environment } from './world/Environment';
 import { ChristmasTown } from './world/seasons/ChristmasTown';
@@ -130,6 +134,7 @@ async function start(): Promise<void> {
   const audioStore = new AudioSettingsStore();
   const audio = new GameAudio(audioStore, { surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
   bindMuteButton(document.getElementById('mute-btn') as HTMLButtonElement, audioStore);
+  bindMuteButton(document.getElementById('lb-mute') as HTMLButtonElement, audioStore);
   const audioPanels = [
     new AudioSettingsPanel(document.getElementById('cz-audio-panel')!, document.getElementById('cz-audio') as HTMLButtonElement, audioStore),
     new AudioSettingsPanel(document.getElementById('esc-audio-panel')!, document.getElementById('esc-audio') as HTMLButtonElement, audioStore),
@@ -149,8 +154,8 @@ async function start(): Promise<void> {
   // changes how they're drawn (snow piles or supply crates).
   const supplies = new SnowballSupplies(town.heightfield);
   scene.add(supplies.object);
-  const winterToggle = new SettingToggle('winter-toggle', ['esc-winter', 'cz-winter']);
-  const eveningToggle = new SettingToggle('evening-toggle', ['esc-evening', 'cz-evening']);
+  const winterToggle = new SettingToggle('winter-toggle', ['esc-winter', 'cz-winter', 'lb-winter']);
+  const eveningToggle = new SettingToggle('evening-toggle', ['esc-evening', 'cz-evening', 'lb-evening']);
   let environment: EnvironmentId = initialEnvironment();
   let eveningOn = initialEvening();
   const setEnvironment = (next: EnvironmentId, save: boolean, instant = false) => {
@@ -247,9 +252,18 @@ async function start(): Promise<void> {
 
   // Welcome screen (Phase 3.4): no movement, swings or network until Play with a valid nickname.
   // Phase 3.8: also the character customization screen, before entering and during the game.
+  // Phase 3.14: its Play leads to the multiplayer lobby (game modes, rooms); the game starts when
+  // the room's game does. `?quickplay[=CODE]` (development, tests) skips the lobby instead.
   const welcome = new Welcome();
+  const quickplay = new URLSearchParams(location.search).get('quickplay');
+  if (quickplay !== null) welcome.playLabel = 'Enter Town';
+  /** In a game: a room's running game, or exploring the town offline. */
   let playing = false;
+  /** Exploring alone because the server can't be reached (no room). */
+  let offlineExplore = false;
   let nickname = '';
+  /** The pause menu opened from the HUD's room button (touch screens have no Esc). */
+  let menuForced = false;
   /** In-game customization (Phase 3.8): frees the cursor; gameplay input is off while it is open. */
   const openCustomize = () => {
     if (!playing || welcome.visible) return;
@@ -260,14 +274,23 @@ async function start(): Promise<void> {
   keyboard.onPress('KeyC', openCustomize);
   document.getElementById('customize-btn')!.addEventListener('click', openCustomize);
   document.getElementById('esc-customize')!.addEventListener('click', openCustomize);
-  document.getElementById('esc-resume')!.addEventListener('click', () => mouse.capture());
+  document.getElementById('esc-resume')!.addEventListener('click', () => {
+    menuForced = false;
+    mouse.capture();
+  });
   welcome.onApply = (next) => {
     look = next;
     character.setAppearance(look); // only the changed accessories are swapped
     net.setLook(look); // everyone else sees it at once, no reconnect
-    mouse.capture(); // back to the game (still inside the Apply click)
+    lobby.setProfile(nickname, look);
+    if (playing) mouse.capture(); // back to the game (still inside the Apply click)
+    else lobby.open(); // customized from a room's lobby
   };
-  welcome.onCancel = () => mouse.capture(); // nothing was applied: the character never changed
+  welcome.onCancel = () => {
+    // Nothing was applied: the character never changed.
+    if (playing) mouse.capture();
+    else lobby.open();
+  };
 
   // Snowballs in the air and their puffs (Phase 3.10; the throw and refill logic is further down).
   /** Height of whatever is under (x, z) at or below y: ground, a prop's top or a roof. */
@@ -447,6 +470,7 @@ async function start(): Promise<void> {
   const nameOf = (id: number) => isolate(net.roster.get(id)?.name ?? 'Someone');
   let wasConnected = false;
   const net: Multiplayer = new Multiplayer(state, remotes, {
+    onLink: (connected, error) => lobby.setLink(connected ? 'connected' : error ? 'offline' : 'connecting', error),
     onStatus: (status, count, you) => {
       hud.setConnection(status, count, you ? { name: you.name, swatch: bodySwatch(look.body) } : null);
       scoreVersion = -1; // refresh the personal score
@@ -455,17 +479,17 @@ async function start(): Promise<void> {
       wasConnected = status === 'connected';
     },
     onWelcome: (you, first) => {
-      // The server made the name unique: say so once (kept as is on refreshes and reconnects).
-      if (first && you.name !== nickname) hud.feed(`${isolate(nickname)} is taken, so you are ${isolate(you.name)}`, true);
-      // Move to the assigned spawn spot only if the player hasn't started walking yet.
-      const p = state.position;
-      if (first && Math.hypot(p.x - town.spawn.x, p.z - town.spawn.z) < 1) {
-        p.x = you.x;
-        p.z = you.z;
-        p.y = town.heightfield.sample(you.x, you.z);
+      // The room made the name unique: say so once (kept as is on refreshes and reconnects).
+      if (first && you.name !== nickname) hud.feed(`${isolate(nickname)} is taken in this room, so you are ${isolate(you.name)}`, true);
+      // Entering a room's game (not a reconnect): start at the spawn spot the server assigned.
+      if (first) {
+        placeOnGround(you.x, you.z);
         state.yaw = you.yaw;
+        state.velocity.x = state.velocity.z = 0;
         follow.placeBehind(you.yaw);
+        follow.snap();
       }
+      if (!playing) enterGame();
     },
     // Knockout game: stars where the tagged player stood, and a line in the feed.
     onKnockout: (victim, by) => {
@@ -530,21 +554,151 @@ async function start(): Promise<void> {
     // Only if the server's rules differ from this page's (e.g. an older cached page): ask again.
     onNameRejected: () => {
       playing = false;
+      offlineExplore = false;
       if (mouse.locked) document.exitPointerLock();
       hud.setLockHint(false);
+      lobby.hide();
+      rooms.reset();
       welcome.show(nickname, look, 'The server did not accept this nickname. Please choose another.');
     },
   });
+
+  // --- Rooms and the lobby (Phases 3.13–3.14) -------------------------------------------------
+  const rooms = new RoomClient(net.socket);
+  const studio = new PortraitStudio();
+  const lobby = new Lobby(rooms, studio);
+  const $ = (id: string) => document.getElementById(id)!;
+  /** Shows the room's code in the HUD and the room actions in the pause menu. */
+  const updateRoomUi = () => {
+    const room = rooms.room;
+    const inRoomGame = playing && !offlineExplore && !!room;
+    $('room-chip').hidden = !inRoomGame;
+    $('room-chip-code').textContent = room ? `Room ${room.code}` : '';
+    $('esc-room').hidden = !inRoomGame;
+    $('esc-room').textContent = room ? `Room ${room.code} · ${MODES[room.mode].name}` : '';
+    $('esc-end').hidden = !(inRoomGame && rooms.isHost);
+    $('esc-leave').hidden = !(inRoomGame || (playing && offlineExplore));
+    $('esc-leave').lastChild!.textContent = offlineExplore ? ' Back to the lobby' : ' Leave room';
+  };
+  /** The room's game started for us (world:init), or we explore offline: gameplay on, lobby away. */
+  const enterGame = () => {
+    playing = true;
+    menuForced = false;
+    lobby.hide();
+    if (welcome.visible) welcome.hide(); // e.g. still customizing when the host started
+    audioPanels[0].setOpen(false);
+    hud.setLockHint(lockHint && !mouse.locked);
+    updateRoomUi();
+  };
+  /** Back from the game to the lobby: the room's lobby, or the mode cards if we are in no room. */
+  const exitGame = () => {
+    if (!playing) return;
+    playing = false;
+    offlineExplore = false;
+    menuForced = false;
+    if (welcome.editing) welcome.hide();
+    if (mouse.locked) document.exitPointerLock();
+    hud.setLockHint(false);
+    net.leaveWorld();
+    state.velocity.x = state.velocity.z = 0;
+    lobby.open();
+    updateRoomUi();
+  };
+  rooms.onState = (room, previous) => {
+    // A running game: world:init (right after this) brings us in.
+    if (room && room.phase === 'playing') {
+      lobby.update(room);
+      updateRoomUi();
+      return;
+    }
+    // Back in the room's lobby (the host ended the game), out of the room, or the room is gone.
+    if (playing && !offlineExplore) {
+      exitGame();
+      if (!room && previous && !leaving) lobby.notice('You are no longer in the room: it closed, or your place expired.');
+    }
+    leaving = false;
+    lobby.update(room);
+    updateRoomUi();
+  };
+  rooms.onHost = (change) => {
+    const text = rooms.room && change.id === rooms.room.you ? 'You are now the host' : `${change.name} is now the host`;
+    if (playing) hud.feed(text, rooms.room?.you === change.id);
+    else lobby.toast(text);
+    updateRoomUi();
+  };
+  rooms.onError = (error) => {
+    // In a room's game: the game's feed. Otherwise (the lobby, or a refused quick play about to
+    // fall back to it): the lobby's notice.
+    if (playing && rooms.room) hud.feed(error.message, true);
+    else lobby.toast(error.message);
+  };
+  /** We asked to leave (no "room closed" notice when the room state goes). */
+  let leaving = false;
+  const leaveRoom = async () => {
+    if (offlineExplore) {
+      // Exploring offline: back to the lobby and try the server again.
+      exitGame();
+      net.connect(nickname, look);
+      return;
+    }
+    leaving = true;
+    const reply = await rooms.leave();
+    if (!reply.ok) {
+      // Not connected: leave locally; a fresh session key stops a reconnect from putting us back.
+      net.renewSession();
+      rooms.reset();
+      exitGame();
+    }
+  };
+  $('esc-leave').addEventListener('click', () => void leaveRoom());
+  $('esc-end').addEventListener('click', async () => {
+    const reply = await rooms.end();
+    if (!reply.ok) hud.feed(reply.message, true);
+  });
+  $('room-chip').addEventListener('click', () => {
+    // Touch screens and mouse alike: the pause menu with the room actions.
+    if (mouse.locked) document.exitPointerLock();
+    menuForced = true;
+  });
+  lobby.onEditCharacter = () => {
+    // Change nickname, species or look: back to the welcome screen (we are in no room here).
+    net.disconnect();
+    rooms.reset();
+    lobby.hide();
+    welcome.show(nickname, look);
+  };
+  lobby.onCustomize = () => {
+    lobby.hide();
+    welcome.edit(look);
+  };
+  lobby.onRetry = () => net.connect(nickname, look);
+  lobby.onExplore = () => {
+    // No server: the town alone (the Phase 2 offline mode). Esc → "Back to the lobby" tries again.
+    net.disconnect();
+    rooms.reset();
+    offlineExplore = true;
+    enterGame();
+    mouse.capture(); // still inside the click
+  };
+
   welcome.onPlay = (name, chosen) => {
     nickname = name;
     look = chosen;
     character.setAppearance(look);
-    playing = true;
     audioPanels[0].setOpen(false);
-    mouse.capture(); // still inside the Play click / Enter press
-    hud.setLockHint(lockHint && !mouse.locked);
     follow.placeBehind(state.yaw);
-    net.join(name, look);
+    lobby.setProfile(name, look);
+    if (quickplay !== null) {
+      // Development and tests: straight into the quick-play room's running game.
+      playing = true;
+      mouse.capture(); // still inside the Play click / Enter press
+      hud.setLockHint(lockHint && !mouse.locked);
+      net.connect(name, look, quickplay);
+      return;
+    }
+    lobby.setLink(net.linked ? 'connected' : 'connecting');
+    lobby.open();
+    net.connect(name, look);
   };
   /**
    * Flame Blaster (Phase 3.6.1): how far the flame gets before a wall, along its axis from the
@@ -608,6 +762,12 @@ async function start(): Promise<void> {
   // before revealing them.
   welcome.show(loadNickname(), look);
   await welcome.compilePreviews(ctx.renderer);
+  // The lobby's mode-card pictures, made behind the loading screen (their lights compile here too).
+  // Quick play (tests, development) skips the lobby: they wait until it first opens.
+  if (quickplay === null) {
+    lobby.prepareArt();
+    studio.process(ctx.renderer, 8);
+  }
   hud.hideLoader();
   if (software) {
     hud.showNotice(
@@ -711,6 +871,8 @@ async function start(): Promise<void> {
     // Snowmen (Phase 3.9.5): only while Christmas Town is shown; cached shadows follow a moving one.
     if (christmas.isEnabled && christmas.snowmen.update(cpuStart, dt)) ctx.renderer.shadowMap.needsUpdate = true;
 
+    // Lobby pictures (mode cards, avatars), drawn into a corner the scene then covers.
+    if (studio.pending) studio.process(ctx.renderer);
     ctx.renderer.render(scene, camera);
     welcome.renderPreview(ctx.renderer, dt); // customization preview, only while that screen is open
     remotes.updateLabels(camera, dt);
@@ -726,8 +888,10 @@ async function start(): Promise<void> {
       const me = net.me;
       hud.setScore(net.status === 'connected' && me ? me : null);
     }
-    // Pause menu while the cursor is free (desktop), and the Customize button, during the game.
-    const menu = playing && !welcome.visible && lockHint && !mouse.locked;
+    // Pause menu while the cursor is free (desktop) or opened from the room button, and the
+    // Customize button, during the game.
+    if (mouse.locked) menuForced = false;
+    const menu = playing && !welcome.visible && ((lockHint && !mouse.locked) || menuForced);
     if (menu !== escMenu.shown) {
       escMenu.shown = menu;
       escMenu.el.hidden = !menu;
@@ -799,6 +963,8 @@ async function start(): Promise<void> {
     netDrop: () => net.simulateDrop(),
     swing: () => controller.requestSwing(),
     welcome: () => ({ visible: welcome.visible, editing: welcome.editing, playing, nickname }),
+    /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
+    lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),
     /** Appearance (Phase 3.8): applied, selected on the customization screen, and its preview. */
     look: () => ({ applied: character.appearance, selected: welcome.selected, accessoryTop: character.accessoryTop, preview: welcome.preview.describe() }),
     selectLook: (l: Look) => welcome.setLook(l),

@@ -1,0 +1,559 @@
+/**
+ * Rooms (Phase 3.14): the registry of isolated multiplayer rooms, their lobbies, hosts and
+ * lifecycle. In memory only, on the one server process. Every room request is validated here:
+ * membership, host privileges, capacity and phase are server state and never taken from a client.
+ *
+ * A connection (Conn) is in at most one room, as one Member. A member's page that drops keeps its
+ * place (and, in a running game, its scores) for the reconnect window; a page coming back with the
+ * same session is put back in. Only connected members count for starting and for hosting.
+ *
+ * Host rule: the host stays host while connected. When the host leaves or drops, the connected
+ * member who joined the room earliest becomes host (join order, so the choice is deterministic).
+ * With nobody connected the title waits for whoever connects first.
+ *
+ * Cleanup: a room with nobody connected closes after the cleanup period (its world stops, its code
+ * stops working). Anyone who joins or reconnects in the meantime keeps it open.
+ */
+import { randomInt } from 'node:crypto';
+import { DEFAULT_LOOK, lookToWire, sanitizeLook, type LookWire } from '../shared/cosmetics.ts';
+import { MODES } from '../shared/modes.ts';
+import { nicknameKey, normalizeNickname, withSuffix } from '../shared/nickname.ts';
+import {
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  ROOM_STARTING_MS,
+  defaultRoomSettings,
+  normalizeRoomCode,
+  parseRoomSettings,
+  roomErrorMessage,
+  startProblem,
+  type RoomErrorCode,
+  type RoomPhase,
+  type RoomReply,
+  type RoomSettings,
+  type RoomView,
+} from '../shared/rooms.ts';
+import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig } from './world.ts';
+
+/** One connected page. */
+export interface Conn {
+  socket: GameSocket;
+  session: string | null;
+  /** Nickname this page asked for (normalised); the member's name may carry a suffix ("Anna 2"). */
+  requested: string;
+  /** Appearance sent with the handshake or changed since (null: none valid; a returning page keeps its previous one). */
+  look: LookWire | null;
+  /** Position to continue from if this page reconnects into a running game. */
+  resume: [number, number, number, number] | null;
+  member: Member | null;
+  /** Token bucket for room requests. */
+  tokens: number;
+  tokensAt: number;
+}
+
+export interface Member {
+  room: Room;
+  /** Player id (a new one for every connection, like the game's). */
+  id: number;
+  /** Join order in the room (host transfer). */
+  order: number;
+  session: string | null;
+  /** null while the page is disconnected (place kept until `expiry`). */
+  conn: Conn | null;
+  requested: string;
+  /** Final name, unique within the room. */
+  name: string;
+  look: LookWire;
+  ready: boolean;
+  /** In the room's world (the game is running and this page is in it). */
+  player: PlayerRecord | null;
+  expiry: ReturnType<typeof setTimeout> | undefined;
+}
+
+export interface Room {
+  code: string;
+  settings: RoomSettings;
+  phase: RoomPhase;
+  host: Member | null;
+  /** In join order. */
+  members: Member[];
+  world: GameWorld | null;
+  nextOrder: number;
+  createdAt: number;
+  emptyTimer: ReturnType<typeof setTimeout> | undefined;
+  startTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Created by a development quick-play connection. */
+  quick: boolean;
+}
+
+export interface LobbyOptions {
+  /** Most rooms at once (MAX_ROOMS). */
+  maxRooms: number;
+  /** A room with nobody connected closes after this long (ms; ROOM_CLEANUP_MS). */
+  cleanupMs: number;
+  /** A dropped page keeps its place this long (ms). */
+  reservationMs: number;
+  /** Hosts may start alone, and quick play is allowed (SOLO_TESTING). */
+  soloTesting: boolean;
+  world: WorldConfig;
+  nextPlayerId: () => number;
+}
+
+/** Room requests: sustained rate per second and burst. */
+const ROOM_RATE = 6;
+const ROOM_BURST = 12;
+/** Quick play without a code (development and tests). */
+const QUICK_DEFAULT_CODE = 'TESTS';
+
+type Ack = ((reply: RoomReply) => void) | undefined;
+
+export class Lobby {
+  readonly rooms = new Map<string, Room>();
+  /** Members by page session, for reconnects. */
+  private readonly bySession = new Map<string, Member>();
+  private readonly io: GameServer;
+  private readonly opts: LobbyOptions;
+
+  constructor(io: GameServer, opts: LobbyOptions) {
+    this.io = io;
+    this.opts = opts;
+  }
+
+  // --- Requests --------------------------------------------------------------------------------
+
+  create(conn: Conn, raw: unknown, ack: unknown): void {
+    const fail = this.precheck(conn, ack, false);
+    if (fail) return;
+    if (this.rooms.size >= this.opts.maxRooms) return this.reply(conn, ack, error('too-many-rooms'));
+    const parsed = parseRoomSettings(raw ?? {}, defaultRoomSettings(), 1);
+    if (!parsed.ok) return this.reply(conn, ack, { ok: false, code: parsed.error, message: parsed.message });
+    const room = this.newRoom(parsed.settings);
+    const m = this.addMember(room, conn);
+    if (!room.settings.name) room.settings.name = `${m.name}'s room`;
+    this.log(room, `created by ${m.name} (${room.settings.mode}, up to ${room.settings.maxPlayers})`);
+    this.reply(conn, ack, { ok: true });
+    this.broadcast(room);
+  }
+
+  join(conn: Conn, raw: unknown, ack: unknown): void {
+    if (this.precheck(conn, ack, false)) return;
+    const code = normalizeRoomCode(raw);
+    if (!code) return this.reply(conn, ack, error('bad-code'));
+    const room = this.rooms.get(code);
+    if (!room || room.phase === 'closed') return this.reply(conn, ack, error('not-found'));
+    if (!normalizeNickname(conn.requested).ok) return this.reply(conn, ack, error('bad-name'));
+    if (!this.accepting(room)) return this.reply(conn, ack, error('in-progress'));
+    if (room.members.length >= room.settings.maxPlayers) return this.reply(conn, ack, error('full'));
+    const m = this.addMember(room, conn);
+    this.log(room, `${m.name} joined (${room.members.length}/${room.settings.maxPlayers})`);
+    this.reply(conn, ack, { ok: true });
+    this.broadcast(room);
+    if (room.phase === 'playing') this.enterWorld(m);
+  }
+
+  leave(conn: Conn, ack: unknown): void {
+    const m = conn.member;
+    if (!m) {
+      conn.socket.emit('room:state', null);
+      return this.reply(conn, ack, error('not-in-room'));
+    }
+    this.removeMember(m, 'left');
+    this.reply(conn, ack, { ok: true });
+    conn.socket.emit('room:state', null);
+  }
+
+  ready(conn: Conn, raw: unknown, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    if (m.room.phase !== 'waiting') return this.reply(conn, ack, error('wrong-phase'));
+    const ready = raw === true;
+    this.reply(conn, ack, { ok: true });
+    if (m.ready === ready) return;
+    m.ready = ready;
+    this.broadcast(m.room);
+  }
+
+  settings(conn: Conn, raw: unknown, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (room.host !== m) return this.reply(conn, ack, error('not-host'));
+    if (room.phase !== 'waiting') return this.reply(conn, ack, error('wrong-phase'));
+    const parsed = parseRoomSettings(raw, room.settings, room.members.length);
+    if (!parsed.ok) return this.reply(conn, ack, { ok: false, code: parsed.error, message: parsed.message });
+    const next = parsed.settings;
+    if (!next.name) next.name = `${m.name}'s room`;
+    // A different game: everyone confirms again.
+    if (next.mode !== room.settings.mode) for (const x of room.members) x.ready = false;
+    room.settings = next;
+    this.reply(conn, ack, { ok: true });
+    this.broadcast(room);
+  }
+
+  start(conn: Conn, raw: unknown, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (room.host !== m) return this.reply(conn, ack, error('not-host'));
+    if (room.phase !== 'waiting') return this.reply(conn, ack, error('wrong-phase'));
+    const solo = !!raw && typeof raw === 'object' && (raw as { solo?: unknown }).solo === true;
+    const connected = room.members.filter((x) => x.conn);
+    const problem = startProblem(MODES[room.settings.mode], connected.length, connected.filter((x) => x.ready).length, solo, this.opts.soloTesting);
+    if (problem) return this.reply(conn, ack, { ok: false, ...problem });
+    room.phase = 'starting';
+    this.log(room, `starting${solo ? ' (solo test)' : ''} with ${connected.length} player${connected.length === 1 ? '' : 's'}`);
+    this.reply(conn, ack, { ok: true });
+    this.broadcast(room);
+    room.startTimer = setTimeout(() => this.open(room, solo), ROOM_STARTING_MS);
+  }
+
+  /** Host: the game ends for everyone and the room goes back to its lobby (ready states cleared). */
+  end(conn: Conn, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (room.host !== m) return this.reply(conn, ack, error('not-host'));
+    if (room.phase !== 'playing' && room.phase !== 'starting') return this.reply(conn, ack, error('wrong-phase'));
+    clearTimeout(room.startTimer);
+    room.startTimer = undefined;
+    this.closeWorld(room);
+    room.phase = 'waiting';
+    for (const x of room.members) x.ready = false;
+    this.log(room, `back to the lobby (ended by ${m.name})`);
+    this.reply(conn, ack, { ok: true });
+    this.broadcast(room);
+  }
+
+  /** A validated appearance change: kept for the room's lobby, relayed in the game (rate-limited there). */
+  look(conn: Conn, look: LookWire): void {
+    const m = conn.member;
+    if (!m) {
+      conn.look = look;
+      return;
+    }
+    if (m.player && m.room.world) {
+      if (!m.room.world.look(m.player, look)) return;
+    } else if (!this.limit(conn)) {
+      return;
+    }
+    conn.look = look;
+    const changed = look.some((v, i) => v !== m.look[i]);
+    m.look = look;
+    // The lobby shows everyone's avatar. During the game nobody sees it: the next lobby state carries it.
+    if (changed && m.room.phase !== 'playing') this.broadcast(m.room);
+  }
+
+  /**
+   * Development and tests: straight into the running Free-for-All game of room `raw` ('' or not a
+   * string: TESTS), created if needed. Only with solo testing on.
+   */
+  quick(conn: Conn, raw: unknown): void {
+    const deny = (code: RoomErrorCode) => {
+      conn.socket.emit('room:error', { code, message: code === 'solo-disabled' ? 'Quick play is a development option (SOLO_TESTING) and is off on this server.' : roomErrorMessage(code) });
+      conn.socket.emit('room:state', null);
+    };
+    if (!this.opts.soloTesting) return deny('solo-disabled');
+    const code = typeof raw === 'string' && raw !== '' ? normalizeRoomCode(raw) : QUICK_DEFAULT_CODE;
+    if (!code) return deny('bad-code');
+    let room = this.rooms.get(code);
+    if (!room) {
+      if (this.rooms.size >= this.opts.maxRooms) return deny('too-many-rooms');
+      room = this.newRoom({ ...defaultRoomSettings(), maxPlayers: MODES['free-for-all'].players.max, name: 'Quick play' }, code);
+      room.quick = true;
+      room.world = this.newWorld(room);
+      room.phase = 'playing';
+      this.log(room, 'created for quick play');
+    } else if (!this.accepting(room)) {
+      return deny('in-progress');
+    } else if (room.members.length >= room.settings.maxPlayers) {
+      return deny('full');
+    }
+    const m = this.addMember(room, conn);
+    this.broadcast(room);
+    if (room.phase === 'playing') this.enterWorld(m);
+  }
+
+  // --- Connections -------------------------------------------------------------------------------
+
+  /**
+   * A page connected. If it held a place in a room (same session, within the reconnect window) it
+   * goes back there, and into the game if it is running; returns false otherwise (no room).
+   */
+  attach(conn: Conn): boolean {
+    if (!conn.session) return false;
+    const m = this.bySession.get(conn.session);
+    if (!m || m.conn || m.room.phase === 'closed') return false;
+    const room = m.room;
+    clearTimeout(m.expiry);
+    m.expiry = undefined;
+    m.conn = conn;
+    conn.member = m;
+    m.id = this.opts.nextPlayerId();
+    // Same nickname asked for: the same final name (no new suffix). A different one: picked again.
+    if (nicknameKey(m.requested) !== nicknameKey(conn.requested)) {
+      m.requested = conn.requested;
+      m.name = this.pickName(room, conn.requested, m);
+    }
+    if (conn.look) m.look = conn.look;
+    else conn.look = m.look;
+    clearTimeout(room.emptyTimer);
+    room.emptyTimer = undefined;
+    this.log(room, `${m.name} reconnected`);
+    this.ensureHost(room, null);
+    this.broadcast(room);
+    if (room.phase === 'playing') this.enterWorld(m);
+    return true;
+  }
+
+  /** A page disconnected: its member keeps the place for the reconnect window. */
+  detach(conn: Conn, reason: string): void {
+    const m = conn.member;
+    if (!m) return;
+    const room = m.room;
+    conn.member = null;
+    m.conn = null;
+    if (m.player && room.world) room.world.remove(m.player, true, reason);
+    m.player = null;
+    m.expiry = setTimeout(() => this.expire(m), this.opts.reservationMs);
+    this.log(room, `${m.name} disconnected (${reason}); place kept for ${Math.round(this.opts.reservationMs / 1000)} s`);
+    if (room.host === m) this.ensureHost(room, m.name);
+    this.afterChange(room);
+  }
+
+  // --- Internals -------------------------------------------------------------------------------
+
+  /** Rate limit, then membership (`member`: must be in a room; otherwise must not be). True = refused (already answered). */
+  private precheck(conn: Conn, ack: unknown, member: boolean): boolean {
+    if (!this.limit(conn)) {
+      this.reply(conn, ack, error('rate-limited'));
+      return true;
+    }
+    if (member && !conn.member) {
+      this.reply(conn, ack, error('not-in-room'));
+      conn.socket.emit('room:state', null);
+      return true;
+    }
+    if (!member && conn.member) {
+      this.reply(conn, ack, error('in-room'));
+      return true;
+    }
+    return false;
+  }
+
+  private limit(conn: Conn): boolean {
+    const now = Date.now();
+    conn.tokens = Math.min(ROOM_BURST, conn.tokens + ((now - conn.tokensAt) / 1000) * ROOM_RATE);
+    conn.tokensAt = now;
+    if (conn.tokens < 1) return false;
+    conn.tokens -= 1;
+    return true;
+  }
+
+  private reply(conn: Conn, ack: unknown, result: RoomReply): void {
+    if (typeof ack === 'function') (ack as NonNullable<Ack>)(result);
+    else if (!result.ok) conn.socket.emit('room:error', { code: result.code, message: result.message });
+  }
+
+  /** Can new players join now? The lobby, or a running game whose mode takes players mid-game. */
+  private accepting(room: Room): boolean {
+    if (room.phase === 'waiting') return true;
+    if (room.phase === 'starting' || room.phase === 'playing') return MODES[room.settings.mode].rules.joinInProgress;
+    return false;
+  }
+
+  private newRoom(settings: RoomSettings, code = this.uniqueCode()): Room {
+    const room: Room = {
+      code, settings: { ...settings }, phase: 'waiting', host: null, members: [], world: null, nextOrder: 0,
+      createdAt: Date.now(), emptyTimer: undefined, startTimer: undefined, quick: false,
+    };
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  private uniqueCode(): string {
+    for (;;) {
+      let code = '';
+      for (let i = 0; i < ROOM_CODE_LENGTH; i++) code += ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)];
+      if (!this.rooms.has(code)) return code;
+    }
+  }
+
+  private newWorld(room: Room): GameWorld {
+    return new GameWorld(this.io, room.code, MODES[room.settings.mode], this.opts.world, this.opts.reservationMs);
+  }
+
+  private addMember(room: Room, conn: Conn): Member {
+    const m: Member = {
+      room, id: this.opts.nextPlayerId(), order: room.nextOrder++, session: conn.session, conn,
+      requested: conn.requested, name: this.pickName(room, conn.requested, null), look: conn.look ?? lookToWire(DEFAULT_LOOK),
+      ready: false, player: null, expiry: undefined,
+    };
+    room.members.push(m);
+    conn.member = m;
+    if (m.session) {
+      // A page holds one place at most: an older one (left behind in another room) is dropped.
+      const old = this.bySession.get(m.session);
+      if (old && old !== m && !old.conn) this.removeMember(old, 'replaced');
+      this.bySession.set(m.session, m);
+    }
+    clearTimeout(room.emptyTimer);
+    room.emptyTimer = undefined;
+    this.ensureHost(room, null);
+    return m;
+  }
+
+  private removeMember(m: Member, reason: string): void {
+    const room = m.room;
+    const i = room.members.indexOf(m);
+    if (i < 0) return;
+    if (m.player && room.world) room.world.remove(m.player, false, reason);
+    m.player = null;
+    clearTimeout(m.expiry);
+    m.expiry = undefined;
+    room.members.splice(i, 1);
+    if (m.session && this.bySession.get(m.session) === m) this.bySession.delete(m.session);
+    if (m.conn) m.conn.member = null;
+    m.conn = null;
+    this.log(room, `${m.name} left (${reason}), ${room.members.length} in the room`);
+    if (room.host === m) {
+      room.host = null;
+      this.ensureHost(room, m.name);
+    }
+    this.afterChange(room);
+  }
+
+  /** The reconnect window of a disconnected member ran out. */
+  private expire(m: Member): void {
+    m.expiry = undefined;
+    if (!m.conn) this.removeMember(m, 'did not come back');
+  }
+
+  /**
+   * Keeps exactly one host: the current one while connected, otherwise the connected member who
+   * joined first. Everyone in the room hears about a change.
+   */
+  private ensureHost(room: Room, previous: string | null): void {
+    if (room.host?.conn) return;
+    const next = room.members.find((x) => x.conn) ?? null; // members are in join order
+    if (!next || next === room.host) return;
+    const before = room.host?.name ?? previous;
+    room.host = next;
+    if (before === null) return; // a new room's first host: its state says so, no announcement
+    this.log(room, `${next.name} is now the host (was ${before})`);
+    for (const x of room.members) x.conn?.socket.emit('room:host', { id: next.id, name: next.name, previous: before });
+  }
+
+  private afterChange(room: Room): void {
+    if (room.phase === 'closed') return;
+    if (room.members.some((x) => x.conn)) {
+      clearTimeout(room.emptyTimer);
+      room.emptyTimer = undefined;
+    } else {
+      room.emptyTimer ??= setTimeout(() => this.close(room), this.opts.cleanupMs);
+    }
+    this.broadcast(room);
+  }
+
+  /** Puts a connected member into the running game. */
+  private enterWorld(m: Member): void {
+    const world = m.room.world;
+    if (!world || !m.conn || m.player) return;
+    m.player = world.add({ id: m.id, name: m.name, session: m.session, look: m.look, socket: m.conn.socket, resume: m.conn.resume });
+    m.conn.resume = null; // only for the first entry after a reconnect
+  }
+
+  /** `starting` is over: the world opens for everyone connected (unless too few players are left). */
+  private open(room: Room, solo: boolean): void {
+    room.startTimer = undefined;
+    if (room.phase !== 'starting' || this.rooms.get(room.code) !== room) return;
+    const connected = room.members.filter((x) => x.conn);
+    const mode = MODES[room.settings.mode];
+    if (connected.length === 0 || (!solo && connected.length < mode.players.min)) {
+      room.phase = 'waiting';
+      for (const x of room.members) x.ready = false;
+      room.host?.conn?.socket.emit('room:error', error('not-enough-players', mode.players.min));
+      this.log(room, 'start cancelled: players left');
+      this.broadcast(room);
+      return;
+    }
+    room.world = this.newWorld(room);
+    room.phase = 'playing';
+    this.log(room, `playing (${room.settings.mode})`);
+    this.broadcast(room);
+    for (const x of room.members) this.enterWorld(x);
+  }
+
+  private closeWorld(room: Room): void {
+    for (const x of room.members) x.player = null;
+    room.world?.dispose();
+    room.world = null;
+  }
+
+  /** The room was empty for the cleanup period: everything in it goes. */
+  private close(room: Room): void {
+    room.emptyTimer = undefined;
+    if (room.phase === 'closed' || room.members.some((x) => x.conn)) return;
+    clearTimeout(room.startTimer);
+    this.closeWorld(room);
+    room.phase = 'closed';
+    for (const m of room.members) {
+      clearTimeout(m.expiry);
+      if (m.session && this.bySession.get(m.session) === m) this.bySession.delete(m.session);
+    }
+    room.members = [];
+    room.host = null;
+    this.rooms.delete(room.code);
+    this.log(room, `closed (empty for ${Math.round(this.opts.cleanupMs / 1000)} s); ${this.rooms.size} room${this.rooms.size === 1 ? '' : 's'} open`);
+  }
+
+  /** Each member gets the room as they see it (their own id included). */
+  private broadcast(room: Room): void {
+    for (const m of room.members) if (m.conn) m.conn.socket.emit('room:state', this.view(room, m));
+  }
+
+  private view(room: Room, viewer: Member): RoomView {
+    return {
+      code: room.code,
+      name: room.settings.name,
+      mode: room.settings.mode,
+      maxPlayers: room.settings.maxPlayers,
+      roundSeconds: room.settings.roundSeconds,
+      phase: room.phase,
+      hostId: room.host?.id ?? null,
+      you: viewer.id,
+      soloTesting: this.opts.soloTesting,
+      members: room.members.map((x) => {
+        const look = sanitizeLook(x.look);
+        return { id: x.id, name: x.name, species: look.species, body: look.body, look: x.look, ready: x.ready, host: x === room.host, connected: !!x.conn };
+      }),
+    };
+  }
+
+  /** The requested nickname, or with the lowest free suffix ("Anna 2", …) if someone in this room has it. */
+  private pickName(room: Room, requested: string, self: Member | null): string {
+    const taken = new Set<string>();
+    for (const x of room.members) if (x !== self) taken.add(nicknameKey(x.name));
+    if (!taken.has(nicknameKey(requested))) return requested;
+    let n = 2;
+    while (taken.has(nicknameKey(withSuffix(requested, n)))) n++;
+    return withSuffix(requested, n);
+  }
+
+  private log(room: Room, text: string): void {
+    console.log(`[room ${room.code}] ${text}`);
+  }
+
+  /** Totals for logs. */
+  stats(): { rooms: number; members: number; playing: number } {
+    let members = 0, playing = 0;
+    for (const r of this.rooms.values()) {
+      members += r.members.length;
+      playing += r.world?.size ?? 0;
+    }
+    return { rooms: this.rooms.size, members, playing };
+  }
+}
+
+function error(code: RoomErrorCode, detail?: string | number): { ok: false; code: RoomErrorCode; message: string } {
+  return { ok: false, code, message: roomErrorMessage(code, detail) };
+}

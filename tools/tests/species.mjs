@@ -8,7 +8,17 @@ import { chromeOptions } from './chrome.mjs';
 
 const base = process.argv[2] ?? 'http://localhost:5173/';
 const serverUrl = process.argv[3] ?? (base.includes(':5173') ? 'http://127.0.0.1:3001' : base);
-const browser = await chromium.launch({ ...chromeOptions(), headless: true, args: ['--ignore-gpu-blocklist', '--use-angle=d3d11'] });
+// One Chrome per browser context (Phase 3.14): several WebGL pages in one Chrome stall on weak GPUs.
+const launchOptions = { ...chromeOptions(), headless: true, args: ['--ignore-gpu-blocklist', '--use-angle=d3d11'] };
+const browsers = [];
+const browser = {
+  newContext: async (options) => {
+    const b = await chromium.launch(launchOptions);
+    browsers.push(b);
+    return b.newContext(options);
+  },
+  close: async () => { for (const b of browsers) await b.close(); },
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, extra = '') => {
@@ -20,7 +30,7 @@ const errors = [];
 async function open(context, quality = 'low') {
   const page = await (context ?? (await browser.newContext({ viewport: { width: 1280, height: 720 } }))).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}?quality=${quality}`);
+  await page.goto(`${base}?quality=${quality}&quickplay`); // straight into the shared test game (Phase 3.14)
   await page.waitForFunction(() => window.koreez?.world && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 180000 });
   return page;
 }
@@ -173,7 +183,7 @@ check('after reconnect: still one zombie', r.length === 1 && r[0].species === 'z
 const wire = (o) => ['body', 'hat', 'glasses', 'face', 'clothing', 'back', 'species', 'horns', 'headphones', 'hair', 'jacket'].map((k) => o[k]);
 const bad = io(serverUrl, {
   path: '/socket.io',
-  auth: { session: 'raw' + Date.now(), name: 'Martian', look: wire({ body: 'royal', hat: 'none', glasses: 'none', face: 'none', clothing: 'none', back: 'none', species: 'martian', horns: 'curved', headphones: 'none', hair: 'none', jacket: 'none' }) },
+  auth: { session: 'raw' + Date.now(), name: 'Martian', quick: '', look: wire({ body: 'royal', hat: 'none', glasses: 'none', face: 'none', clothing: 'none', back: 'none', species: 'martian', horns: 'curved', headphones: 'none', hair: 'none', jacket: 'none' }) },
   transports: ['websocket'],
 });
 await new Promise((res) => bad.on('world:init', res));

@@ -142,8 +142,9 @@ interface SpeciesCard {
  * Phase 3.12).
  *
  * - Step 1, species: two cards, Alien and Zombie, each with its own live 3D preview (drag to turn
- *   it). Choosing one opens step 2. The nickname and Enter Town are here too: returning players can
- *   jump straight in with the species they played last.
+ *   it). Choosing one opens step 2. The nickname and the continue button ("Choose game mode", to
+ *   the multiplayer lobby since Phase 3.14) are here too: returning players go straight on with the
+ *   species and look they played last.
  * - Step 2, customization: big 3D preview on the left; nickname, costumes, colours and every slot
  *   of that species on the right; Randomize, Reset appearance and Enter Town. "Change species"
  *   goes back to step 1.
@@ -154,8 +155,10 @@ interface SpeciesCard {
  * collections appear here without changes to this file.
  */
 export class Welcome {
-  /** Enter Town with a valid nickname and the chosen appearance (already saved). */
+  /** Continue with a valid nickname and the chosen appearance (already saved): to the lobby (Phase 3.14). */
   onPlay: ((name: string, look: Look) => void) | null = null;
+  /** The continue button's text in welcome mode (`?quickplay` goes straight into a game: "Enter Town"). */
+  playLabel = 'Choose game mode ›';
   /** Edit mode: Apply (the look is already saved) or Cancel. */
   onApply: ((look: Look) => void) | null = null;
   onCancel: (() => void) | null = null;
@@ -371,9 +374,9 @@ export class Welcome {
     document.getElementById('cz-species-sub')!.textContent =
       mode === 'edit'
         ? 'Switch species: each one keeps its own look. Everyone sees the change when you press Apply.'
-        : 'Choose your species, give it a name and jump into town!';
+        : 'Choose your species and a nickname, then pick a game mode.';
     this.cancel.hidden = mode !== 'edit';
-    this.submit.textContent = mode === 'edit' ? 'Apply' : 'Enter Town';
+    this.submit.textContent = mode === 'edit' ? 'Apply' : this.playLabel;
   }
 
   private setMessage(text: string): void {

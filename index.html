@@ -41,6 +41,7 @@
         </label>
         <button type="button" id="mute-btn" class="mute-btn" aria-label="Mute all sounds" aria-pressed="false">🔊</button>
         <button type="button" id="customize-btn" class="customize-btn" title="Customize character (C)" hidden><span aria-hidden="true">👕</span> Customize</button>
+        <button type="button" id="room-chip" class="customize-btn room-chip" title="Room menu: leave the room or return to its lobby" hidden><span aria-hidden="true">🚪</span> <span id="room-chip-code"></span></button>
       </div>
 
       <div id="abilities" class="hud abilities" aria-label="Active power-ups" hidden></div>
@@ -81,7 +82,7 @@
         <div>Touch a floating <b>power-up</b> to collect it</div>
         <div><kbd>E</kbd> at a <b>snow pile</b>: snowballs · <b>Click</b>: throw</div>
         <div>Winter: click a <b>snowman</b> to knock it over</div>
-        <div><kbd>Tab</kbd>: scoreboard · <kbd>Esc</kbd>: menu · <kbd>C</kbd>: customize</div>
+        <div><kbd>Tab</kbd>: scoreboard · <kbd>Esc</kbd>: menu (leave room) · <kbd>C</kbd>: customize</div>
         <div class="muted"><kbd>F</kbd> FPS · <kbd>M</kbd> mute · <kbd>H</kbd> hide help</div>
       </aside>
 
@@ -102,7 +103,7 @@
               <span class="logo-dot" aria-hidden="true"></span>
               <div>
                 <h2 id="cz-species-title" class="cz-title">Aliens vs. Zombies</h2>
-                <p id="cz-species-sub" class="welcome-sub">Choose your species, give it a name and jump into town!</p>
+                <p id="cz-species-sub" class="welcome-sub">Choose your species and a nickname, then pick a game mode.</p>
               </div>
             </div>
             <div id="cz-cards" class="cz-cards" role="group" aria-label="Species"></div>
@@ -154,22 +155,138 @@
             <button type="button" id="cz-audio" class="cz-btn" aria-expanded="false" aria-controls="cz-audio-panel" title="Volumes and mute (saved on this computer)"><span aria-hidden="true">🔊</span> Audio</button>
             <span class="cz-spacer"></span>
             <button type="button" id="cz-cancel" class="cz-btn" hidden>Cancel</button>
-            <button id="play" class="play" type="submit">Enter Town</button>
+            <button id="play" class="play" type="submit">Choose game mode ›</button>
             <!-- Audio settings (Phase 3.11): a popover above the footer, opened from the Audio button. -->
             <div id="cz-audio-panel" class="audio-pop" role="group" aria-label="Audio settings" hidden></div>
           </footer>
         </form>
       </div>
 
+      <!-- Multiplayer lobby (Phases 3.13–3.14): game modes, room creation, joining by code and the
+           room's waiting lobby. Floating panels over the live town, like the welcome screen. -->
+      <div id="lobby" class="lobby" hidden>
+        <div class="lb" role="dialog" aria-label="Multiplayer lobby">
+          <header class="lb-bar">
+            <div class="lb-brand"><span class="logo-dot" aria-hidden="true"></span><span class="lb-game">Aliens vs. Zombies</span></div>
+            <span id="lb-net" class="lb-net connecting" role="status"><i class="net-dot" aria-hidden="true"></i><span id="lb-net-text">Connecting…</span></span>
+            <span class="cz-spacer"></span>
+            <button type="button" id="lb-winter" class="lb-tool winter-btn" aria-pressed="true" title="Winter Mode (only on this computer)"><span aria-hidden="true">❄</span><span class="lb-tool-label"> Winter</span></button>
+            <button type="button" id="lb-evening" class="lb-tool evening-btn" aria-pressed="false" title="Evening Mode (only on this computer)"><span aria-hidden="true">🌙</span><span class="lb-tool-label"> Evening</span></button>
+            <button type="button" id="lb-mute" class="lb-tool" aria-pressed="false">🔊</button>
+            <div class="lb-profile">
+              <img id="lb-avatar" class="lb-avatar" alt="" width="40" height="40" />
+              <div class="lb-who"><b id="lb-name" class="nick"></b><span id="lb-species"></span></div>
+              <button type="button" id="lb-edit" class="cz-btn lb-edit" title="Change your nickname, species or look"><span aria-hidden="true">✏️</span><span class="lb-tool-label"> Edit character</span></button>
+            </div>
+          </header>
+
+          <div id="lb-offline" class="lb-offline" hidden>
+            <span id="lb-offline-text">Can’t reach the multiplayer server.</span>
+            <button type="button" id="lb-retry" class="cz-btn">Retry</button>
+            <button type="button" id="lb-explore" class="cz-btn">Explore the town offline</button>
+          </div>
+
+          <!-- 1. Game modes -->
+          <section id="lb-modes" class="lb-screen" aria-labelledby="lb-modes-title">
+            <div class="lb-head">
+              <div>
+                <h2 id="lb-modes-title" class="lb-h">Choose a game mode</h2>
+                <p class="lb-sub">Pick a mode to create a room, or join friends with their room code.</p>
+              </div>
+              <button type="button" id="lb-to-join" class="cz-btn lb-join-btn"><span aria-hidden="true">🔑</span> Join with a code</button>
+            </div>
+            <div id="lb-mode-cards" class="lb-cards" role="list"></div>
+          </section>
+
+          <!-- 2. Create a room -->
+          <section id="lb-create" class="lb-screen lb-split" aria-labelledby="lb-create-title" hidden>
+            <aside id="lb-create-mode" class="lb-mode-summary"></aside>
+            <form id="lb-create-form" class="lb-panel lb-form" novalidate autocomplete="off">
+              <h2 id="lb-create-title" class="lb-h">Create a room</h2>
+              <div id="lb-create-fields"></div>
+              <div id="lb-create-msg" class="welcome-msg" role="alert" hidden></div>
+              <div class="lb-actions">
+                <button type="button" id="lb-create-back" class="cz-btn">‹ Back</button>
+                <span class="cz-spacer"></span>
+                <button type="submit" id="lb-create-go" class="play">Create room</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- 3. Join a room -->
+          <section id="lb-join" class="lb-screen lb-center" aria-labelledby="lb-join-title" hidden>
+            <form id="lb-join-form" class="lb-panel lb-form lb-join-panel" novalidate autocomplete="off">
+              <div class="lb-join-icon" aria-hidden="true">🔑</div>
+              <h2 id="lb-join-title" class="lb-h">Join a room</h2>
+              <p class="lb-sub">Ask the host for the 5-character room code.</p>
+              <input id="lb-code" class="lb-code-input" type="text" maxlength="12" spellcheck="false" autocapitalize="characters"
+                enterkeyhint="go" placeholder="K7QX2" aria-label="Room code" aria-describedby="lb-join-msg" />
+              <div id="lb-join-msg" class="welcome-msg" role="alert" hidden></div>
+              <div class="lb-actions">
+                <button type="button" id="lb-join-back" class="cz-btn">‹ Back</button>
+                <span class="cz-spacer"></span>
+                <button type="submit" id="lb-join-go" class="play">Join room</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- 4. The room's waiting lobby -->
+          <section id="lb-room" class="lb-screen lb-room" aria-labelledby="lb-room-name-title" hidden>
+            <div class="lb-panel lb-players">
+              <div class="lb-players-head">
+                <h2 class="lb-h3">Players</h2>
+                <span id="lb-count" class="lb-count"></span>
+              </div>
+              <ul id="lb-members" class="lb-members"></ul>
+            </div>
+            <div class="lb-panel lb-roominfo">
+              <div class="lb-room-top">
+                <div class="lb-room-title">
+                  <h2 id="lb-room-name-title" class="lb-h nick"></h2>
+                  <span id="lb-room-mode" class="lb-mode-chip"></span>
+                </div>
+                <div class="lb-code-box">
+                  <span class="welcome-label">Room code</span>
+                  <div class="lb-code-row">
+                    <b id="lb-room-code" class="lb-code"></b>
+                    <button type="button" id="lb-copy" class="cz-btn lb-copy" title="Copy the room code"><span aria-hidden="true">📋</span> Copy</button>
+                  </div>
+                </div>
+              </div>
+              <div id="lb-settings" class="lb-settings"></div>
+              <div id="lb-settings-msg" class="welcome-msg" role="alert" hidden></div>
+              <div class="lb-room-foot">
+                <div id="lb-status" class="lb-status" role="status"></div>
+                <div class="lb-actions lb-room-actions">
+                  <button type="button" id="lb-leave" class="cz-btn"><span aria-hidden="true">🚪</span> Leave room</button>
+                  <button type="button" id="lb-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize</button>
+                  <span class="cz-spacer"></span>
+                  <button type="button" id="lb-solo" class="cz-btn lb-solo" hidden title="Development option: start alone (the server allows it for testing)">Start solo (testing)</button>
+                  <button type="button" id="lb-ready" class="lb-ready" aria-pressed="false">Ready</button>
+                  <button type="button" id="lb-start" class="play" hidden>Start game</button>
+                </div>
+              </div>
+              <div id="lb-starting" class="lb-starting" hidden><span class="lb-spinner" aria-hidden="true"></span> Starting…</div>
+            </div>
+          </section>
+
+          <div id="lb-toast" class="lb-toast" role="status" hidden></div>
+        </div>
+      </div>
+
       <!-- Pause menu (Phase 3.8): shown while the cursor is free during the game. -->
       <div id="esc-menu" class="hud esc-menu" hidden>
         <div class="esc-title"><span class="logo-dot" aria-hidden="true"></span> Aliens vs. Zombies</div>
+        <div id="esc-room" class="esc-room" hidden></div>
         <button type="button" id="esc-resume" class="cz-btn primary">▶ Back to the game</button>
         <button type="button" id="esc-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize character</button>
         <button type="button" id="esc-winter" class="cz-btn winter-btn" aria-pressed="true"><span aria-hidden="true">❄</span> Winter Mode: <b class="toggle-state">On</b></button>
         <button type="button" id="esc-evening" class="cz-btn evening-btn" aria-pressed="false"><span aria-hidden="true">🌙</span> Evening Mode: <b class="toggle-state">Off</b></button>
         <button type="button" id="esc-audio" class="cz-btn" aria-expanded="false" aria-controls="esc-audio-panel"><span aria-hidden="true">🔊</span> Audio settings</button>
         <div id="esc-audio-panel" role="group" aria-label="Audio settings" hidden></div>
+        <!-- Rooms (Phase 3.14): the host can send everyone back to the room's lobby; anyone can leave. -->
+        <button type="button" id="esc-end" class="cz-btn" hidden><span aria-hidden="true">⏹</span> End game: everyone back to the lobby</button>
+        <button type="button" id="esc-leave" class="cz-btn esc-leave" hidden><span aria-hidden="true">🚪</span> Leave room</button>
       </div>
 
       <div id="loader" class="loader">

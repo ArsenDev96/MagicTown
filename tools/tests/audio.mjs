@@ -35,7 +35,7 @@ async function open(label, query, init) {
   if (init) await page.addInitScript(init);
   page.on('pageerror', (e) => { errors.push(`${label}: ${e.message}`); console.error('[pageerror]', label, e.message); });
   page.on('console', (m) => { if (m.type() === 'error') { errors.push(`${label}: ${m.text()}`); console.error('[console]', label, m.text()); } });
-  await page.goto(base + sep + query);
+  await page.goto(base + sep + query + '&quickplay'); // straight into the shared test game (Phase 3.14)
   await loaded(page);
   return page;
 }

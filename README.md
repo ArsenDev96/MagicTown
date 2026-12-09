@@ -1,19 +1,20 @@
-# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement)
+# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby)
 
 A lightweight 3D browser experience: play as a one-eyed alien or a friendly zombie in an existing
-low-poly town with a third-person camera, together with everyone else who opens the
-same URL. Every character carries a little woodcutter axe; tag other players with a swing to
-score in a friendly knockout game.
+low-poly town with a third-person camera. Players meet in rooms: one creates a room in the
+lobby and the others join with its five-character code (Phase 3.14). Every character carries a
+little woodcutter axe; tag other players with a swing to score in a friendly knockout game.
 
 Until Phase 3.11 the game was called **Koreez Town**, with the Koreez mascot as its only
 character. The sections for those phases keep the old names. The repository name is
 unchanged, and so are the `koreez-town.*` storage keys and `window.koreez`, so saved
 preferences and tools keep working (see Phase 3.12).
 
-> **Experimental branch.** Aliens vs. Zombies (Phases 3.12 and 3.12.1) lives on the
+> **Experimental branch.** Aliens vs. Zombies (Phases 3.12–3.14) lives on the
 > `feature/aliens-vs-zombies` branch and **has not been merged into `main`**. `main` stays at
 > commit `d1c562d` (Phase 3.11, Koreez Town). The visual approval of the refined characters and
-> a weak-GPU check are still pending (see Phase 3.12.1).
+> a weak-GPU check are still pending (see Phase 3.12.1). The game modes and lobby (Phases
+> 3.13–3.14) are waiting for review.
 
 Stack: **Vite + TypeScript + Three.js + plain HTML/CSS** in the browser, and a minimal
 **Node.js + Socket.IO** server (in-memory only). No frameworks, physics engines,
@@ -35,9 +36,11 @@ npm start         # one server: dist/ + Socket.IO on http://localhost:3000 (LAN-
 - `npm run dev` runs the multiplayer server on `127.0.0.1:3001`. Change it with `MP_PORT`.
   Vite proxies `/socket.io` to it, so the browser always talks to the page's own origin.
   The multiplayer server restarts automatically when `server/` or `shared/` change.
-- `npm run dev:client` starts Vite alone. The game then shows **Offline** and works as a
-  single-player exploration. `npm run preview` behaves the same way unless a dev
+- `npm run dev:client` starts Vite alone. The lobby then shows **Offline**, with **Explore the
+  town offline** for a single-player walk. `npm run preview` behaves the same way unless a dev
   multiplayer server is running.
+- Rooms, limits and the development options (`?quickplay`, solo starts) are described in
+  "Phases 3.13–3.14" below.
 
 ### Playing together on a local network
 
@@ -45,8 +48,11 @@ npm start         # one server: dist/ + Socket.IO on http://localhost:3000 (LAN-
    the LAN addresses, for example `LAN: http://192.168.0.42:3000/`.
 2. On every other computer on the same network, open that address: the host's LAN IP,
    not `localhost`. With `npm run dev`, use the Vite "Network:" address on port 5173.
-3. Everyone enters the same town immediately, with no login. The top-right shows
-   **● Connected · N players** and your own name, with a dot in your character's body colour.
+3. Everyone picks a character and a nickname (no login), then **Choose game mode ›**. One
+   player creates a room (**Free-for-All → Create room**) and reads out its code, for example
+   `K7QXM`. The others choose **Join with a code** and type it (upper or lower case). When
+   everyone has pressed **Ready**, the host presses **Start game**. In the game the top-right
+   shows **● Connected · N players** (players in your room), your name and **Room K7QXM**.
 
 If other computers can't connect, the host's firewall is probably blocking the port.
 Allow only that port on private networks instead of disabling the firewall:
@@ -73,13 +79,16 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 
 | Input | Action |
 |---|---|
-| Welcome screen | Choose a species (Alien or Zombie; drag a preview to rotate it), dress it (costumes, colours, items), type a nickname, then `Enter` or **Enter Town** (all remembered) |
+| Welcome screen | Choose a species (Alien or Zombie; drag a preview to rotate it), dress it (costumes, colours, items), type a nickname, then `Enter` or **Choose game mode ›** (all remembered) |
+| Lobby: game modes | **Create room ›** on the Free-for-All card, or **Join with a code**; **Edit character** goes back to the welcome screen |
+| Lobby: a room | **Copy** (the code), **Ready**, **Customize**, **Leave room**; the host also changes the settings and presses **Start game** |
 | `W A S D` / arrow keys | Move (camera-relative) |
 | Hold `Shift` | Sprint |
 | `Space` | Jump (one per press; holding doesn't repeat) |
 | Click the game | Capture the mouse (the cursor hides); this click does not swing |
 | Move the mouse (captured) | Rotate camera, no button needed |
-| `Esc` | Release the mouse and show the pause menu: **Back to the game** / **Customize character** |
+| `Esc` | Release the mouse and show the pause menu: **Back to the game** / **Customize character** / **Leave room**; the host also has **End game: everyone back to the lobby** |
+| **Room ABCDE** (top right) | Show the pause menu with the room actions (also on touch screens) |
 | `C` (or **Customize**, top right) | Change your appearance during the game (**⇄ Change species** switches species); **Apply** shows it to everyone, **Cancel** / `Esc` keeps the old one |
 | Left click (captured) | Swing the axe; hitting a player in front of you tags them. With a Flame Blaster: puff the flame. Carrying snowballs: throw one |
 | `E` near a snow pile / supply crate | Refill to 5 snowballs (or click/tap the prompt) |
@@ -117,12 +126,16 @@ game's own code (`src/audio/`); no recordings or third-party audio. See
 public/models/town.glb        town asset (unmodified original, fallback)
 public/models/town-optimized.glb  same scene, textures re-encoded as KTX2 (Phase 1.1)
 shared/protocol.ts            multiplayer events, message types, limits, payload validation (client + server)
+shared/modes.ts               game modes: players, round length, power-ups, rules, teams, availability (Phase 3.13)
+shared/rooms.ts               room codes, settings validation, phases, room views, error codes and messages, start rules (Phase 3.14)
 shared/nickname.ts            nickname rules: validation, normalisation, duplicate key, suffixes (client + server)
 shared/cosmetics.ts           appearance registry: species, slots, collections, items, costume presets, validation (client + server)
 shared/snowmen.ts             snowman spots, collapse/rebuild timings, click reach, id validation (client + server; Phase 3.9.5)
 shared/powerups.ts            power-up parameters: durations, strengths, counts, timers, pickup ranges (client + server)
 shared/powerup-points.ts      46 power-up spots across the town (generated by tools/powerup-points.mjs)
-server/index.ts               Node HTTP + Socket.IO server: player Map, relay, static dist/ in production
+server/index.ts               Node HTTP + Socket.IO server: connections, limits, event routing, static dist/ in production
+server/rooms.ts               rooms: registry, members, hosts, ready states, lifecycle, reconnect places, cleanup (Phase 3.14)
+server/world.ts               one room's game: players, knockouts, power-ups, snowmen, snowballs (the pre-3.14 game, per room)
 tools/dev.mjs                 `npm run dev`: starts the multiplayer server and Vite together
 shared/respawn-points.ts      24 respawn spots across the town (generated by tools/spawn-points.mjs)
 tools/mp-bots.mjs             simulated players for testing (node tools/mp-bots.mjs <url> [count])
@@ -133,6 +146,7 @@ tools/species-shots.mjs       Phase 3.12 screenshots (species step, customizatio
 tools/texture-optimization/   encoder that produces town-optimized.glb (own dependencies, see its README)
 src/main.ts                   bootstrap, game loop, debug hooks
 src/net/Multiplayer.ts        Socket.IO client: connection status, ~15 Hz movement sending
+src/net/RoomClient.ts         room requests (create, join, leave, ready, settings, start, end) and the room state (Phase 3.14)
 src/net/RemotePlayers.ts      pooled remote characters: interpolation, animation, name labels, knockout state
 src/fx/StarBursts.ts          pooled cartoon star effect shown when someone is tagged
 src/fx/Collectibles.ts        power-ups lying in the town: shared meshes, local animation, pickup burst (Phase 3.5)
@@ -156,6 +170,8 @@ src/camera/ThirdPersonCamera.ts    damped orbit camera with collision avoidance
 src/controls/                 keyboard + mouse (Pointer Lock) / touch input
 src/ui/Welcome.ts             welcome + customization screen: species step, nickname, costumes, items, saved looks per species (Phases 3.4, 3.8, 3.12)
 src/ui/CharacterPreview.ts    rotating 3D previews on that screen (one per species card, one for customizing), drawn by the game's renderer (Phases 3.8, 3.12)
+src/ui/Lobby.ts               the lobby: mode cards, Create room, Join with a code, the room's waiting lobby (Phases 3.13–3.14)
+src/ui/Portraits.ts           still pictures of characters (mode cards, avatars), drawn once by the game's renderer (Phase 3.14)
 src/ui/SettingToggle.ts       Winter and Evening Mode switches: settings checkbox, welcome and pause-menu buttons, kept in step (Phases 3.9, 3.9.4)
 src/ui/Hud.ts                 title, loader, quality selector, connection status, score, scoreboard,
                               knockout countdown, feed, FPS panel, help
@@ -3298,6 +3314,266 @@ Rig triangles (`koreez.rig()`), measured on the RTX 4060 PC:
 - `window.koreez` gained `previewFraming`, `previewCharacter` and `remotePlayers` for the
   screenshot tool.
 
+## Phases 3.13–3.14 — game modes and multiplayer lobby
+
+Players now meet in **rooms**. After the welcome screen comes a lobby: pick a game mode,
+create a room or join one with its code, wait until everyone is ready, and the host starts the
+game. Each room plays its own, fully separate game on the one server. **Free-for-All**, the
+existing knockout game, is the only playable mode. **Aliens vs. Zombies** and **Infection** are
+defined (players, round length, rules, teams) and shown as "Coming soon"; their rules are not
+implemented. Gameplay, characters, movement, the town and its maps, audio, Winter and
+Evening Modes are unchanged. **Status: waiting for review.**
+
+![The game-mode cards](docs/screenshots/phase3/lobby/02-modes.png)
+
+### The player's way through
+
+1. **Welcome screen** (as before): species, look, nickname. Its button is now
+   **Choose game mode ›**. A returning player's nickname, species and look are remembered, so
+   they can go straight on.
+2. **Game modes.** Three large cards, each with a picture made from the game's own characters,
+   name, tagline, description, player range, default round length and an availability badge.
+   Free-for-All has **Create room ›**; the other two say **Coming soon** and can't be chosen.
+   **Join with a code** is in the header. The top bar shows the connection, Winter and Evening
+   Mode, mute, and the player's avatar, name and species with **Edit character** (back to the
+   welcome screen).
+3. **Create a room**: mode, room name (optional; default "Anna's room"), maximum players
+   (2–16, default 8, with − / + buttons) and round length. Wrong values get a message under the
+   form and are not sent.
+4. **Join a room**: type the code; case, spaces and dashes don't matter (`k7-qxm` works).
+   Unknown codes, full rooms and games that can't be joined get a clear message.
+5. **The room's lobby**: the code with **Copy**, the mode, the count (`4 / 10`), every
+   player with avatar, species, a **Host** badge and **Ready** / **Not ready** /
+   **Reconnecting…** / **In game**, and the open slots. The host edits the settings; the others
+   see them read-only. **Ready**, **Customize** (the character editor, then back to the room),
+   **Leave room**, and for the host **Start game**, disabled with the reason as its tooltip and
+   in the status line ("Waiting for everyone to be ready (3 of 4)").
+6. **The game**: the Free-for-All as before, with only this room's players. The HUD shows
+   **Room K7QXM**. The pause menu (`Esc`, or the room chip) names the room and adds **Leave room**,
+   and for the host **End game: everyone back to the lobby**. Leaving or ending returns to the
+   lobby in the same page, without a reload.
+
+![Creating a room](docs/screenshots/phase3/lobby/03-create.png)
+![Joining with a code](docs/screenshots/phase3/lobby/04-join.png)
+![The host's view of a waiting room: host badge, ready states, editable settings](docs/screenshots/phase3/lobby/05-room-host.png)
+![A guest's view of the same room: read-only settings, Ready pressed](docs/screenshots/phase3/lobby/06-room-guest.png)
+
+### Game modes (`shared/modes.ts`)
+
+Configuration only: one `ModeDefinition` per mode, shared by the client and the server.
+
+| | Free-for-All | Aliens vs. Zombies | Infection |
+|---|---|---|---|
+| Available | **yes** | coming soon | coming soon |
+| Players (min–max, default) | 2–16, 8 | 2–16, 8 | 3–16, 8 |
+| Round length (default) | 5 min | 5 min | 3 min |
+| Teams | none | aliens and zombies | aliens and zombies (infection) |
+| Species | each player's choice | set by the team | set by the team |
+| Friendly tagging | — | off | off |
+| Scoring | individual knockouts | team and individual | survival |
+| Spawns | shared spawn points | each team on its side | the first zombie away from the aliens |
+| Starting zombies | 0 | 0 | 1 |
+| Victory | most knockouts | team knockouts | everyone converted, or time runs out |
+| Results | individual | team | survivors |
+| Power-ups | all kinds | all kinds | all kinds |
+| Join a running game | yes | no | no |
+
+Today the engine reads the player limits, availability, the power-up settings and
+`joinInProgress`. The rest (teams, scoring, spawns, victory, results, round timer) is there
+for the phases that implement those modes.
+
+### Rooms (`server/rooms.ts`, `server/world.ts`, `shared/rooms.ts`)
+
+- **Isolation.** Each playing room has its own `GameWorld`: players, scores, knockouts,
+  power-ups, snowmen, snowballs and their timers, as the whole server had before. A world
+  broadcasts on its own Socket.IO channel (`world:CODE`), and the server routes a page's
+  gameplay messages only to the world of that page's room. Room state is sent to each member
+  individually. A page in no room, or in a waiting room, has its gameplay messages ignored.
+- **Codes.** Five characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`: no 0/O, 1/I/L.
+  That's 28.6 million codes, drawn with `crypto.randomInt` and checked against open rooms.
+- **Settings** are validated by the same code on both sides (`parseRoomSettings`): mode
+  (available modes only), maximum players within the mode's range and not below the players
+  present, round length from 1, 2, 3, 4, 5, 6, 8, 10, 12, 15 or 20 minutes, and a room name of
+  up to 24 letters, digits, spaces and simple punctuation. The round length is stored and shown
+  but not used yet: a Free-for-All runs until the host ends it.
+- **Names** are unique per room. A taken nickname gets the lowest free number ("Anna 2"), as
+  in the game since Phase 3.4. The same nickname in another room is left alone.
+- **Ready** applies in the waiting lobby. Changing the mode, and ending a game, clear everyone's
+  ready state.
+- **Starting** needs the host, the waiting phase, an available mode, at least the mode's
+  minimum of connected players, and every connected player ready, the host included. The
+  room shows **Starting…** for 1.2 s, then opens its world for everyone connected. If players
+  left in between and fewer than the minimum remain, the start is cancelled and the host is
+  told why.
+- **Joining a running game.** Free-for-All allows it: the new player goes straight into the
+  game. Modes with `joinInProgress: false` will refuse with "in progress".
+- **Host.** Exactly one at any time. When the host leaves or drops, the connected player who
+  joined earliest becomes host (join order, so it's deterministic). Everyone is told
+  ("Ben is now the host"). A host who comes back is a normal player. With nobody connected the
+  role waits for whoever connects first.
+- **Reconnecting.** A page that drops keeps its place for 30 s (as in the game since Phase 2):
+  the others see **Reconnecting…**. The same page (same session key) coming back is put back
+  in its room under the same name, and into the game with its scores and power-ups if the game
+  is running. After 30 s the place is freed.
+- **Cleanup.** A room with nobody connected closes after `ROOM_CLEANUP_MS` (60 s by default):
+  its world stops, its places are dropped and its code no longer works. Anyone joining or
+  reconnecting in the meantime keeps it open.
+- **Abuse.** Room requests are limited to 6 per second per connection (bursts of 12). Every
+  request is checked on the server: membership, host rights, phase, capacity and settings.
+  Nothing a client claims (host, phase, player id) is trusted.
+
+**Lifecycle.**
+
+| Phase | Meaning | Next |
+|---|---|---|
+| `waiting` | the room's lobby: join, ready, settings | `starting` (host starts) |
+| `starting` | "Starting…" (1.2 s) | `playing`, or back to `waiting` if too few players are left |
+| `playing` | the room's world is running | `waiting` (host ends the game) |
+| `closed` | empty for the cleanup period; removed | — |
+| `countdown`, `round-active`, `results` | reserved for timed rounds; never entered yet | — |
+
+### Protocol (`shared/protocol.ts`, `shared/rooms.ts`)
+
+Client → server requests carry a Socket.IO acknowledgement: `{ ok: true }` or
+`{ ok: false, code, message }`. The new room state follows in `room:state`.
+
+| Event | Direction | Payload |
+|---|---|---|
+| `room:create` | client → server | `{ mode?, maxPlayers?, roundSeconds?, name? }` |
+| `room:join` | client → server | the code |
+| `room:leave` | client → server | — |
+| `room:ready` | client → server | `true` / `false` |
+| `room:settings` | client → server (host) | any of the create fields |
+| `room:start` | client → server (host) | `{ solo?: true }` (solo testing only) |
+| `room:end` | client → server (host) | — |
+| `room:state` | server → member | `RoomView`: code, name, mode, maxPlayers, roundSeconds, phase, hostId, you, members (id, name, species, body, look, ready, host, connected), soloTesting; or `null` (in no room) |
+| `room:host` | server → members | `{ id, name, previous }` when the host role moves |
+| `room:error` | server → client | `{ code, message }` for problems without an acknowledgement (a cancelled start, a refused quick play) |
+
+Error codes: `bad-code`, `not-found`, `full`, `in-progress`, `bad-name`, `in-room`,
+`not-in-room`, `not-host`, `wrong-phase`, `bad-settings`, `mode-unavailable`,
+`not-enough-players`, `not-ready`, `solo-disabled`, `solo-only-alone`, `too-many-rooms`,
+`rate-limited` (server); `offline`, `timeout` (client). Each comes with a message for players.
+
+The game's own events (`world:init`, `player:*`, `powerup:*`, `snowman:*`, `snowball:*`) are
+unchanged; they now flow within a room's world. The handshake gains an optional `quick` field
+(below). A page connects once and stays connected through the lobby, the game and back.
+
+### Server configuration and limits
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAX_PLAYERS` | 64 (was 32) | connected pages on the whole server, in lobbies and games |
+| `MAX_ROOMS` | 32 | rooms open at once |
+| `ROOM_CLEANUP_MS` | 60000 | a room with nobody connected closes after this long |
+| `SOLO_TESTING` | on with `npm run dev`, off with `npm start` | `1` allows solo starts and `?quickplay`; `0` turns them off |
+| `MAX_POWERUPS`, `POWERUP_KINDS`, `FLAME_RANGE` | as before | per room's world |
+
+The server prints its limits at start-up: `[mp] up to 32 rooms, 64 players; empty rooms close after 60 s; solo testing off`.
+
+All rooms run in the one Node process; there is no process, thread or renderer per room. Measured
+on the i5-7400 PC with `tools/mp-bots.mjs` (32 simulated players walking and swinging, production
+server, 30 s samples):
+
+| Load | Server CPU (one core) | Memory (working set) |
+|---|---|---|
+| idle | 0.2% | 64 MB |
+| 1 room × 32 players | 12.9% | 72 MB |
+| 4 rooms × 8 players | 11.4% | 74 MB |
+
+Splitting players into rooms costs nothing extra; it slightly reduces relaying, because each
+move goes to fewer players. The defaults (64 connections) stay well within one core.
+
+### Development and testing options
+
+- **Solo start.** With `SOLO_TESTING` on, a host alone in a room sees **Start solo (testing)**.
+  It is refused with other players present.
+- **Quick play.** `?quickplay` in the page URL skips the lobby: **Enter Town** goes straight
+  into a running Free-for-All in room `TESTS`, created on demand (`?quickplay=ABCDE` for another
+  code). Raw clients send `quick: ''` (or a code) in the handshake. The regression suites use it.
+  Without `SOLO_TESTING` it is refused, and the page shows the lobby with a message.
+- `node tools/mp-bots.mjs [url] [count] [room]`: bots join room `room` (default `TESTS`) by quick
+  play; open the game with `?quickplay` (or `?quickplay=CODE`) to play with them.
+
+### Interface and rendering (`src/ui/Lobby.ts`, `src/ui/Portraits.ts`, `src/style.css`)
+
+- Rounded white panels over the live town, purple accents for actions and green for ready, as
+  on the welcome screen. No backdrop blur; the only animations are the panel's fade-in, the
+  connection dot and the "Starting…" spinner. The layout adapts down to phone width (cards
+  stack, then lose their pictures).
+- **Pictures** (the mode cards and every player's avatar) are posed characters, rendered once
+  by the game's own renderer in a corner of the canvas before a frame, copied out as images
+  and cached by look. There is no second WebGL context and no per-frame cost. The three card
+  pictures are made behind the loading screen; avatars as players appear (two per frame at
+  most).
+- The lobby shows only what the server says. Entering and leaving the game follows the room's
+  phase (`src/main.ts`): the room going to `playing` brings the page into the world; back to
+  `waiting`, or out of the room, returns it to the lobby.
+- **Offline.** Without a server, the lobby offers **Retry** and **Explore the town offline**
+  (the Phase 2 single-player mode); its pause menu then has **Back to the lobby**.
+
+![Free-for-All in a room: only this room's players](docs/screenshots/phase3/lobby/07-game.png)
+![The pause menu in a room (host)](docs/screenshots/phase3/lobby/08-game-menu.png)
+![Two rooms playing at once on one server, each seeing only its own players](docs/screenshots/phase3/lobby/09-two-rooms.png)
+
+### Performance (client)
+
+- **Bundle:** 1,148 kB (339 kB gzipped), +31 kB over Phase 3.12.1 (Vite's 900 kB warning, as
+  before).
+- **Start-up:** the three card pictures are rendered behind the loading screen. Measured on the
+  HD 5450 PC (production build, Medium, a fresh Chrome each time, four loads each), page loads
+  took 4.0–4.4 s at Phase 3.12.1 and 4.2–4.9 s now. With `?quickplay` the pictures wait until
+  the lobby opens.
+- **In the game** nothing of the lobby runs: no rendering, no timers.
+
+### Tests
+
+`tools/tests/lobby.mjs` (new, 180 checks) drives the protocol with raw Socket.IO clients and the
+real interface in headless Chrome (one Chrome per page). It covers the 20 required areas: mode
+selection, creation, unique codes, joining, invalid codes, capacity, ready sync, host-only
+actions, minimum players, starting Free-for-All, leaving, returning to the lobby, host transfer,
+empty-room cleanup, reconnection (lobby and game, with scores), simultaneous rooms, no
+cross-room visibility, no cross-room score or state leakage, customization persistence, and
+the production build. `--shots DIR` saves the screenshots above.
+
+| Suite | Result |
+|---|---|
+| `lobby.mjs`, dev server (`ROOM_CLEANUP_MS=4000`, solo testing on) | **180/180**, no page errors |
+| `lobby.mjs`, production build, solo testing off (the `npm start` default) | **180/180** (final build); with solo testing on, 179/179 on an earlier build, before the quick-play check was added |
+| `species.mjs` (dev server) | 34/34 |
+| `snowballs.mjs` (production build, Medium) | 48/48 |
+| `audio.mjs` (production build, Medium) | 69/69 |
+| `winter-mode.mjs` (dev server) | 22/22 |
+| `atmosphere.mjs` (dev server) | 38/41: the three known HD 5450 failures (Evening fade frame count, heap with the second music track, Vite's ping) |
+| `snowmen.mjs` (dev server, Medium) | 27/30: the three known HD 5450 failures. A first run also failed "late joiner receives the current state", because the joining page finished loading after the snowman had rebuilt (timing) |
+| `movement.mjs` | identical wall stop; roof walk and bench landing within the usual run-to-run spread |
+| `npm run build` | passes (client and server type checks, Vite build) |
+
+The older suites now enter the game with `?quickplay` (and `quick` for their raw clients),
+and `species`, `winter-mode`, `atmosphere` and `snowmen` launch one Chrome per page, as
+`snowballs` and `audio` already did. No assertion changed. See
+[tools/tests/README.md](tools/tests/README.md).
+
+![The welcome screen, unchanged apart from its button](docs/screenshots/phase3/lobby/01-welcome.png)
+
+### Phases 3.13–3.14 limitations
+
+- **One playable mode.** Aliens vs. Zombies and Infection are configuration only. There are no
+  timed rounds, countdowns or result screens yet; the round length is stored for later.
+- **In memory.** A server restart ends every room. There is no public room list or
+  matchmaking: players share codes themselves.
+- **Host transfer is immediate.** When the host's connection drops, the role moves at once
+  (the host gets it back only if the new host leaves).
+- **Reconnects need the same page.** The place is tied to the page's session key; another tab
+  or browser is a new player.
+- **Settings edits are one at a time.** The host's changes are sent field by field; a refused
+  value (for example a too-long name) shows a message, and the field goes back to the room's
+  current value.
+- **Mode pictures** are rendered at start-up, adding a few tenths of a second to loading on a
+  weak GPU.
+- Join codes are short for easy sharing, not secret: anyone with a code can join while there's
+  room.
+
 ## Known limitations
 
 - Colliders are one oriented box per mesh. L-shaped or open structures (porch
@@ -3318,6 +3594,9 @@ Rig triangles (`koreez.rig()`), measured on the RTX 4060 PC:
   it (e.g. Firefox with resist-fingerprinting) are handled by frame times alone.
 - `town-optimized.glb` must be regenerated if `town.glb` changes; see
   [tools/texture-optimization/README.md](tools/texture-optimization/README.md).
+- Rooms live in the server's memory only: a server restart ends every room and game. Only
+  Free-for-All can be played; Aliens vs. Zombies and Infection are configured but marked
+  "Coming soon" (see Phases 3.13–3.14).
 
 ## Debug / profiling hooks
 
@@ -3339,6 +3618,8 @@ koreez.net()           // { status, count, you, stats: { sent, received, connect
 koreez.netDrop()       // drop the connection as a network failure would (it reconnects)
 koreez.swing()         // swing the axe, as a click would (respects the cooldown)
 koreez.welcome()       // { visible, playing, nickname } (Phase 3.4), + editing (customizing in game, Phase 3.8)
+koreez.lobby()         // { visible, screen, link, room (RoomView), cards, messages, status, start, ready, solo, portraits,
+                       //   playing, offline, menu, hudRoom } (Phase 3.14)
 koreez.look()          // { applied, selected, accessoryTop, preview } (Phase 3.8; looks carry a species since 3.12)
 koreez.selectLook(look)  // select an appearance on the open welcome / customize screen
 koreez.previewTurn(yaw)  // turn the preview character (0 = facing the camera)

@@ -20,6 +20,9 @@
  *                    snowball:thrown ThrownMessage     someone threw a snowball (Phase 3.10, to everyone, thrower included)
  *                    snowball:hit   SnowHitMessage     a snowball hit a player (Phase 3.10, to everyone; player:ko follows)
  *                    snowball:count number             your snowball count, after a refused refill or throw (Phase 3.10)
+ *                    room:state     RoomView | null    your room changed (Phase 3.14; null = you are in no room)
+ *                    room:host      HostChange         your room has a new host (Phase 3.14)
+ *                    room:error     RoomError          a room request without an acknowledgement failed (Phase 3.14)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
@@ -27,6 +30,15 @@
  *                    snowman:hit    number             you clicked this snowman (its id; Phase 3.9.5)
  *                    snowball:refill number            refill at this supply point (its id; Phase 3.10)
  *                    snowball:throw ThrowPayload       you threw a snowball (Phase 3.10)
+ *                    room:create    settings, ack      create a room and enter its lobby as host (Phase 3.14)
+ *                    room:join      code, ack          join a room by its code
+ *                    room:leave     ack                leave your room (back to the mode selection)
+ *                    room:ready     boolean, ack       you are (not) ready
+ *                    room:settings  partial settings, ack  host: change mode, capacity, round length, name
+ *                    room:start     { solo? }, ack     host: start the game
+ *                    room:end       ack                host: end the game, everyone back to the room's lobby
+ *   Every room request is answered through its acknowledgement (RoomReply); a request sent without
+ *   one gets room:error on failure. The new state itself always arrives as room:state.
  *
  * Movement travels as small tuples to keep the per-message JSON short.
  *
@@ -77,10 +89,20 @@
  * range. Everyone draws the flight from snowball:thrown; misses end on their own at `stop`. Anything
  * invalid, too fast, out of reach or without snowballs is ignored; a refused throw or refill is answered
  * with the sender's real count (snowball:count) so its page never drifts.
+ *
+ * Rooms (Phase 3.14, shared/rooms.ts, server/rooms.ts): the page connects when the player leaves
+ * the character screen and starts in no room (room:state null). Creating or joining a room puts it
+ * in that room's lobby; when the room's game starts, the server sends world:init and from then on
+ * every gameplay event above is scoped to that room's world: the server keeps one world per playing
+ * room, and gameplay messages from a player only ever reach their own room. Host privileges, room
+ * membership and capacity are server state; a client's word is never taken for them. A page that
+ * drops and reconnects within the reconnect window (same `session`) is put back into its room, and
+ * into its game with its scores if the game is still running.
  */
 
 import type { LookWire } from './cosmetics.ts';
 import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
+import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView } from './rooms.ts';
 
 export type PlayerId = number;
 
@@ -199,7 +221,16 @@ export interface HandshakeAuth {
   name?: string;
   /** Appearance (Phase 3.8). Missing or invalid: the server uses the default alien. Phase 3.12 adds the species (an 11-field LookWire; the 6-field Phase 3.8 form is still accepted, as an alien). */
   look?: LookWire;
+  /**
+   * Development and tests only (Phase 3.14): go straight into the running Free-for-All game of room
+   * `quick` (created if needed; '' = room TESTS), skipping the lobby. Ignored unless the server runs
+   * with solo testing on (SOLO_TESTING=1, on by default with --dev); refused with room:error otherwise.
+   */
+  quick?: string;
 }
+
+/** Callback of a room request. */
+export type RoomAck = (reply: RoomReply) => void;
 
 export interface ServerToClientEvents {
   'world:init': (msg: WorldInit) => void;
@@ -218,6 +249,9 @@ export interface ServerToClientEvents {
   'snowball:thrown': (msg: ThrownMessage) => void;
   'snowball:hit': (msg: SnowHitMessage) => void;
   'snowball:count': (count: number) => void;
+  'room:state': (room: RoomView | null) => void;
+  'room:host': (change: HostChange) => void;
+  'room:error': (error: RoomError) => void;
 }
 
 export interface ClientToServerEvents {
@@ -228,6 +262,13 @@ export interface ClientToServerEvents {
   'snowman:hit': (id: number) => void;
   'snowball:refill': (id: number) => void;
   'snowball:throw': (msg: ThrowPayload) => void;
+  'room:create': (settings: Partial<RoomSettings>, ack: RoomAck) => void;
+  'room:join': (code: string, ack: RoomAck) => void;
+  'room:leave': (ack: RoomAck) => void;
+  'room:ready': (ready: boolean, ack: RoomAck) => void;
+  'room:settings': (settings: Partial<RoomSettings>, ack: RoomAck) => void;
+  'room:start': (options: { solo?: boolean }, ack: RoomAck) => void;
+  'room:end': (ack: RoomAck) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------

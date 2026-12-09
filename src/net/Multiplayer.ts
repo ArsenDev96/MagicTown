@@ -20,6 +20,10 @@ import { SNOWBALLS } from '../../shared/snowballs.ts';
 import type { PlayerState } from '../character/PlayerState';
 import type { RemotePlayers } from './RemotePlayers';
 
+/**
+ * 'connected': in a room's running game (world:init received). 'connecting': connecting, or connected
+ * but not in a game (the lobby). 'offline': the server can't be reached (or was left on purpose).
+ */
 export type NetStatus = 'connecting' | 'connected' | 'offline';
 
 export interface MultiplayerHooks {
@@ -31,8 +35,10 @@ export interface MultiplayerHooks {
   onKnockout(victim: PlayerId, by: PlayerId): void;
   /** The local player is back in play at this spot (from the server, or locally while offline). */
   onLocalRespawn(x: number, z: number, yaw: number): void;
-  /** The server refused the requested nickname (Phase 3.4); nothing is retried until `join` again. */
+  /** The server refused the requested nickname (Phase 3.4); nothing is retried until `connect` again. */
   onNameRejected(): void;
+  /** The connection to the server opened or closed (Phase 3.14: the lobby shows it). `error`: why it failed, if known. */
+  onLink?(connected: boolean, error?: string): void;
   /** Power-ups (Phase 3.5): the set was replaced (world:init) or emptied (gone offline). */
   onPowerupsReset(list: readonly CollectibleMessage[]): void;
   onPowerupSpawned(c: CollectibleMessage): void;
@@ -148,12 +154,18 @@ export class Multiplayer {
   /** The latest snowball hit, so the knockout that follows it can say "with a snowball". */
   lastSnowHit = { victim: -1, at: 0 };
 
-  private readonly socket: Socket<ServerToClientEvents, ClientToServerEvents>;
+  /** The game's Socket.IO connection (the room protocol shares it: src/net/RoomClient.ts). */
+  readonly socket: Socket<ServerToClientEvents, ClientToServerEvents>;
   private session = loadSession();
-  /** Requested nickname, sent with every (re)connect; '' until the player presses Play. */
+  /** Requested nickname, sent with every (re)connect; '' until the player continues from the welcome screen. */
   private nickname = '';
   /** Our appearance (Phase 3.8), sent with every (re)connect and on every change. */
   private look: Look = { ...DEFAULT_LOOK };
+  /** Development quick play (Phase 3.14): room code sent in the handshake, or null. */
+  private quick: string | null = null;
+  /** Disconnected on purpose: no automatic reconnection. */
+  private stopped = true;
+  /** In a room's game world (world:init received and not left since). */
   private joined = false;
   private seq = 0;
   private force = false;
@@ -337,7 +349,13 @@ export class Multiplayer {
       this.count = n;
       this.setStatus(this.status);
     });
+    socket.on('connect', () => this.hooks.onLink?.(true));
     socket.on('disconnect', (reason) => {
+      this.hooks.onLink?.(false);
+      if (this.stopped) {
+        this.setStatus('offline');
+        return;
+      }
       this.setStatus('connecting');
       window.clearTimeout(this.clearTimer);
       this.clearTimer = window.setTimeout(() => {
@@ -357,12 +375,14 @@ export class Multiplayer {
     socket.on('connect_error', (err) => {
       if (err.message === 'bad-name') {
         this.setStatus('offline');
+        this.hooks.onLink?.(false, 'bad-name');
         this.hooks.onNameRejected();
         return;
       }
       this.setStatus('offline');
+      this.hooks.onLink?.(false, err.message === 'server-full' ? 'server-full' : 'unreachable');
       // Rejected by middleware (e.g. server full): Socket.IO stops retrying; try again later.
-      if (!socket.active) window.setTimeout(() => socket.connect(), 5000);
+      if (!socket.active) window.setTimeout(() => this.stopped || socket.connect(), 5000);
     });
     // Hidden tabs stop rendering (and simulating): tell the others we're standing still.
     document.addEventListener('visibilitychange', () => {
@@ -371,22 +391,78 @@ export class Multiplayer {
   }
 
   /**
-   * Enters the shared world with this nickname (Phase 3.4: called from the welcome screen's Play).
-   * Nothing is sent before this. The server may add a suffix; the final name arrives in `you.name`.
+   * Connects with this nickname and appearance (Phase 3.4; since Phase 3.14 the page then waits in
+   * the lobby, in no room, until it creates or joins one). Nothing is sent before this. Each room
+   * makes names unique within itself; the final name arrives in the room state and in `you.name`.
+   * `quick` (development): go straight into that room's running game instead ('' = the default one).
    */
-  join(nickname: string, look: Look): void {
+  connect(nickname: string, look: Look, quick: string | null = null): void {
     this.nickname = nickname;
     this.look = { ...look };
+    this.quick = quick;
+    this.stopped = false;
     this.setStatus('connecting');
     if (!this.socket.connected && !this.socket.active) this.socket.connect();
+  }
+
+  /** Closes the connection on purpose (back to the character screen, exploring offline). The server frees our room place. */
+  disconnect(): void {
+    this.stopped = true;
+    this.leaveWorld();
+    this.socket.disconnect();
+    this.setStatus('offline');
+  }
+
+  /** Forgets this page's session key: the next connection starts fresh, with no room place to return to. */
+  renewSession(): void {
+    this.session = newSession();
+  }
+
+  /** Connected to the server (in the lobby or in a game). */
+  get linked(): boolean {
+    return this.socket.connected;
+  }
+
+  /**
+   * We are no longer in a game world (the room went back to its lobby, we left the room, or the
+   * room is gone): everything from that world is forgotten locally. The server already moved us.
+   */
+  leaveWorld(): void {
+    window.clearTimeout(this.clearTimer);
+    const was = this.joined;
+    this.joined = false;
+    this.you = null;
+    this.count = 0;
+    this.remotes.clear();
+    this.roster.clear();
+    this.rosterVersion++;
+    this.powerups.clear();
+    this.asked.clear();
+    const g = this.game;
+    g.down = false;
+    g.respawnAt = 0;
+    g.protectUntil = 0;
+    g.by = '';
+    this.abilities.until.fill(0);
+    this.snow = 0;
+    this.lastSnowHit = { victim: -1, at: 0 };
+    this.last.x = NaN; // the next game publishes our position at once
+    if (was) {
+      this.hooks.onPowerupsReset([]);
+      this.hooks.onSnowmenReset?.([]);
+      this.hooks.onSnowballsReset?.([]);
+    }
+    this.setStatus(this.stopped ? 'offline' : 'connecting');
   }
 
   private handshake(): HandshakeAuth {
     const p = this.state.position;
     const look = lookToWire(this.look);
-    return this.joined
-      ? { session: this.session, name: this.nickname, look, resume: [round(p.x, 100), round(p.y, 100), round(p.z, 100), round(this.state.yaw, 1000)] }
-      : { session: this.session, name: this.nickname, look };
+    const auth: HandshakeAuth = { session: this.session, name: this.nickname, look };
+    // Back in a running game after a dropped connection: continue where we stand.
+    if (this.joined) auth.resume = [round(p.x, 100), round(p.y, 100), round(p.z, 100), round(this.state.yaw, 1000)];
+    if (this.quick !== null) auth.quick = this.quick;
+    return auth;
   }
 
   /**
@@ -402,7 +478,8 @@ export class Multiplayer {
       me.body = look.body;
       this.rosterVersion++;
     }
-    if (!this.joined || !this.socket.connected) return;
+    // In a room's lobby too (Phase 3.14: the player list shows the species).
+    if (!this.socket.connected) return;
     this.socket.emit('player:look', lookToWire(look));
     this.stats.sent++;
   }

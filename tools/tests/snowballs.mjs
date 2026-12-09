@@ -43,7 +43,7 @@ async function open(label, query) {
     const m = typeof f.payload === 'string' ? /^\d+(?:\/[^,]*,)?\d*\["([^"]+)"/.exec(f.payload) : null;
     if (m) page.sent.push({ t: Date.now(), ev: m[1] });
   }));
-  await page.goto(base + sep + query);
+  await page.goto(base + sep + query + '&quickplay'); // straight into the shared test game (Phase 3.14)
   await page.waitForFunction(() => window.koreez?.world && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 180000 });
   return page;
 }
@@ -81,7 +81,7 @@ const worldHash = () => {
 // Raw Socket.IO player (a modified client, or a test target that just stands somewhere).
 function raw(name) {
   return new Promise((resolve) => {
-    const s = io(socketUrl, { transports: ['websocket'], reconnection: false, auth: { name, session: 'raw' + Math.random().toString(36).slice(2, 12) } });
+    const s = io(socketUrl, { transports: ['websocket'], reconnection: false, auth: { name, session: 'raw' + Math.random().toString(36).slice(2, 12), quick: '' } });
     const c = { s, id: -1, seq: 0, ev: [], init: null, snow: 0 };
     s.onAny((ev, msg) => {
       c.ev.push({ ev, msg, t: Date.now() });

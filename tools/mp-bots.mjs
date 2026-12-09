@@ -5,14 +5,18 @@
 // when nobody is within reach, so they never tag anyone (Phase 3.1). Players can tag bots; a
 // tagged bot stands still until it respawns, then jumps back onto its route.
 //
-//   node tools/mp-bots.mjs [url] [count]
+//   node tools/mp-bots.mjs [url] [count] [room]
 //     url    default http://localhost:3000  (use http://localhost:5173 with `npm run dev`)
 //     count  default 6
+//     room   room code to play in (default TESTS, the `?quickplay` room). Bots use quick play,
+//            so the server needs SOLO_TESTING (on with `npm run dev`); open the game with
+//            `?quickplay` (or `?quickplay=CODE`) to play with them. Phase 3.14.
 // Stop with Ctrl+C.
 import { io } from 'socket.io-client';
 
 const url = process.argv[2] || 'http://localhost:3000';
 const count = Number(process.argv[3] || 6);
+const room = process.argv[4] || '';
 const HZ = 15;
 const SPEED = 3.8;
 
@@ -32,7 +36,7 @@ function startBot(i) {
     : [[a[0], a[1] + off], [b[0], b[1] + off]];
   const session = 'bot' + Math.random().toString(36).slice(2, 12);
   // Phase 3.4: a nickname is required to join (the server adds a suffix if it's taken).
-  const socket = io(url, { path: '/socket.io', auth: { session, name: `Bot ${i + 1}` } });
+  const socket = io(url, { path: '/socket.io', auth: { session, name: `Bot ${i + 1}`, quick: room } });
   const s = { x: route[0][0], z: route[0][1], yaw: 0, target: 1, pause: Math.random() * 2, seq: 0, name: '?', swings: 0, lastSwing: 0 };
   // Start part-way along the route so bots don't move in lockstep.
   const t0 = (i * 0.37) % 1;
@@ -56,6 +60,7 @@ function startBot(i) {
   const nobodyNear = () => { for (const [x, z] of others.values()) if (Math.hypot(x - s.x, z - s.z) < 3) return false; return true; };
   socket.onAny(() => totalIn++);
   socket.on('connect_error', (e) => console.log(`bot ${i}: connect error: ${e.message}`));
+  socket.on('room:error', (e) => console.log(`bot ${i}: ${e.message}`));
 
   const send = (vx, vz) => {
     if (!socket.connected) return;

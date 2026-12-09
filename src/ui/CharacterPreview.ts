@@ -316,8 +316,9 @@ const PANEL_RADIUS = 22;
 /**
  * Backdrop of the preview: a soft three-colour gradient (see THEMES) filling the stage, with rounded,
  * anti-aliased corners through which the town behind stays visible. A full-viewport quad.
+ * Also used by the lobby's portraits (src/ui/Portraits.ts), with square corners.
  */
-function backdropMaterial(): ShaderMaterial {
+export function backdropMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
       size: { value: new Vector2(1, 1) },

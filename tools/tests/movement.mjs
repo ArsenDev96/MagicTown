@@ -6,7 +6,7 @@ import { chromeOptions } from './chrome.mjs';
 const browser = await chromium.launch({ ...chromeOptions(), headless: true, args: ['--ignore-gpu-blocklist', '--use-angle=d3d11'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const base = process.argv[2] ?? 'http://localhost:5173/';
-await page.goto(base + '?quality=medium');
+await page.goto(base + '?quality=medium&quickplay');
 await page.waitForFunction(() => window.koreez?.world && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 180000 });
 await page.fill('#nickname', 'Mover'); await page.click('#play');
 await page.waitForFunction(() => window.koreez.welcome().playing);
