@@ -1,3 +1,4 @@
+import type { PrimaryId, SpecialId } from '../../shared/abilities.ts';
 import type { AbilityKind, CollectibleKind } from '../../shared/powerups.ts';
 import type { PlayerCharacter } from '../character/PlayerCharacter';
 import type { PlayerState } from '../character/PlayerState';
@@ -9,6 +10,9 @@ import { AudioEngine } from './AudioEngine';
 import type { AudioSettingsStore } from './audioSettings';
 import { Music } from './Music';
 import { SOUNDS, type SoundId, type StepSurface } from './sounds';
+
+/** The sound of each primary ability (Phase 3.16). */
+const PRIMARY_SOUND: Record<PrimaryId, SoundId> = { axe: 'swing', 'energy-pulse': 'pulse', 'zombie-swipe': 'swipe' };
 
 /**
  * The game's sounds (Phase 3.11): turns game events into calls on the audio engine. Owns the
@@ -90,7 +94,7 @@ export class GameAudio {
 
   /** Renders every effect in the background (footsteps first); call once the game is loaded. */
   prepare(): void {
-    void this.engine.prepareAll(['step-asphalt', 'step-grass', 'step-snow', 'step-roof', 'step-gravel', 'jump', 'land', 'land-snow', 'swing', 'toss', 'snow-puff', 'round-tick', 'round-go']);
+    void this.engine.prepareAll(['step-asphalt', 'step-grass', 'step-snow', 'step-roof', 'step-gravel', 'jump', 'land', 'land-snow', 'swing', 'toss', 'snow-puff', 'round-tick', 'round-go', 'pulse', 'swipe', 'teleport-out', 'teleport-in', 'stomp']);
   }
 
   /** The look changed (Winter / Evening Mode): ambience and music crossfade to its preset. */
@@ -205,14 +209,32 @@ export class GameAudio {
 
   // --- Game events -----------------------------------------------------------------------
 
-  /** Our own axe swing, or Flame Blaster puff. */
-  swing(blaster: boolean): void {
-    this.engine.play(blaster ? 'flame-puff' : 'swing', { local: true });
+  /** Our own primary: the axe swing, the Energy Pulse or the Zombie Swipe; or a Flame Blaster puff. */
+  swing(blaster: boolean, primary: PrimaryId = 'axe'): void {
+    this.engine.play(blaster ? 'flame-puff' : PRIMARY_SOUND[primary], { local: true });
   }
 
   /** Someone else swung (or puffed a flame); the sound follows them. */
-  remoteSwing(follow: () => { x: number; y: number; z: number } | null, blaster: boolean): void {
-    this.engine.play(blaster ? 'flame-puff' : 'swing', { follow });
+  remoteSwing(follow: () => { x: number; y: number; z: number } | null, blaster: boolean, primary: PrimaryId = 'axe'): void {
+    this.engine.play(blaster ? 'flame-puff' : PRIMARY_SOUND[primary], { follow });
+  }
+
+  /**
+   * A special ability (Phase 3.16), ours (local) or another player's (positional): the Teleport's
+   * vanish at `from` and arrival at `to`, or the Zombie Stomp (its landing thump is in the sound).
+   */
+  special(id: SpecialId, mine: boolean, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
+    if (id === 'teleport') {
+      this.engine.play('teleport-out', mine ? { local: true } : { at: from });
+      this.engine.play('teleport-in', mine ? { local: true, delay: 0.1 } : { at: to, delay: 0.1 });
+    } else {
+      this.engine.play('stomp', mine ? { local: true } : { at: from });
+    }
+  }
+
+  /** Our special ability is ready again. */
+  specialReady(): void {
+    this.engine.play('special-ready', { local: true });
   }
 
   /** A snowball thrown: ours (at once, never again on the server's echo) or someone else's. */

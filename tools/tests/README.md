@@ -1,21 +1,27 @@
 # Browser regression tests
 
 End-to-end tests that drive the real game in headless Google Chrome through `playwright-core`.
-They were written during Phases 3.9–3.15 and preserved here, apart from making them portable (no
-machine-specific paths) and the harness changes described under "Rooms and quick play" and
-"Rounds" below. No assertion was removed or weakened. They are not part of the app build.
+They were written during Phases 3.9–3.16 and preserved here, apart from making them portable (no
+machine-specific paths) and the harness changes described under "Rooms and quick play",
+"Rounds" and "Aliens vs. Zombies" below. No assertion was removed or weakened. They are not part of the app build.
 
-| Script | Covers | Checks | RTX 4060 (Phase 3.9.5 build) | Latest: HD 5450 (Phase 3.15 build) |
+| Script | Covers | Checks | RTX 4060 (Phase 3.9.5 build) | Latest: HD 5450 (Phase 3.15 build; Phase 3.16 where noted) |
 |---|---|---|---|---|
-| `rounds.mjs` | Phase 3.15: timed Free-for-All rounds. Round lengths, host-only settings, synchronized countdown, no scoring before GO or after the end, server timer accuracy, automatic completion, rankings, shared first place, Unlimited, early ending by the host, rematch reset, return to the lobby, reconnecting during the countdown, the round and the results, host transfer mid-round, independent timers in several rooms, no stale events, slow loaders, timer and resource cleanup (in-process); protocol (raw clients) and UI | 149 | — (added in Phase 3.15) | **149/149** (production build and dev server) |
-| `lobby.mjs` | Phases 3.13–3.14 (adapted to 3.15 rounds, see below): game modes, room creation and validation, unique codes, joining, invalid codes, capacity, ready sync, host-only actions, minimum players, starting Free-for-All, leaving, back to the lobby, host transfer, empty-room cleanup, reconnection, simultaneous rooms, isolation of state and scores, customization persistence; protocol (raw clients) and UI | 180 | — (added in Phase 3.14) | **180/180** (dev server, and production build with solo testing off) |
+| `team-mode.mjs` | Phase 3.16: Aliens vs. Zombies and the species abilities. Mode rules, team selection, auto-assign, balancing, the empty-team start refusal, the species look per team with independent saved looks, primaries (reach, cone, no friendly tag), Teleport and Stomp (limits, cooldowns, refusals), cooldowns over a reconnect, team scoring, round completion, rematch and draw, host transfer, room isolation, refused late joiners, Free-for-All unchanged; protocol (raw clients) and UI (team lobby, ability bar, effects, sounds, scoreboard, equipment priority, team results) | 153 | — (added in Phase 3.16) | **153/153** (Phase 3.16 build: production Low and Medium, dev server Low) |
+| `rounds.mjs` | Phase 3.15: timed Free-for-All rounds. Round lengths, host-only settings, synchronized countdown, no scoring before GO or after the end, server timer accuracy, automatic completion, rankings, shared first place, Unlimited, early ending by the host, rematch reset, return to the lobby, reconnecting during the countdown, the round and the results, host transfer mid-round, independent timers in several rooms, no stale events, slow loaders, timer and resource cleanup (in-process); protocol (raw clients) and UI | 149 | — (added in Phase 3.15) | **149/149** (production build and dev server; Phase 3.16 build: production 149/149) |
+| `lobby.mjs` | Phases 3.13–3.14 (adapted to 3.15 rounds and 3.16 Aliens vs. Zombies, see below): game modes, room creation and validation, unique codes, joining, invalid codes, capacity, ready sync, host-only actions, minimum players, starting Free-for-All, leaving, back to the lobby, host transfer, empty-room cleanup, reconnection, simultaneous rooms, isolation of state and scores, customization persistence; protocol (raw clients) and UI | 182 | — (added in Phase 3.14) | **180/180** at Phase 3.15 (dev server, and production build with solo testing off); Phase 3.16 build: **182/182** (production, solo testing on) |
 | `winter-mode.mjs` | Phase 3.9: Winter Mode UI and persistence, live switching while playing, Classic and Christmas players together | 22 | 22/22 | 22/22 |
 | `atmosphere.mjs` | Phases 3.9.3–3.9.4: snowfall, animated glow, Evening Mode, the four looks, exact restoration, 150 rapid switches | 41 | 41/41 | **38/41** (39/41 muted, Phase 3.11) |
 | `snowmen.mjs` | Phase 3.9.5: interactive snowmen; real mouse click, multiplayer sync, late joiner, server guards, Winter Mode during a fall, quality presets, resource stability | 30 | 30/30 on Low, Medium and High | **28/30** on Low (Phase 3.15); 27/30 on Medium (29/30 muted, Phase 3.11); one of two Phase 3.14 runs 26/30 (late-joiner timing) |
-| `snowballs.mjs` | Phase 3.10: snowball supplies and snowball tag; the arc at every distance, real `E` key and mouse click, hits and scoring, spawn protection, shield, walls, server guards against raw clients, late joiners, Winter Mode mid-flight, reconnect, Flame Blaster / snowball / axe priority, resource stability | 48 | — (added in Phase 3.10) | 48/48 on Medium (production build) |
-| `audio.mjs` | Phase 3.11: sound. Start-up and failure without Web Audio, unlock on a gesture, settings (defaults, panels, saving, mute, restore, reload, `M`), music and ambience per look (seamless loops, crossfades, rapid switching, cache, render skipping), footsteps per surface and in Winter Mode, jump and landing, snowball, power-up, knockout and snowman cues (each once, local and positional), panning, attenuation and culling, pause ducking, hidden tab, voice limits and release, no heap growth, reconnect, file cache | 69 | — (added in Phase 3.11) | 69/69 on Medium (production build; Low and High too in Phase 3.11) |
-| `species.mjs` | Phase 3.12: species step with two live, draggable previews; per-species options and colours; switching species keeps both looks; costumes; saving, reload and migration of a Phase 3.8 save; multiplayer sync, in-game species change without duplicates, late joiner, reconnect; raw client with an invalid species, alien items on a zombie and a 6-field look; rig detail levels | 34 | — (added in Phase 3.12) | 34/34 (dev server) |
+| `snowballs.mjs` | Phase 3.10: snowball supplies and snowball tag; the arc at every distance, real `E` key and mouse click, hits and scoring, spawn protection, shield, walls, server guards against raw clients, late joiners, Winter Mode mid-flight, reconnect, Flame Blaster / snowball / axe priority, resource stability | 48 | — (added in Phase 3.10) | 48/48 on Medium (production build; Phase 3.16 build: 47/48 in both runs: the "E refills to 5" HUD race, which `57aa285` shows too; see below) |
+| `audio.mjs` | Phase 3.11: sound. Start-up and failure without Web Audio, unlock on a gesture, settings (defaults, panels, saving, mute, restore, reload, `M`), music and ambience per look (seamless loops, crossfades, rapid switching, cache, render skipping), footsteps per surface and in Winter Mode, jump and landing, snowball, power-up, knockout and snowman cues (each once, local and positional), panning, attenuation and culling, pause ducking, hidden tab, voice limits and release, no heap growth, reconnect, file cache | 69 | — (added in Phase 3.11) | 69/69 on Medium (production build; Low and High too in Phase 3.11; Phase 3.16 build: 69/69) |
+| `species.mjs` | Phase 3.12: species step with two live, draggable previews; per-species options and colours; switching species keeps both looks; costumes; saving, reload and migration of a Phase 3.8 save; multiplayer sync, in-game species change without duplicates, late joiner, reconnect; raw client with an invalid species, alien items on a zombie and a 6-field look; rig detail levels | 34 | — (added in Phase 3.12) | 34/34 (dev server; Phase 3.16 build: 34/34 on production) |
 | `movement.mjs` | Wall stop, roof walk and bench landing with Winter Mode on and off (decorations must not change movement) | prints positions | identical in both modes | same in both modes |
+
+**`snowballs.mjs`, "E refills to 5".** This check can fail on a slow GPU: it reads the HUD text
+in the same moment the snowball count changes, and the HUD is redrawn a frame later. The
+committed Phase 3.15 build shows it too (1 of 6 runs); the Phase 3.16 build showed it in 4 of 7
+runs. Details in `MAGIC-TOWN-CHECKPOINT.md`, section 13. The assertion is unchanged.
 
 **Not everything passes.** On the HD 5450 PC six checks fail, the same six since Phase 3.11:
 three in `snowmen.mjs` and three in `atmosphere.mjs`. Three (two timing checks and Vite's own ping message) also fail with
@@ -107,6 +113,27 @@ Unlimited round that is active at once, so the older suites run exactly as befor
   so they use **3 minutes** (180). The checks around them test that a valid length is accepted
   and synced; they are otherwise unchanged.
 
+### Aliens vs. Zombies
+
+Phase 3.16 made Aliens vs. Zombies playable, which `lobby.mjs` checked was **not** the case.
+Those checks now expect what the spec asks for. Infection is still checked as strictly as
+before.
+
+- "Aliens vs. Zombies: coming soon …" became "… playable …". It still checks two teams,
+  2–16 players, 5 min and no friendly tagging.
+- "Aliens vs. Zombies cannot be created yet" became "can be created", followed by a new check
+  that the room is left again. A separate short-lived client (Avery) does this, not the main
+  host, so that the host's room states still belong to one room only: section 17's isolation
+  check ("every room state a page gets is its own room") stays as strict as before. The team
+  rooms themselves are tested by `team-mode.mjs`.
+- "The others say Coming soon" was split in two: the Aliens vs. Zombies card offers **Create**,
+  and the Infection card still says Coming soon and can't be chosen.
+- The availability badges and the mode selector expect Aliens vs. Zombies available and
+  Infection disabled.
+- The click on a Coming-soon card now uses the Infection card.
+
+So the suite has two more checks (182). Nothing else in it changed.
+
 ## Running
 
 The Phase 3.9–3.9.5 suites run against the **dev server** (the snowball suite is below): two of them import TypeScript modules through
@@ -123,6 +150,7 @@ players.
 ```powershell
 node tools/tests/rounds.mjs --shots test-shots/rounds           # [baseUrl] [serverUrl] [--shots DIR]; see below
 node tools/tests/lobby.mjs  --shots test-shots/lobby            # [baseUrl] [serverUrl] [--shots DIR]; see below
+node tools/tests/team-mode.mjs                                  # [baseUrl] [serverUrl] [--shots DIR]; see below
 node tools/tests/movement.mjs                                   # optional: [baseUrl], default http://localhost:5173/
 node tools/tests/species.mjs                                    # [baseUrl] [serverUrl]; production (SOLO_TESTING=1): http://localhost:3310/ http://localhost:3310
 node tools/tests/winter-mode.mjs http://localhost:5173/ test-shots/winter
@@ -228,6 +256,70 @@ $env:ROOM_CLEANUP_MS=4000; node tools/tests/rounds.mjs http://localhost:3310/  #
   waited out, and the short ones exist only on test servers.
 - `--shots DIR` saves the nine screenshots in `docs/screenshots/phase3/rounds/`.
 - Duration on the HD 5450 PC: about 3 minutes (2 min 56 s on the production build).
+
+### Team-mode suite
+
+`team-mode.mjs` checks Aliens vs. Zombies and the species abilities (Phase 3.16) in two parts.
+
+**1. Protocol, with raw Socket.IO clients** (the server decides everything):
+- the mode's rules: 2–16 players, 5 min, two teams, no friendly tagging, no joining mid-round;
+- team selection: newcomers on the smaller team, `room:team` (a team or `auto`), switching
+  team, an unknown team refused, no teams in Free-for-All, teams set and removed by a mode
+  change;
+- host-only **Balance teams**, and the `empty-team` start refusal;
+- each member shown with their saved look of the team's species; editing the other species'
+  look leaves the team look unchanged;
+- which primary and special each player gets, and Free-for-All unchanged (axe, no special,
+  five-element `player:ko`, no team fields);
+- primaries: reach and cone per ability, team mates never tagged, team totals in `player:ko`
+  and `world:init`;
+- Teleport: the move, the distance and height limits, the cooldown, refusals answered with
+  `ability:ready`; malformed payloads rejected by `parseSpecial`;
+- Stomp: opponents within 3.1 m tagged, team mates and players further away not, the cooldown;
+- the team, the totals and a running cooldown kept over a reconnect; no specials or
+  knockouts after the end;
+- a round played to the end (Zombies 3–2), the results with team totals, standings and teams;
+- a rematch (teams kept, scores reset), and a draw;
+- host transfer mid-round;
+- two rooms at once with independent scores, and a late joiner refused with `in-progress`.
+
+**2. Interface, in headless Chrome:** two pages (Anna, an alien; Zed, a zombie) and two raw
+clients.
+- The team lobby: columns, Join, Auto-assign, the hint and Balance. A player who joins the
+  other team is shown as that species, and their own saved look is untouched.
+- The round bar with team totals, the ability bar, help lines, labels and markers.
+- Energy Pulse and Zombie Swipe: the animation, the held orb, the effects, the sounds, and
+  the tag of an opponent.
+- Teleport: a destination ahead, inside the town and on the ground; the server-confirmed
+  position, the vanish and arrival seen on both pages. During the cooldown the ability bar
+  counts down, and `Q` sends nothing and shows a hint.
+- Stomp: the bounce, the ring, an opponent tagged and a team mate spared.
+- The scoreboard grouped by team.
+- Equipment priority: snowballs take the click from the primary and give it back after the last
+  throw.
+- The team victory: title, boxes, rows, the personal line and the victory cue.
+- A rematch ending in a draw: the shared cue for everyone.
+- Return to the lobby with the same teams, then Free-for-All again: own looks, the axe, no team
+  HUD or marker, `Q` does nothing.
+- No page errors.
+
+```powershell
+# dev server (SOLO_TESTING is on)
+npm run dev                                                   # terminal 1
+node tools/tests/team-mode.mjs                                # terminal 2
+
+# production build: needs SOLO_TESTING=1 (the short test round lengths)
+npm run build
+$env:PORT=3310; $env:SOLO_TESTING=1; npm start                # terminal 1
+node tools/tests/team-mode.mjs http://localhost:3310/ --shots docs/screenshots/phase3/team-mode   # terminal 2
+```
+
+- The pages run on **Low**; with `--shots` they run on **Medium** and save the ten screenshots
+  in `docs/screenshots/phase3/team-mode/`.
+- The suite imports `shared/abilities.ts`, `modes.ts`, `rooms.ts`, `rounds.ts` and the protocol
+  constants directly (Node strips their types), so its expectations follow the balance values.
+- It prints the draw calls, triangles and FPS on the zombie's page during the Stomp.
+- Duration on the HD 5450 PC: about 2 minutes on Low (108 s on the dev server); longer with `--shots` (Medium).
 
 ### Snowball suite (production build)
 

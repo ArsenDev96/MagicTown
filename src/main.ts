@@ -4,7 +4,9 @@ import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
 import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/PlayerCharacter';
 import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
-import { applyPreset, DEFAULT_LOOKS, PRESETS, type Look, type SpeciesId } from '../shared/cosmetics.ts';
+import { applyPreset, DEFAULT_LOOKS, PRESETS, sanitizeLook, type Look, type SpeciesId } from '../shared/cosmetics.ts';
+import { PRIMARIES, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } from '../shared/abilities.ts';
+import type { UsedMessage } from '../shared/protocol';
 import { PlayerController } from './character/PlayerController';
 import { createPlayerState, NO_SWING, serializePlayerState } from './character/PlayerState';
 import { KeyboardInput } from './controls/KeyboardInput';
@@ -32,6 +34,8 @@ import { createFlameEmitter, MagicFlames } from './fx/MagicFlames';
 import { createFlameBlaster, flameBlasterGlow } from './character/FlameBlaster';
 import { POWERUP_NAMES } from './fx/powerupArt';
 import { StarBursts } from './fx/StarBursts';
+import { SpeciesFx } from './fx/SpeciesFx';
+import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
 import { Multiplayer } from './net/Multiplayer';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
@@ -40,7 +44,7 @@ import { Hud, isolate } from './ui/Hud';
 import { Lobby } from './ui/Lobby';
 import { PortraitStudio } from './ui/Portraits';
 import { RoundUi } from './ui/RoundUi';
-import { loadLook, loadNickname, Welcome } from './ui/Welcome';
+import { loadLook, loadLooks, loadNickname, Welcome } from './ui/Welcome';
 import { Environment } from './world/Environment';
 import { ChristmasTown } from './world/seasons/ChristmasTown';
 import {
@@ -224,8 +228,9 @@ async function start(): Promise<void> {
   keyboard.onPress('KeyH', () => hud.toggleHelp());
   keyboard.onPress('KeyM', () => audioStore.toggleMuted());
   // Primary action, left click (cursor captured): the Flame Blaster while it lasts, else a snowball
-  // throw while any are carried (Phase 3.10), else the axe swing. The controller applies the axe's
-  // cooldown; requestThrow the throw's.
+  // throw while any are carried (Phase 3.10), else the primary ability: the axe swing, or in Aliens vs.
+  // Zombies the team's Energy Pulse or Zombie Swipe (Phase 3.16). The controller applies the
+  // primary's cooldown; requestThrow the throw's.
   mouse.onClick = () => {
     if (net.abilityLeft(3) <= 0 && net.snow > 0) requestThrow();
     else controller.requestSwing();
@@ -272,7 +277,8 @@ async function start(): Promise<void> {
     if (!playing || welcome.visible) return;
     if (mouse.locked) document.exitPointerLock();
     hud.setLockHint(false);
-    welcome.edit(look);
+    // Team modes (Phase 3.16): the look shown is the team species' one; that is what gets edited.
+    welcome.edit(net.team ? character.appearance : look);
   };
   keyboard.onPress('KeyC', openCustomize);
   document.getElementById('customize-btn')!.addEventListener('click', openCustomize);
@@ -282,10 +288,16 @@ async function start(): Promise<void> {
     mouse.capture();
   });
   welcome.onApply = (next) => {
-    look = next;
-    character.setAppearance(look); // only the changed accessories are swapped
-    net.setLook(look); // everyone else sees it at once, no reconnect
-    lobby.setProfile(nickname, look);
+    // Team modes (Phase 3.16): editing the team species' look changes only that look; the look the
+    // player chose for Free-for-All stays (unless it is the same species).
+    const team = teamNow();
+    if (!team || next.species === look.species) look = next;
+    syncSavedLooks();
+    if (team) {
+      if (next.species === TEAM_SPECIES[team]) character.setAppearance(next);
+    } else character.setAppearance(look); // only the changed accessories are swapped
+    net.setLook(next); // everyone else sees it at once, no reconnect (the server keeps one per species)
+    lobby.setProfile(nickname, team && next.species === TEAM_SPECIES[team] ? next : look);
     if (playing) mouse.capture(); // back to the game (still inside the Apply click)
     else lobby.open(); // customized from a room's lobby
   };
@@ -379,6 +391,16 @@ async function start(): Promise<void> {
   let scoreboardShown = false;
   let scoreboardVersion = -1;
   const stars = new StarBursts(scene);
+  // Species abilities (Phase 3.16): pooled rings and sparkles, and effects that wait for an impact.
+  const speciesFx = new SpeciesFx(scene);
+  const pendingFx: { at: number; run: () => void }[] = [];
+  const later = (seconds: number, run: () => void) => pendingFx.push({ at: performance.now() / 1000 + seconds, run });
+  /** The primary's effect at the moment of impact, from where the player is then. */
+  const primaryFx = (primary: string, s: { position: { x: number; y: number; z: number }; yaw: number; down: boolean } | null) => {
+    if (!s || s.down) return;
+    if (primary === 'energy-pulse') speciesFx.pulse(s.position.x, s.position.y, s.position.z, s.yaw);
+    else if (primary === 'zombie-swipe') speciesFx.swipe(s.position.x, s.position.y, s.position.z, s.yaw);
+  };
   // Power-ups (Phase 3.5): collectibles in the town and the local player's ability effects.
   const collectibles = new Collectibles(scene);
   const localFx = new AbilityEffects();
@@ -497,6 +519,8 @@ async function start(): Promise<void> {
         follow.placeBehind(you.yaw);
         follow.snap();
       }
+      // Teams (Phase 3.16): our team's look, marker and abilities; team mates and opponents marked.
+      applyTeam(you.look);
       if (!playing) enterGame();
     },
     // Knockout game: stars where the tagged player stood, and a line in the feed.
@@ -522,7 +546,19 @@ async function start(): Promise<void> {
       audio.respawn(null, true);
     },
     onRemoteRespawn: (_id, x, z) => audio.respawn({ x, y: town.heightfield.sample(x, z), z }, false),
-    onRemoteSwing: (id) => audio.remoteSwing(() => remotes.positionOf(id), remotes.hasAbility(id, 3, performance.now() / 1000)),
+    onRemoteSwing: (id) => {
+      const blaster = remotes.hasAbility(id, 3, performance.now() / 1000);
+      const primary = remotes.kitOf(id)?.primary ?? 'axe';
+      audio.remoteSwing(() => remotes.positionOf(id), blaster, primary);
+      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, remotes.stateOf(id)));
+    },
+    // Special abilities (Phase 3.16): effects and sounds for everyone; ours also moves or animates us.
+    onSpecial: (m, mine) => onSpecialUsed(m, mine),
+    onSpecialRefused: (ms) => {
+      const k = net.kit.special;
+      if (!k) return;
+      hud.snowToast(ms > 0 ? `${SPECIALS[k].name} ready in ${Math.ceil(ms / 1000)} s` : `Can't ${k === 'teleport' ? 'teleport there' : 'stomp now'}`, true);
+    },
     onPowerupsReset: (list) => collectibles.sync(list),
     onSnowmenReset: (list) => christmas.snowmen.reset(list),
     onSnowman: (id, elapsedMs) => void christmas.snowmen.knock(id, elapsedMs),
@@ -625,6 +661,7 @@ async function start(): Promise<void> {
     if (mouse.locked) document.exitPointerLock();
     hud.setLockHint(false);
     net.leaveWorld();
+    applyTeam(null);
     state.velocity.x = state.velocity.z = 0;
     lobby.open();
     updateRoomUi();
@@ -645,6 +682,9 @@ async function start(): Promise<void> {
       if (!room && previous && !leaving) lobby.notice('You are no longer in the room: it closed, or your place expired.');
     }
     leaving = false;
+    // Team modes (Phase 3.16): the lobby's own portrait shows the team species' look.
+    const me = room?.members.find((x) => x.id === room.you);
+    lobby.setProfile(nickname, me?.team ? sanitizeLook(me.look) : look);
     lobby.update(room);
     updateRoomUi();
   };
@@ -666,6 +706,7 @@ async function start(): Promise<void> {
     if (offlineExplore) {
       // Exploring offline: back to the lobby and try the server again.
       exitGame();
+      syncSavedLooks();
       net.connect(nickname, look);
       return;
     }
@@ -701,9 +742,14 @@ async function start(): Promise<void> {
   };
   lobby.onCustomize = () => {
     lobby.hide();
-    welcome.edit(look);
+    // Team modes (Phase 3.16): customize the team species' look (the room shows that one).
+    const me = rooms.me;
+    welcome.edit(me?.team ? sanitizeLook(me.look) : look);
   };
-  lobby.onRetry = () => net.connect(nickname, look);
+  lobby.onRetry = () => {
+    syncSavedLooks();
+    net.connect(nickname, look);
+  };
   lobby.onExplore = () => {
     // No server: the town alone (the Phase 2 offline mode). Esc → "Back to the lobby" tries again.
     net.disconnect();
@@ -725,11 +771,13 @@ async function start(): Promise<void> {
       playing = true;
       mouse.capture(); // still inside the Play click / Enter press
       hud.setLockHint(lockHint && !mouse.locked);
+      syncSavedLooks();
       net.connect(name, look, quickplay);
       return;
     }
     lobby.setLink(net.linked ? 'connected' : 'connecting');
     lobby.open();
+    syncSavedLooks();
     net.connect(name, look);
   };
   /**
@@ -744,7 +792,110 @@ async function start(): Promise<void> {
   controller.onSwing = () => {
     const blaster = net.abilityLeft(3) > 0;
     net.sendSwing(blaster ? flameReach() : undefined);
-    audio.swing(blaster);
+    const primary = state.primary;
+    audio.swing(blaster, primary);
+    if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state));
+  };
+
+  // --- Teams and species abilities (Phase 3.16) ----------------------------------------------
+  /** The axe's pace (Free-for-All, and the Flame Blaster in every mode). */
+  const AXE_COOLDOWN = controller.tuning.swingCooldown;
+  /** Our team in the game we are in (null: Free-for-All, the lobby, offline). */
+  const teamNow = () => (playing && !offlineExplore ? net.team : null);
+  /** Our saved alien and zombie looks go with every connection (a team mode shows the team's one). */
+  const syncSavedLooks = () => {
+    const saved = loadLooks();
+    saved.looks[look.species] = look;
+    net.setSavedLooks(saved.looks.alien, saved.looks.zombie);
+  };
+  /**
+   * Entering a game (`shown`: the look the server shows for us) or leaving it (null): in a team mode
+   * the character takes the team species' look (our own saved one, never forced colours), a team
+   * marker, and the team's abilities; labels mark team mates and opponents. Back to our own look after.
+   */
+  const applyTeam = (shown: unknown) => {
+    const team = shown ? net.team : null;
+    character.setAppearance(team ? sanitizeLook(shown) : look);
+    character.setTeam(team);
+    remotes.setMyTeam(team);
+    state.primary = net.kit.primary;
+    state.special = null;
+    state.specialTime = NO_SWING;
+    specialWasCooling = false;
+  };
+  let specialWasCooling = false;
+  /**
+   * Where a Teleport would take us: straight ahead where the camera looks, up to TELEPORT.distance,
+   * stopping before the first wall or solid (as walking would), onto the ground or a low surface
+   * there, inside the town's bounds. Null if there is no room (closer than TELEPORT.minDistance).
+   */
+  const teleportTarget = (): { x: number; y: number; z: number; yaw: number } | null => {
+    const yaw = wrapAngle(follow.yaw + Math.PI); // the camera looks along yaw + π
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const p = state.position;
+    const r = controller.tuning.radius;
+    let reach: number = TELEPORT.distance;
+    for (const h of [0.25, 0.8, 1.35]) reach = Math.min(reach, town.collision.raycastSolid(p.x, p.y + h, p.z, dx, dz, TELEPORT.distance + r) - r - 0.08);
+    const probe = { x: 0, z: 0 };
+    for (let d = reach; d >= TELEPORT.minDistance; d -= 0.25) {
+      const x = p.x + dx * d, z = p.z + dz * d;
+      const y = controller.supportAt(x, z, p.y + 0.6);
+      if (y - p.y > TELEPORT.maxRise || p.y - y > TELEPORT.maxDrop) continue;
+      probe.x = x;
+      probe.z = z;
+      town.collision.resolveCircle(probe, r, y);
+      if (Math.hypot(probe.x - x, probe.z - z) > 0.03) continue; // inside something, or out of bounds
+      return { x, y, z, yaw };
+    }
+    return null;
+  };
+  /** Q: the team's special ability (the server decides; it answers with ability:used or ability:ready). */
+  const useSpecial = (): boolean => {
+    const k = net.kit.special;
+    if (!k || !playing || !controller.enabled || welcome.visible) return false;
+    const left = net.specialLeft();
+    if (left > 0) {
+      hud.snowToast(`${SPECIALS[k].name} ready in ${Math.ceil(left)} s`, true);
+      return false;
+    }
+    if (k === 'teleport') {
+      const t = teleportTarget();
+      if (!t) {
+        hud.snowToast('No room to teleport that way', true);
+        return false;
+      }
+      state.yaw = t.yaw;
+      return net.sendSpecial(t.x, t.y, t.z);
+    }
+    return net.sendSpecial(state.position.x, state.position.y, state.position.z);
+  };
+  keyboard.onPress('KeyQ', () => void useSpecial());
+  /** Someone used a special (the server said so): effects, sound, and our own move or animation. */
+  const onSpecialUsed = (m: UsedMessage, mine: boolean) => {
+    const [id, kind, x, y, z, , ox, oy, oz] = m;
+    const special: SpecialId = kind;
+    audio.special(special, mine, { x: ox, y: oy + 1, z: oz }, { x, y: y + 1, z });
+    if (special === 'teleport') {
+      speciesFx.teleportOut(ox, oy, oz);
+      later(TELEPORT.vanishMs / 1000, () => speciesFx.teleportIn(x, y, z));
+      if (mine) {
+        state.position.x = x;
+        state.position.y = state.ground = y;
+        state.position.z = z;
+        state.velocity.x = state.velocity.z = 0;
+        state.vy = 0;
+        state.airborne = false;
+      }
+    } else {
+      later(STOMP.impactMs / 1000, () => {
+        const s = mine ? state : remotes.stateOf(id);
+        if (s && !s.down) speciesFx.stomp(s.position.x, s.position.y, s.position.z);
+      });
+    }
+    if (mine) {
+      state.special = special;
+      state.specialTime = 0;
+    }
   };
 
   // Compile shaders before revealing the scene to avoid a first-frame hitch.
@@ -754,6 +905,10 @@ async function start(): Promise<void> {
   const warm = collectibles.warmup();
   const warmFx = new AbilityEffects();
   warm.add(createFlameBlaster().object);
+  // Species abilities (Phase 3.16): the orb, a team marker and the effect rings and sparkles.
+  warm.add(createEnergyOrb(), Object.assign(createTeamMarker(), { visible: true }));
+  speciesFx.pulse(0, -60, 0, 0);
+  speciesFx.stomp(0, -60, 0);
   // Snowballs (Phase 3.10): the held one, the flying ones (instanced) and their puffs.
   warm.add(new Mesh(snowballGeometry(), snowballMaterial()));
   snowballs.mesh.count = 1;
@@ -787,6 +942,7 @@ async function start(): Promise<void> {
   evening.setAmount(env.evening);
   christmas.setEvening(env.evening);
   scene.remove(warm, warmFx.object);
+  speciesFx.resetCounts();
   snowballs.clear();
   supplies.setWinter(environment === 'christmas');
   supplies.highlight(-1, 0);
@@ -855,6 +1011,12 @@ async function start(): Promise<void> {
     // Snowballs (Phase 3.10): held while any are carried (the Flame Blaster wins); the throw's clock.
     state.snowballs = playing ? net.snow : 0;
     state.throwTime = Math.min(state.throwTime + dt, NO_SWING);
+    // Species abilities (Phase 3.16): the click's ability and its pace (the Flame Blaster keeps the
+    // axe's), and the special's animation clock.
+    const kit = net.kit;
+    state.primary = kit.primary;
+    controller.tuning.swingCooldown = abilityLeft[3] > 0 || kit.primary === 'axe' ? AXE_COOLDOWN : PRIMARIES[kit.primary].cooldownMs / 1000;
+    state.specialTime = Math.min(state.specialTime + dt, NO_SWING);
     frameNow = now;
     controller.speedMultiplier = abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1;
     controller.jumpHeight = abilityLeft[1] > 0 ? POWERUPS.jump.jumpHeight : 0;
@@ -890,6 +1052,14 @@ async function start(): Promise<void> {
     nearSupply = playing && !game.down && !customizing && !waiting ? supplies.inReach(state.position.x, state.position.y, state.position.z) : -1;
     supplies.highlight(nearSupply, now);
     stars.update(now);
+    for (let i = pendingFx.length - 1; i >= 0; i--) {
+      if (pendingFx[i].at > now) continue;
+      const f = pendingFx[i];
+      pendingFx.splice(i, 1);
+      f.run();
+    }
+    speciesFx.update(dt);
+    energyOrbHalo()?.color.setScalar(0.8 + 0.2 * Math.sin(now * 7));
     follow.update(dt, cameraFollow(), town.collision, town.heightfield);
     collectibles.update(now, camera.position.x, camera.position.z);
     flames.update(dt, camera, ctx.renderer.domElement.height);
@@ -926,7 +1096,21 @@ async function start(): Promise<void> {
       roundScores = [...net.roster.values()].map((r) => r.ko);
     }
     // Rounds (Phase 3.15): time left, countdown, warnings, score and place.
-    roundUi.update(cpuStart, net.status === 'connected' ? (net.me ?? null) : null, roundScores, net.count);
+    const myTeam = teamNow();
+    roundUi.update(cpuStart, net.status === 'connected' ? (net.me ?? null) : null, roundScores, net.count, myTeam && net.teamScores ? { scores: net.teamScores, mine: myTeam } : null);
+    // Species abilities (Phase 3.16): team, primary and special with cooldowns; a chime when Q is ready.
+    const specialLeft = net.specialLeft(now);
+    hud.setKit(myTeam ? {
+      team: myTeam,
+      primary: kit.primary,
+      special: kit.special,
+      primaryLeft: abilityLeft[3] > 0 ? 0 : Math.max(0, controller.tuning.swingCooldown - state.swingTime),
+      specialLeft,
+      equipment: abilityLeft[3] > 0 ? 'blaster' : net.snow > 0 ? 'snowball' : null,
+    } : null);
+    const cooling = !!myTeam && !!kit.special && specialLeft > 0;
+    if (specialWasCooling && !cooling && myTeam && !game.down) audio.specialReady();
+    specialWasCooling = cooling;
     // The results card frees the cursor for its buttons; after it, "Click to play" again.
     const results = roundUi.resultsShown;
     if (results !== resultsShown) {
@@ -960,6 +1144,7 @@ async function start(): Promise<void> {
       hud.renderScoreboard(
         [...net.roster.values()].map((r) => ({ ...r, swatch: bodySwatch(r.body) })),
         net.you?.id ?? null,
+        teamNow() ? net.teamScores ?? [0, 0] : null,
       );
     }
 
@@ -1008,6 +1193,30 @@ async function start(): Promise<void> {
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),
     netDrop: () => net.simulateDrop(),
     swing: () => controller.requestSwing(),
+    /**
+     * Teams and species abilities (Phase 3.16): our team, kit and cooldowns, the team totals, the
+     * ability bar, the effects played, the team marker and the look shown.
+     */
+    teams: () => ({
+      team: net.team,
+      kit: net.kit,
+      teamScores: net.teamScores,
+      specialLeft: net.specialLeft(),
+      swingCooldown: controller.tuning.swingCooldown,
+      state: { primary: state.primary, special: state.special, specialTime: state.specialTime, swingTime: state.swingTime },
+      hud: hud.describeKit(),
+      fx: speciesFx.describe(),
+      marker: character.teamShown,
+      look: character.appearance,
+      saved: look,
+      accessory: character.accessory,
+      scoreboard: [...document.querySelectorAll('#scoreboard .sb-team')].map((e) => e.textContent),
+      help: document.getElementById('help-special')!.hidden ? null : document.getElementById('help-special')!.textContent,
+    }),
+    /** Presses Q (the special ability); false if nothing was sent. */
+    special: () => useSpecial(),
+    /** Where a Teleport would go now (null: no room). */
+    teleportTarget: () => teleportTarget(),
     welcome: () => ({ visible: welcome.visible, editing: welcome.editing, playing, nickname }),
     /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
     lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),

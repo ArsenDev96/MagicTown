@@ -12,10 +12,13 @@ import {
   type Vector3,
 } from 'three';
 import { DEFAULT_LOOK, findItem, normalizeLook, type Look, type SpeciesId } from '../../shared/cosmetics.ts';
+import { PRIMARIES, STOMP, type PrimaryId } from '../../shared/abilities.ts';
 import { SWING_DURATION_MS } from '../../shared/protocol';
 import { SNOWBALLS } from '../../shared/snowballs.ts';
 import { FLAME_EMIT } from '../fx/MagicFlames';
 import { snowballGeometry, snowballMaterial } from '../fx/snowballArt';
+import { createEnergyOrb, createTeamMarker, setTeamMarker } from '../fx/speciesArt';
+import type { TeamId } from '../../shared/modes.ts';
 import { accessoryMaterials, glowMaterial } from './cosmetics/kit';
 import { ACCESSORY_SLOTS, accessoryModel, SLOT_ANCHOR, type AccessorySlot } from './cosmetics/registry';
 import { createFlameBlaster } from './FlameBlaster';
@@ -200,7 +203,38 @@ const AIM_YAW = 0.17;
 // --- Snowballs (Phase 3.10) ---------------------------------------------------------
 
 /** What the right hand holds: the Flame Blaster wins, then a snowball while any are carried, else the axe. */
-export type HeldItem = 'axe' | 'blaster' | 'snowball';
+/**
+ * What the right hand holds: the axe, the Flame Blaster, a snowball, the alien's energy orb (Energy
+ * Pulse, Phase 3.16) or nothing (the Zombie Swipe is the arm itself).
+ */
+export type HeldItem = 'axe' | 'blaster' | 'snowball' | 'orb' | 'none';
+
+/** The hand item that goes with a primary ability (no equipment). */
+const PRIMARY_ITEM: Record<PrimaryId, HeldItem> = { axe: 'axe', 'energy-pulse': 'orb', 'zombie-swipe': 'none' };
+
+// Energy Pulse (alien, Phase 3.16): both hands draw back to the chest while the orb swells, then
+// thrust forward (the pulse leaves at PRIMARIES['energy-pulse'].impactMs), hold, and come back.
+const PULSE_IMPACT_U = PRIMARIES['energy-pulse'].impactMs / PRIMARIES['energy-pulse'].durationMs;
+const K_PULSE_ARM = [0, 0, 0.3, 0.42, PULSE_IMPACT_U - 0.04, -1.62, 0.7, -1.5, 1, -1.1];
+const K_PULSE_SPLAY = [0, 0, 0.3, 0.5, PULSE_IMPACT_U - 0.04, 0.2, 1, 0.2];
+const K_PULSE_LEAN = [0, 0, 0.3, -0.14, PULSE_IMPACT_U, 0.2, 0.7, 0.12, 1, 0];
+const K_PULSE_ORB = [0, 1, 0.3, 1.7, PULSE_IMPACT_U - 0.02, 1.9, PULSE_IMPACT_U + 0.04, 0, 0.8, 0, 1, 1];
+const K_PULSE_STRETCH = [PULSE_IMPACT_U - 0.06, 0, PULSE_IMPACT_U + 0.02, 1, 0.75, 0];
+// Zombie Swipe: the right arm goes out to the side, swells to a cartoonishly big size, winds back
+// and sweeps across the front (rotation.y > 0 is forward), with a body twist and a lean into it.
+const K_SWIPE_SWEEP = [0, 0, 0.28, -0.75, 0.38, -0.55, 0.55, 1.75, 0.72, 2.05, 1, 1.2];
+const K_SWIPE_SIDE = [0, -0.4, 0.22, -1.5, 0.6, -1.35, 1, -0.5];
+const K_SWIPE_SCALE = [0, 1, 0.28, 1.55, 0.5, 1.75, 0.72, 1.6, 1, 1];
+const K_SWIPE_TWIST = [0, 0, 0.3, -0.38, 0.56, 0.42, 0.8, 0.2, 1, 0];
+const K_SWIPE_LEAN = [0, 0, 0.3, -0.06, 0.5, 0.22, 0.75, 0.12, 1, 0];
+const K_SWIPE_HOP = [0, 0, 0.32, 0.04, 0.5, -0.02, 0.7, 0, 1, 0];
+// Zombie Stomp: a crouch, a bounce into the air with the arms flung up, a heavy landing at
+// STOMP.impactMs (the ring starts there) and a big squash that recovers with a wobble.
+const STOMP_LAND = STOMP.impactMs / 1000;
+const STOMP_TIME = STOMP_LAND + 0.45;
+// Teleport: the character pops back in at the destination (scale and a spin).
+const APPEAR_TIME = 0.42;
+const K_APPEAR = [0, 0.05, 0.45, 1.18, 0.7, 0.94, 1, 1];
 /** Overhand throw length (s). The snowball leaves the hand at RELEASE_U. */
 export const THROW_DURATION = 0.42;
 const RELEASE_U = SNOWBALLS.releaseMs / 1000 / THROW_DURATION;
@@ -282,6 +316,11 @@ export class PlayerCharacter implements CharacterView {
   /** Holds a snowball in the same hand (Phase 3.10, built on first use). */
   private readonly snowballPivot = new Group();
   private snowballMesh: Mesh | null = null;
+  /** The alien's energy orb (Phase 3.16), built when first needed. */
+  private readonly orbPivot = new Group();
+  private orb: Group | null = null;
+  /** Team marker ring on the ground (Phase 3.16), built when a team is first set. */
+  private teamMarker: Mesh | null = null;
   private held: HeldItem = 'axe';
   private prevHeld: HeldItem = 'axe';
   private swap = 1;
@@ -382,6 +421,9 @@ export class PlayerCharacter implements CharacterView {
     // Snowball (Phase 3.10) cupped in the same hand, a little in front of it.
     this.snowballPivot.visible = false;
     this.armR.add(this.snowballPivot);
+    // Energy orb (Phase 3.16): floats just in front of the hand.
+    this.orbPivot.visible = false;
+    this.armR.add(this.orbPivot);
 
     // Soft contact shadow, always on (cheap; grounds the character on all presets).
     const r = resources();
@@ -445,6 +487,7 @@ export class PlayerCharacter implements CharacterView {
     this.axePivot.position.set(0, f.handY, 0.004);
     this.blasterPivot.position.copy(this.axePivot.position);
     this.snowballPivot.position.set(0, f.handY - 0.045, 0.03);
+    this.orbPivot.position.set(0, f.handY - 0.07, 0.05);
 
     this.mesh(g.body, r.skin, this.bodyPivot, true);
     if (g.head) this.mesh(g.head, r.skin, this.headPivot, true);
@@ -601,6 +644,21 @@ export class PlayerCharacter implements CharacterView {
     return true;
   }
 
+  /** Team identification (Phase 3.16): a ring in the team's colour on the ground; null hides it. */
+  setTeam(team: TeamId | null): void {
+    if (!team && !this.teamMarker) return;
+    if (!this.teamMarker) {
+      this.teamMarker = createTeamMarker();
+      this.object.add(this.teamMarker);
+    }
+    setTeamMarker(this.teamMarker, team);
+  }
+
+  /** The team shown by the marker (tests). */
+  get teamShown(): boolean {
+    return !!this.teamMarker?.visible;
+  }
+
   /** Which accessory is in hand (tests and debugging). */
   get accessory(): HeldItem | 'swapping' {
     return this.swap < 1 ? 'swapping' : this.held;
@@ -616,11 +674,12 @@ export class PlayerCharacter implements CharacterView {
   /**
    * Swaps what the hand holds (shrink the old item, then pop the new one in with a little overshoot):
    * the Flame Blaster while it lasts, else a snowball while any are carried (and until a throw that
-   * used the last one has finished), else the axe.
+   * used the last one has finished), else the primary ability's item (the axe; the alien's orb; the
+   * zombie's empty hand).
    */
   private updateItems(state: PlayerState, dt: number): void {
     const throwing = this.held === 'snowball' && state.throwTime < THROW_DURATION;
-    const target: HeldItem = state.blaster > 0 ? 'blaster' : state.snowballs > 0 || throwing ? 'snowball' : 'axe';
+    const target: HeldItem = state.blaster > 0 ? 'blaster' : state.snowballs > 0 || throwing ? 'snowball' : PRIMARY_ITEM[state.primary];
     if (target !== this.held) {
       if (this.swap < 0.5 && target === this.prevHeld) this.swap = 1; // changed its mind while the old one was shrinking
       else if (this.swap >= 0.5) { this.prevHeld = this.held; this.swap = 0; }
@@ -642,11 +701,15 @@ export class PlayerCharacter implements CharacterView {
       this.snowballMesh.castShadow = false;
       this.snowballPivot.add(this.snowballMesh);
     }
+    if ((this.held === 'orb' || this.prevHeld === 'orb') && !this.orb) {
+      this.orb = createEnergyOrb();
+      this.orbPivot.add(this.orb);
+    }
     const pop = smooth(0.5, 1, this.swap);
     const popIn = pop + 0.25 * Math.sin(pop * Math.PI); // swells a little past full size, then settles
     const shrink = 1 - smooth(0, 0.5, this.swap);
     const scaleOf = (item: HeldItem) => (item === this.held ? popIn : item === this.prevHeld ? shrink : 0);
-    for (const [item, pivot] of [['axe', this.axePivot], ['blaster', this.blasterPivot], ['snowball', this.snowballPivot]] as const) {
+    for (const [item, pivot] of [['axe', this.axePivot], ['blaster', this.blasterPivot], ['snowball', this.snowballPivot], ['orb', this.orbPivot]] as const) {
       const k = scaleOf(item);
       pivot.visible = k > 0.001 && this.showHeldItem;
       pivot.scale.setScalar(Math.max(0.001, k));
@@ -720,7 +783,10 @@ export class PlayerCharacter implements CharacterView {
     const holding = this.held === 'blaster' && this.swap >= 0.5;
     const puffing = holding && state.swingTime < FLAME_EMIT;
     this.aim = damp(this.aim, puffing ? 1 : 0, puffing ? 18 : 7, dt);
-    const swingU = state.swingTime / SWING_DURATION;
+    // The swing is the primary ability's animation (Phase 3.16): the axe chop, the Energy Pulse with
+    // the orb in hand, or the Zombie Swipe with an empty hand (not while a snowball is in hand).
+    const motion = this.held === 'orb' ? 'pulse' : this.held === 'none' ? 'swipe' : 'chop';
+    const swingU = state.swingTime / (motion === 'chop' ? SWING_DURATION : PRIMARIES[state.primary].durationMs / 1000);
     const swinging = swingU < 1 && !holding;
     // Snowball throw (Phase 3.10): only with a snowball in hand.
     const throwU = state.throwTime / THROW_DURATION;
@@ -748,6 +814,10 @@ export class PlayerCharacter implements CharacterView {
     const sway = Math.sin(this.time * 1.6) * 0.06 * (1 - w);
     this.armL.rotation.set(-s * armAmp * w, 0, P.armRest + sway);
     this.armR.rotation.set(s * armAmp * w, 0, -P.armRest - sway);
+    this.armR.scale.setScalar(1);
+    this.scaled.position.set(0, 0, 0);
+    this.scaled.rotation.y = 0;
+    this.scaled.scale.setScalar(CHARACTER_SCALE);
 
     if (alien) this.alienPose(w, sp, idle);
     else this.zombiePose(w, sp, idle, dt);
@@ -813,7 +883,14 @@ export class PlayerCharacter implements CharacterView {
     // Axe swing: blends the right arm from its idle/walk pose into the chop and back, and adds
     // a lean, twist, hop and squash on top of the body animation. Legs keep walking.
     let squint = false;
-    if (swinging) {
+    let wide = false;
+    if (swinging && motion === 'pulse') {
+      this.pulsePose(swingU);
+      squint = swingU > PULSE_IMPACT_U - 0.05 && swingU < PULSE_IMPACT_U + 0.15;
+    } else if (swinging && motion === 'swipe') {
+      this.swipePose(swingU);
+      wide = true;
+    } else if (swinging) {
       const u = swingU;
       const k = smooth(0, 0.2, u) * (1 - smooth(0.62, 0.95, u)); // arm blend weight
       this.armR.rotation.x += (curve(K_ARM, u) - this.armR.rotation.x) * k;
@@ -868,8 +945,26 @@ export class PlayerCharacter implements CharacterView {
       this.nextBlink = Math.random() < 0.2 ? 0.3 : 2.2 + Math.random() * 3;
     }
     this.blinkAge += dt;
-    const squinting = squint || land > 0.5;
-    this.animateFace(dt, squinting, airborne, w);
+    // Special abilities (Phase 3.16): the Teleport's arrival and the Zombie Stomp.
+    const t = state.specialTime;
+    if (state.special === 'teleport' && t < APPEAR_TIME) {
+      const u = t / APPEAR_TIME;
+      this.scaled.scale.setScalar(CHARACTER_SCALE * curve(K_APPEAR, u));
+      this.scaled.rotation.y = (1 - smooth(0, 1, u)) * Math.PI * 2;
+      wide = true;
+    } else if (state.special === 'zombie-stomp' && t < STOMP_TIME) {
+      const landing = this.stompPose(t);
+      wide = wide || t < STOMP_LAND;
+      squint = squint || landing;
+    }
+    if (this.orb && this.orbPivot.visible) {
+      // The orb hovers and spins gently in the hand.
+      this.orb.position.y = Math.sin(this.time * 5) * 0.012;
+      this.orb.rotation.y = this.time * 3;
+    }
+
+    const squinting = (squint || land > 0.5) && !wide;
+    this.animateFace(dt, squinting, airborne || wide, w);
     if (alien) {
       // The alien's head is its body: the head pivot stays put (it may have been a zombie before).
       this.headPivot.rotation.set(0, 0, 0);
@@ -884,6 +979,76 @@ export class PlayerCharacter implements CharacterView {
     const shadowScale = (0.95 - bob * 2) * (1 - Math.min(0.45, height * 0.35));
     this.shadowBlob.position.y = 0.012 - height;
     this.shadowBlob.scale.set(shadowScale, shadowScale, 1);
+    if (this.teamMarker?.visible) this.teamMarker.position.y = 0.022 - height;
+  }
+
+  /** Energy Pulse: both hands draw back, then thrust forward together; the orb swells and leaves. */
+  private pulsePose(u: number): void {
+    const k = smooth(0, 0.12, u) * (1 - smooth(0.72, 1, u));
+    const arm = curve(K_PULSE_ARM, u);
+    const splay = curve(K_PULSE_SPLAY, u);
+    this.armR.rotation.x += (arm - this.armR.rotation.x) * k;
+    this.armR.rotation.z += (-splay - this.armR.rotation.z) * k;
+    this.armL.rotation.x += (arm - this.armL.rotation.x) * k;
+    this.armL.rotation.z += (splay - this.armL.rotation.z) * k;
+    this.bodyPivot.rotation.x += curve(K_PULSE_LEAN, u);
+    const st = curve(K_PULSE_STRETCH, u);
+    this.bodyPivot.scale.z += 0.1 * st;
+    this.bodyPivot.scale.y -= 0.04 * st;
+    this.bodyPivot.scale.x -= 0.02 * st;
+    // The orb swells during the wind-up, is gone with the pulse and pops back at the end.
+    const orb = curve(K_PULSE_ORB, u);
+    if (this.held === 'orb' && this.swap >= 1) {
+      this.orbPivot.scale.setScalar(Math.max(0.001, orb));
+      this.orbPivot.visible = orb > 0.01 && this.showHeldItem;
+    }
+  }
+
+  /** Zombie Swipe: an oversized arm winds back and sweeps across the front. */
+  private swipePose(u: number): void {
+    const k = smooth(0, 0.15, u) * (1 - smooth(0.75, 1, u));
+    this.armR.rotation.x += (0 - this.armR.rotation.x) * k;
+    this.armR.rotation.y = curve(K_SWIPE_SWEEP, u) * k;
+    this.armR.rotation.z += (curve(K_SWIPE_SIDE, u) - this.armR.rotation.z) * k;
+    this.armR.scale.setScalar(curve(K_SWIPE_SCALE, u));
+    this.bodyPivot.rotation.y = curve(K_SWIPE_TWIST, u);
+    this.bodyPivot.rotation.x += curve(K_SWIPE_LEAN, u);
+    this.bodyPivot.position.y += curve(K_SWIPE_HOP, u);
+    // The free arm flails out for balance.
+    this.armL.rotation.z += 0.7 * k;
+    this.armL.rotation.x += (-0.5 - this.armL.rotation.x) * k * 0.6;
+  }
+
+  /** Zombie Stomp: bounce, slam, squash. Returns true around the landing (a squint). */
+  private stompPose(t: number): boolean {
+    if (t < STOMP_LAND) {
+      const u = t / STOMP_LAND;
+      // A quick crouch, then up and down in an arc.
+      const crouch = 1 - smooth(0, 0.18, u);
+      const hop = Math.sin(Math.max(0, (u - 0.12) / 0.88) * Math.PI) * 0.42;
+      this.scaled.position.y = hop;
+      this.bodyPivot.scale.y -= 0.12 * crouch * smooth(0, 0.08, u);
+      const up = smooth(0.1, 0.45, u);
+      this.armL.rotation.z += (2.4 - this.armL.rotation.z) * up;
+      this.armR.rotation.z += (-2.4 - this.armR.rotation.z) * up;
+      this.armL.rotation.x += (-0.3 - this.armL.rotation.x) * up;
+      this.armR.rotation.x += (-0.3 - this.armR.rotation.x) * up;
+      this.legL.rotation.x = -0.5 * up;
+      this.legR.rotation.x = 0.25 * up;
+      this.bodyPivot.scale.y += 0.1 * up * (1 - u);
+      return false;
+    }
+    // Landing: a heavy squash with a wobble, arms slammed down and out.
+    const v = (t - STOMP_LAND) / (STOMP_TIME - STOMP_LAND);
+    const q = (1 - v) * (1 - v) * Math.cos(v * Math.PI * 3);
+    this.bodyPivot.scale.y -= 0.22 * q;
+    this.bodyPivot.scale.x += 0.13 * q;
+    this.bodyPivot.scale.z += 0.13 * q;
+    this.bodyPivot.position.y -= 0.05 * Math.max(0, q);
+    const slam = 1 - smooth(0.3, 1, v);
+    this.armL.rotation.z += (1.25 - this.armL.rotation.z) * slam;
+    this.armR.rotation.z += (-1.25 - this.armR.rotation.z) * slam;
+    return v < 0.4;
   }
 
   /** Alien extras: a springy idle bounce and a squash on every footfall. */

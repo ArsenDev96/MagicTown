@@ -4,15 +4,16 @@
  * non-erasable TypeScript syntax (Node type stripping).
  *
  * A mode is configuration, not code: every room runs the same game engine (server/world.ts) and
- * the mode only says how it is set up. Three modes are planned; only Free-for-All is playable.
- * The other two are declared here so the lobby, the protocol and the room settings already handle
- * them, but their team and infection rules are not implemented yet: `available: false` keeps them
- * out of rooms (the server refuses to create or start one) and the lobby shows them as Coming Soon.
+ * the mode only says how it is set up. Three modes are planned; Free-for-All (Phase 3.13) and
+ * Aliens vs. Zombies (Phase 3.16) are playable. Infection is declared so the lobby, the protocol and
+ * the room settings already handle it, but its rules are not implemented yet: `available: false`
+ * keeps it out of rooms (the server refuses to create or start one) and the lobby shows it as
+ * Coming Soon.
  *
- * What the engine reads today (Free-for-All): player limits, `roundSeconds`, `powerups`,
- * `rules.joinInProgress`, and `rules.scoring` / `victory` / `results` through the round controller
- * (Phase 3.15, individual scores only). The rest of `rules` and `teams` describes the planned rules
- * for the next phases.
+ * What the engine reads: player limits, `roundSeconds`, `powerups`, `rules.joinInProgress`,
+ * `rules.teams` (two teams: team selection, team species and abilities, shared/abilities.ts),
+ * `rules.friendlyTagging`, `rules.scoring` / `victory` / `results` through the round controller,
+ * and `teams`. `rules.spawns` and `startingZombies` describe Infection's planned rules.
  */
 
 import type { SpeciesId } from './cosmetics.ts';
@@ -33,7 +34,7 @@ export interface ModeRules {
   scoring: 'individual' | 'team-and-individual' | 'survival';
   /** Where players (re)appear: the shared spawn points, each team on its own side, or the first zombie away from the aliens. */
   spawns: 'shared' | 'team-sides' | 'zombie-apart';
-  /** How a round is won (Phase 3.15 implements `most-knockouts`: the highest score wins, ties share first place). */
+  /** How a round is won: `most-knockouts` (Phase 3.15: the highest score wins, ties share first place), `team-knockouts` (Phase 3.16: the higher team total wins, equal totals are a draw). */
   victory: 'most-knockouts' | 'team-knockouts' | 'all-converted-or-time';
   /** What a round's results would show. */
   results: 'individual' | 'team' | 'survivors';
@@ -95,8 +96,8 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     id: 'aliens-vs-zombies',
     name: 'Aliens vs. Zombies',
     tagline: 'Two teams compete for victory.',
-    description: 'Aliens on one side, zombies on the other. Team mates can’t tag each other; every knockout counts for your team.',
-    available: false,
+    description: 'Aliens on one side, zombies on the other, each with their own powers. Team mates can’t tag each other; every knockout counts for your team.',
+    available: true,
     players: { min: 2, max: 16, default: 8 },
     roundSeconds: 300,
     powerups: { enabled: true, kinds: 'all' },

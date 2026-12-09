@@ -7,7 +7,9 @@
  *
  * Rooms (Phase 3.14): players meet in isolated rooms (server/rooms.ts); each playing room runs its
  * own game world (server/world.ts) in this one process. Rounds (Phase 3.15): each playing room's
- * round controller (server/round.ts) runs its countdown, timer, results and rematches.
+ * round controller (server/round.ts) runs its countdown, timer, results and rematches. Teams and
+ * species abilities (Phase 3.16): team selection in the room, abilities in the world
+ * (shared/abilities.ts holds their balance).
  *
  * Environment: PORT, HOST (default 0.0.0.0), MP_PORT (dev),
  * MAX_PLAYERS (connected pages on the whole server, default 64),
@@ -206,8 +208,16 @@ io.on('connection', (socket) => {
   // that sends nothing valid keeps its previous one; anyone else is the default alien.
   const sentLook = parseLook(auth.look);
   if (auth.look !== undefined && !sentLook) console.warn(`[mp] invalid appearance from ${socket.handshake.address}; using the previous or the default one`);
+  // Saved looks per species (Phase 3.16): each must be valid and of its own species, else it is ignored.
+  const looks: Conn['looks'] = {};
+  if (Array.isArray(auth.looks) && auth.looks.length === 2) {
+    (['alien', 'zombie'] as const).forEach((species, i) => {
+      const l = parseLook((auth.looks as unknown[])[i]);
+      if (l && l.species === species) looks[species] = lookToWire(l);
+    });
+  }
   const conn: Conn = {
-    socket, session, requested: nick.name, look: sentLook ? lookToWire(sentLook) : null, resume: parseResume(auth.resume),
+    socket, session, requested: nick.name, look: sentLook ? lookToWire(sentLook) : null, looks, resume: parseResume(auth.resume),
     member: null, tokens: 12, tokensAt: Date.now(),
   };
   conns.set(socket.id, conn);
@@ -232,6 +242,9 @@ io.on('connection', (socket) => {
   socket.on('round:loaded', (id) => lobby.roundLoaded(conn, id));
   socket.on('round:end', (ack) => lobby.endRound(conn, ack));
   socket.on('round:rematch', (ack) => lobby.rematch(conn, ack));
+  // Teams (Phase 3.16).
+  socket.on('room:team', (choice, ack) => lobby.team(conn, choice, ack));
+  socket.on('room:balance', (ack) => lobby.balance(conn, ack));
 
   // Gameplay: only for a player in their own room's running world. Anything else is ignored, so a
   // message can never act on another room.
@@ -251,6 +264,7 @@ io.on('connection', (socket) => {
   socket.on('snowman:hit', game((w, r, p) => w.snowmanHit(r, p)));
   socket.on('snowball:refill', game((w, r, p) => w.refill(r, p)));
   socket.on('snowball:throw', game((w, r, p) => w.throwSnowball(r, p)));
+  socket.on('ability:special', game((w, r, p) => w.special(r, p)));
 
   // Appearance changes (Phase 3.8): validated against the registry (anything unknown, malformed or
   // oversized is ignored), then shown in the room's lobby and relayed in its game (rate-limited).

@@ -1,0 +1,321 @@
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  Mesh,
+  Points,
+  PointsMaterial,
+  type MeshBasicMaterial,
+  type Object3D,
+  type RingGeometry,
+} from 'three';
+import { PRIMARIES, STOMP, TELEPORT } from '../../shared/abilities.ts';
+import { dotTexture, FX_COLORS, ringGeometries, ringMaterial } from './speciesArt';
+
+/**
+ * Species ability effects (Phase 3.16): the Energy Pulse, the Zombie Swipe, the Teleport's vanish and
+ * arrival and the Zombie Stomp. Cartoon magic: expanding rings and sparkles, no lights, nothing
+ * graphic.
+ *
+ * Cheap and allocation-free once built: a small pool of ring meshes (three shared geometries, one
+ * material each for its fade) and ONE particle system (a single Points draw call, additive, fading
+ * by darkening its vertex colours) shared by every effect. When the pools are full the oldest ring
+ * or particle is reused.
+ */
+
+const RINGS = 14;
+const PARTICLES = 320;
+const GRAVITY = 5.5;
+
+type RingKind = 'pulse' | 'swipe' | 'ground' | 'column';
+
+interface Ring {
+  mesh: Mesh;
+  material: MeshBasicMaterial;
+  kind: RingKind;
+  start: number;
+  duration: number;
+  /** Start and end radius (m). */
+  r0: number;
+  r1: number;
+  /** Where it starts and its heading (rad, world yaw). */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Pulse: how far it travels forward; swipe: its sweep (rad). */
+  travel: number;
+  color: Color;
+  opacity: number;
+  active: boolean;
+}
+
+/** World direction a heading `yaw` faces (the characters' convention: local +z forward). */
+const fx = (yaw: number) => Math.sin(yaw);
+const fz = (yaw: number) => Math.cos(yaw);
+
+export class SpeciesFx {
+  private readonly rings: Ring[] = [];
+  private nextRing = 0;
+  private readonly points: Points;
+  private readonly pos: Float32Array;
+  private readonly col: Float32Array;
+  private readonly vel = new Float32Array(PARTICLES * 3);
+  private readonly base = new Float32Array(PARTICLES * 3);
+  private readonly age = new Float32Array(PARTICLES);
+  private readonly life = new Float32Array(PARTICLES);
+  /** Per particle: gravity scale (sparkles float, stomp blobs fall) and drag. */
+  private readonly grav = new Float32Array(PARTICLES);
+  private nextParticle = 0;
+  private live = 0;
+  private time = 0;
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp', number> = { pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0 };
+
+  constructor(private readonly scene: Object3D) {
+    const geos = ringGeometries();
+    for (let i = 0; i < RINGS; i++) {
+      const material = ringMaterial();
+      const mesh = new Mesh(geos.full, material);
+      mesh.name = 'AbilityRing';
+      mesh.renderOrder = 3;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      mesh.rotation.order = 'YXZ';
+      scene.add(mesh);
+      this.rings.push({ mesh, material, kind: 'ground', start: 0, duration: 1, r0: 0, r1: 1, x: 0, y: 0, z: 0, yaw: 0, travel: 0, color: new Color(), opacity: 1, active: false });
+    }
+    this.pos = new Float32Array(PARTICLES * 3);
+    this.col = new Float32Array(PARTICLES * 3);
+    for (let i = 0; i < PARTICLES; i++) this.pos[i * 3 + 1] = -1e4;
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(this.pos, 3));
+    geometry.setAttribute('color', new BufferAttribute(this.col, 3));
+    const material = new PointsMaterial({ size: 0.17, map: dotTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false, fog: false });
+    this.points = new Points(geometry, material);
+    this.points.name = 'AbilitySparkles';
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 4;
+    this.points.visible = false;
+    scene.add(this.points);
+  }
+
+  // --- Effects -----------------------------------------------------------------------------
+
+  /** Energy Pulse from a player at (x, y, z) facing `yaw`: rings and sparkles rush forward. */
+  pulse(x: number, y: number, z: number, yaw: number): void {
+    this.played.pulse++;
+    const reach = PRIMARIES['energy-pulse'].range;
+    const cy = y + 0.62;
+    this.ring('pulse', x, cy, z, yaw, 0.12, 0.75, 0.34, FX_COLORS.pulse, 0.95, reach);
+    this.ring('pulse', x, cy, z, yaw, 0.08, 0.5, 0.3, FX_COLORS.pulseEdge, 1, reach * 0.8);
+    this.ring('pulse', x, cy, z, yaw, 0.05, 0.3, 0.24, FX_COLORS.teleport, 1, reach * 0.55);
+    for (let i = 0; i < 26; i++) {
+      const spread = (Math.random() - 0.5) * 0.9;
+      const speed = 3 + Math.random() * 4.5;
+      const a = yaw + spread * 0.6;
+      const c = i % 3 === 0 ? FX_COLORS.pulseEdge : i % 3 === 1 ? FX_COLORS.pulse : WHITE;
+      this.particle(x + fx(yaw) * 0.35, cy + (Math.random() - 0.5) * 0.25, z + fz(yaw) * 0.35, fx(a) * speed, (Math.random() - 0.3) * 1.4, fz(a) * speed, 0.35 + Math.random() * 0.25, c, 0);
+    }
+  }
+
+  /** Zombie Swipe: a green arc sweeps across the front, flinging little green sparkles. */
+  swipe(x: number, y: number, z: number, yaw: number): void {
+    this.played.swipe++;
+    const reach = PRIMARIES['zombie-swipe'].range;
+    this.ring('swipe', x, y + 0.72, z, yaw, reach * 0.55, reach * 0.95, 0.3, FX_COLORS.swipe, 0.9, 1.7);
+    this.ring('swipe', x, y + 0.6, z, yaw, reach * 0.4, reach * 0.75, 0.26, FX_COLORS.stompEdge, 0.6, 1.5);
+    for (let i = 0; i < 18; i++) {
+      const h = -0.9 + (i / 17) * 1.8 + (Math.random() - 0.5) * 0.2;
+      const a = yaw + h;
+      const r = reach * (0.6 + Math.random() * 0.3);
+      const speed = 1.2 + Math.random() * 2;
+      const c = i % 2 ? FX_COLORS.swipe : FX_COLORS.stompEdge;
+      this.particle(x + fx(a) * r, y + 0.55 + Math.random() * 0.4, z + fz(a) * r, fx(a) * speed, 1 + Math.random() * 1.6, fz(a) * speed, 0.45 + Math.random() * 0.3, c, 0.7);
+    }
+  }
+
+  /** Teleport vanish at the start: a column of sparkles spirals up and a ring snaps shut. */
+  teleportOut(x: number, y: number, z: number): void {
+    this.played.teleportOut++;
+    this.ring('ground', x, y + 0.05, z, 0, 0.9, 0.1, TELEPORT.vanishMs / 1000 + 0.2, FX_COLORS.teleport, 1, 0);
+    this.ring('column', x, y + 0.5, z, 0, 0.5, 0.05, 0.3, FX_COLORS.teleportEdge, 0.9, 0);
+    for (let i = 0; i < 30; i++) {
+      const a = (i / 30) * Math.PI * 2 * 2;
+      const r = 0.25 + Math.random() * 0.2;
+      const c = i % 3 === 0 ? WHITE : i % 3 === 1 ? FX_COLORS.teleport : FX_COLORS.teleportEdge;
+      this.particle(x + Math.cos(a) * r, y + 0.1 + (i / 30) * 1.1, z + Math.sin(a) * r, -Math.sin(a) * 1.4, 1.6 + Math.random() * 1.6, Math.cos(a) * 1.4, 0.45 + Math.random() * 0.25, c, -0.2);
+    }
+  }
+
+  /** Teleport arrival: a bright pop, a ring bursting outward and sparkles raining down. */
+  teleportIn(x: number, y: number, z: number): void {
+    this.played.teleportIn++;
+    this.ring('ground', x, y + 0.05, z, 0, 0.15, 1.3, 0.42, FX_COLORS.teleport, 1, 0);
+    this.ring('column', x, y + 0.55, z, 0, 0.1, 0.85, 0.3, FX_COLORS.teleportEdge, 1, 0);
+    for (let i = 0; i < 30; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const speed = 1.5 + Math.random() * 2.2;
+      const c = i % 3 === 0 ? WHITE : i % 3 === 1 ? FX_COLORS.teleport : FX_COLORS.teleportEdge;
+      this.particle(x, y + 0.5 + Math.random() * 0.4, z, Math.cos(a) * speed, 0.8 + Math.random() * 2, Math.sin(a) * speed, 0.5 + Math.random() * 0.3, c, 0.5);
+    }
+  }
+
+  /** Zombie Stomp landing: two green rings race outward along the ground; green blobs bounce up. */
+  stomp(x: number, y: number, z: number): void {
+    this.played.stomp++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.3, STOMP.radius, 0.5, FX_COLORS.stomp, 1, 0);
+    this.ring('ground', x, y + 0.08, z, 0, 0.2, STOMP.radius * 0.75, 0.42, FX_COLORS.stompEdge, 0.8, 0);
+    this.ring('column', x, y + 0.25, z, 0, 0.4, 1.4, 0.3, FX_COLORS.swipe, 0.7, 0);
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + Math.random() * 0.2;
+      const speed = 2.2 + Math.random() * 2.6;
+      const c = i % 2 ? FX_COLORS.stomp : FX_COLORS.stompEdge;
+      this.particle(x + Math.cos(a) * 0.4, y + 0.1, z + Math.sin(a) * 0.4, Math.cos(a) * speed, 2 + Math.random() * 2.5, Math.sin(a) * speed, 0.55 + Math.random() * 0.3, c, 1);
+    }
+  }
+
+  // --- Pools -------------------------------------------------------------------------------
+
+  private ring(kind: RingKind, x: number, y: number, z: number, yaw: number, r0: number, r1: number, duration: number, color: Color, opacity: number, travel: number): void {
+    // Prefer a free ring; else reuse the oldest one.
+    let ring = this.rings.find((r) => !r.active);
+    if (!ring) {
+      ring = this.rings[this.nextRing];
+      this.nextRing = (this.nextRing + 1) % RINGS;
+    }
+    const geos = ringGeometries();
+    const geometry: RingGeometry = kind === 'swipe' ? geos.arc : kind === 'pulse' ? geos.thin : geos.full;
+    ring.mesh.geometry = geometry;
+    Object.assign(ring, { kind, x, y, z, yaw, r0, r1, duration, opacity, travel, start: this.time, active: true });
+    ring.color.copy(color);
+    ring.material.color.copy(color);
+    ring.mesh.visible = true;
+    this.updateRing(ring);
+  }
+
+  private particle(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, color: Color, gravity: number): void {
+    const i = this.nextParticle;
+    this.nextParticle = (this.nextParticle + 1) % PARTICLES;
+    if (this.life[i] <= 0 || this.age[i] >= this.life[i]) this.live++;
+    const k = i * 3;
+    this.pos[k] = x;
+    this.pos[k + 1] = y;
+    this.pos[k + 2] = z;
+    this.vel[k] = vx;
+    this.vel[k + 1] = vy;
+    this.vel[k + 2] = vz;
+    this.base[k] = color.r;
+    this.base[k + 1] = color.g;
+    this.base[k + 2] = color.b;
+    this.age[i] = 0;
+    this.life[i] = life;
+    this.grav[i] = gravity;
+    this.points.visible = true;
+  }
+
+  private updateRing(r: Ring): void {
+    const u = Math.min(1, (this.time - r.start) / r.duration);
+    const ease = 1 - (1 - u) * (1 - u) * (1 - u);
+    const radius = r.r0 + (r.r1 - r.r0) * ease;
+    const m = r.mesh;
+    if (r.kind === 'pulse') {
+      // Upright ring facing forward, rushing ahead.
+      const d = r.travel * ease;
+      m.position.set(r.x + fx(r.yaw) * (0.35 + d), r.y, r.z + fz(r.yaw) * (0.35 + d));
+      m.rotation.set(0, r.yaw, 0);
+      m.scale.set(radius, radius, 1);
+    } else if (r.kind === 'swipe') {
+      // Flat arc in front, sweeping from the right side across to the left.
+      const h = -r.travel / 2 + r.travel * ease;
+      m.position.set(r.x, r.y, r.z);
+      m.rotation.set(-Math.PI / 2, r.yaw + h * 0.6 - Math.PI / 2, 0);
+      m.scale.set(radius, radius, 1);
+    } else if (r.kind === 'column') {
+      m.position.set(r.x, r.y + 0.4 * ease, r.z);
+      m.rotation.set(-Math.PI / 2, 0, 0);
+      m.scale.set(radius, radius, 1);
+    } else {
+      m.position.set(r.x, r.y, r.z);
+      m.rotation.set(-Math.PI / 2, 0, 0);
+      m.scale.set(radius, radius, 1);
+    }
+    const fade = u < 0.15 ? u / 0.15 : 1 - smoothstep((u - 0.15) / 0.85);
+    r.material.opacity = r.opacity * fade;
+  }
+
+  /** Animates everything (`dt` seconds). */
+  update(dt: number): void {
+    this.time += dt;
+    for (const r of this.rings) {
+      if (!r.active) continue;
+      if (this.time - r.start >= r.duration) {
+        r.active = false;
+        r.mesh.visible = false;
+        continue;
+      }
+      this.updateRing(r);
+    }
+    if (this.live <= 0) {
+      this.points.visible = false;
+      return;
+    }
+    let live = 0;
+    const drag = Math.exp(-2.2 * dt);
+    for (let i = 0; i < PARTICLES; i++) {
+      if (this.life[i] <= 0) continue;
+      const k = i * 3;
+      this.age[i] += dt;
+      const t = this.age[i] / this.life[i];
+      if (t >= 1) {
+        this.life[i] = 0;
+        this.col[k] = this.col[k + 1] = this.col[k + 2] = 0;
+        this.pos[k + 1] = -1e4;
+        continue;
+      }
+      live++;
+      this.vel[k] *= drag;
+      this.vel[k + 2] *= drag;
+      this.vel[k + 1] = this.vel[k + 1] * drag - GRAVITY * this.grav[i] * dt;
+      this.pos[k] += this.vel[k] * dt;
+      this.pos[k + 1] += this.vel[k + 1] * dt;
+      this.pos[k + 2] += this.vel[k + 2] * dt;
+      // Twinkle, then fade out.
+      const f = (1 - t * t) * (0.75 + 0.25 * Math.sin(this.age[i] * 40 + i));
+      this.col[k] = this.base[k] * f;
+      this.col[k + 1] = this.base[k + 1] * f;
+      this.col[k + 2] = this.base[k + 2] * f;
+    }
+    this.live = live;
+    const g = this.points.geometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.color.needsUpdate = true;
+  }
+
+  /** Forgets the counts (after the start-up warm-up, which plays each effect once out of sight). */
+  resetCounts(): void {
+    for (const k of Object.keys(this.played) as (keyof SpeciesFx['played'])[]) this.played[k] = 0;
+  }
+
+  /** Tests and debugging. */
+  describe(): { rings: number; particles: number; played: Record<string, number> } {
+    return { rings: this.rings.filter((r) => r.active).length, particles: this.live, played: { ...this.played } };
+  }
+
+  dispose(): void {
+    for (const r of this.rings) {
+      this.scene.remove(r.mesh);
+      r.material.dispose();
+    }
+    this.scene.remove(this.points);
+    this.points.geometry.dispose();
+    (this.points.material as PointsMaterial).dispose();
+  }
+}
+
+const WHITE = new Color('#ffffff');
+
+function smoothstep(x: number): number {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+}

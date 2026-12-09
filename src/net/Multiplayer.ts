@@ -1,5 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import { RESPAWN_POINTS } from '../../shared/respawn-points';
+import { SPECIALS, SPECIES_ABILITIES, TEAM_SPECIES, isSpecialId, isTeamId, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
+import type { TeamId } from '../../shared/modes.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -15,6 +17,7 @@ import {
   type SnowHitMessage,
   type SnowmanMessage,
   type ThrownMessage,
+  type UsedMessage,
 } from '../../shared/protocol';
 import { SNOWBALLS } from '../../shared/snowballs.ts';
 import type { PlayerState } from '../character/PlayerState';
@@ -68,6 +71,13 @@ export interface MultiplayerHooks {
   /** Sounds (Phase 3.11): another player started a swing (shown now), or respawned at (x, z). */
   onRemoteSwing?(id: PlayerId): void;
   onRemoteRespawn?(id: PlayerId, x: number, z: number): void;
+  /**
+   * Species abilities (Phase 3.16): someone used their special (`mine`: we did; the Teleport has
+   * already moved a remote player, ours is moved by the game). `onSpecialRefused`: the server said
+   * no (our cooldown is corrected already).
+   */
+  onSpecial?(msg: UsedMessage, mine: boolean): void;
+  onSpecialRefused?(readyInMs: number): void;
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -89,6 +99,8 @@ export interface RosterEntry {
   body: CosmeticId<'body'>;
   ko: number;
   out: number;
+  /** Team modes (Phase 3.16): the player's team; null in Free-for-All. */
+  team: TeamId | null;
 }
 
 /** If the server can't be reached while we're knocked out, respawn locally this long after the countdown (s). */
@@ -151,6 +163,16 @@ export class Multiplayer {
   snow = 0;
   /** Our throw counter (sent with each throw; the server ignores repeats). */
   private throwSeq = 0;
+  /**
+   * Team modes (Phase 3.16): the team totals [aliens, zombies] as the server last said (null in
+   * Free-for-All), and when our special ability is ready again (local s, the server's cooldown).
+   */
+  teamScores: [number, number] | null = null;
+  specialReadyAt = 0;
+  /** Our special-ability use counter (the server ignores repeats). */
+  private specialSeq = 0;
+  /** Our saved look of each species (Phase 3.16), sent in the handshake: a team mode uses the team's one. */
+  private savedLooks: [Look, Look] | null = null;
   /** The latest snowball hit, so the knockout that follows it can say "with a snowball". */
   lastSnowHit = { victim: -1, at: 0 };
 
@@ -221,6 +243,10 @@ export class Multiplayer {
       this.hooks.onSnowmenReset?.(Array.isArray(msg.snowmen) ? msg.snowmen : []);
       this.snow = Math.max(0, Math.min(SNOWBALLS.capacity, msg.you.snow ?? 0));
       this.hooks.onSnowballsReset?.(Array.isArray(msg.snowballs) ? msg.snowballs : []);
+      // Teams (Phase 3.16): the totals so far and our special's cooldown as the server has it.
+      const ts = msg.teamScores;
+      this.teamScores = Array.isArray(ts) && ts.length === 2 ? [ts[0], ts[1]] : null;
+      this.specialReadyAt = t + Math.max(0, msg.you.special ?? 0) / 1000;
       this.hooks.onWelcome(msg.you, !this.joined);
       this.joined = true;
       this.force = true; // publish our real position right away
@@ -245,12 +271,14 @@ export class Multiplayer {
       this.remotes.remove(id);
       if (this.roster.delete(id)) this.rosterVersion++;
     });
-    socket.on('player:ko', ([victim, by, byKnockouts, victimOut, respawnMs]) => {
+    socket.on('player:ko', (m) => {
       this.stats.received++;
+      const [victim, by, byKnockouts, victimOut, respawnMs] = m;
       const t = now();
       const a = this.roster.get(by), v = this.roster.get(victim);
       if (a) a.ko = byKnockouts;
       if (v) v.out = victimOut;
+      if (m.length === 7 && typeof m[5] === 'number' && typeof m[6] === 'number') this.teamScores = [m[5], m[6]];
       this.rosterVersion++;
       if (victim === this.you?.id) {
         const g = this.game;
@@ -343,6 +371,25 @@ export class Multiplayer {
       if (typeof count !== 'number') return;
       this.snow = count;
       this.hooks.onSnowCount?.(count);
+    });
+    socket.on('ability:used', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 9 || !isSpecialId(m[1])) return;
+      const t = now();
+      const mine = m[0] === this.you?.id;
+      if (mine) {
+        this.specialReadyAt = t + m[5] / 1000;
+        this.game.protectUntil = 0; // using an ability ends your spawn protection (the server does the same)
+      } else {
+        this.remotes.applySpecial(m[0], m[1], m[2], m[3], m[4], t);
+      }
+      this.hooks.onSpecial?.(m, mine);
+    });
+    socket.on('ability:ready', (ms) => {
+      this.stats.received++;
+      if (typeof ms !== 'number' || !Number.isFinite(ms)) return;
+      this.specialReadyAt = now() + Math.max(0, ms) / 1000;
+      this.hooks.onSpecialRefused?.(ms);
     });
     socket.on('world:count', (n) => {
       this.stats.received++;
@@ -446,6 +493,8 @@ export class Multiplayer {
     this.abilities.until.fill(0);
     this.snow = 0;
     this.lastSnowHit = { victim: -1, at: 0 };
+    this.teamScores = null;
+    this.specialReadyAt = 0;
     this.last.x = NaN; // the next game publishes our position at once
     if (was) {
       this.hooks.onPowerupsReset([]);
@@ -462,6 +511,7 @@ export class Multiplayer {
     // Back in a running game after a dropped connection: continue where we stand.
     if (this.joined) auth.resume = [round(p.x, 100), round(p.y, 100), round(p.z, 100), round(this.state.yaw, 1000)];
     if (this.quick !== null) auth.quick = this.quick;
+    if (this.savedLooks) auth.looks = [lookToWire(this.savedLooks[0]), lookToWire(this.savedLooks[1])];
     return auth;
   }
 
@@ -484,9 +534,54 @@ export class Multiplayer {
     this.stats.sent++;
   }
 
+  /**
+   * Our saved alien and zombie looks (Phase 3.16), sent with the next (re)connection: in a team mode
+   * the server shows the look of our team's species, leaving the other one as it is. Changes made
+   * while connected travel with setLook (the server keeps one per species).
+   */
+  setSavedLooks(alien: Look, zombie: Look): void {
+    this.savedLooks = [{ ...alien }, { ...zombie }];
+  }
+
   private setRoster(p: PlayerInfo): void {
     // Lenient here: an item this page doesn't know (a newer server) shows as "none".
-    this.roster.set(p.id, { id: p.id, name: p.name, body: sanitizeLook(p.look).body, ko: p.ko, out: p.out });
+    this.roster.set(p.id, { id: p.id, name: p.name, body: sanitizeLook(p.look).body, ko: p.ko, out: p.out, team: isTeamId(p.team) ? p.team : null });
+  }
+
+  /** Our team in this game (Phase 3.16), or null (Free-for-All, or not in a game). */
+  get team(): TeamId | null {
+    return isTeamId(this.you?.team) ? this.you.team : null;
+  }
+
+  /** Our abilities in this game: the team's species abilities, or the axe and no special. */
+  get kit(): { primary: PrimaryId; special: SpecialId | null } {
+    const team = this.team;
+    return team ? SPECIES_ABILITIES[TEAM_SPECIES[team]] : { primary: 'axe', special: null };
+  }
+
+  /** Seconds until our special ability is ready (0 = ready), and its full cooldown (s). */
+  specialLeft(t = now()): number {
+    return Math.max(0, this.specialReadyAt - t);
+  }
+
+  specialCooldown(): number {
+    const k = this.kit.special;
+    return k ? SPECIALS[k].cooldownMs / 1000 : 0;
+  }
+
+  /**
+   * Uses our special ability (Phase 3.16, Q). (x, y, z): the Teleport destination measured here (the
+   * server can't see the map; it checks the distance and height); our own position for the Stomp.
+   * Our exact position goes out first. The server answers everyone with ability:used, or us alone
+   * with ability:ready. Returns false if not sent (offline, knocked out, no special, cooling down).
+   */
+  sendSpecial(x: number, y: number, z: number): boolean {
+    if (!this.online || this.game.down || !this.kit.special || this.specialLeft() > 0) return false;
+    this.force = true;
+    this.update();
+    this.socket.emit('ability:special', [++this.specialSeq, round(x, 100), round(y, 100), round(z, 100)]);
+    this.stats.sent++;
+    return true;
   }
 
   /** Our own scoreboard entry, if connected. */

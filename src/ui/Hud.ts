@@ -1,4 +1,7 @@
+import { PRIMARIES, SPECIALS, TEAM_SPECIES, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
+import type { TeamId } from '../../shared/modes.ts';
 import { ABILITY_KINDS } from '../../shared/powerups.ts';
+import { ABILITY_ICON, TEAM_ICON, TEAM_MEMBER, TEAM_NAME, teamBadge } from './teamIcons';
 import type { PerfSnapshot } from '../core/PerfMonitor';
 import { css, iconSvg, POWERUP_COLORS, POWERUP_NAMES } from '../fx/powerupArt';
 import { QUALITY_MODES, type QualityMode } from '../core/quality';
@@ -138,31 +141,148 @@ export class Hud {
     $('scoreboard').hidden = !visible;
   }
 
-  /** Rows sorted by knockouts (desc), then fewer times knocked out, then name. */
-  renderScoreboard(rows: { id: number; name: string; swatch: string; ko: number; out: number }[], meId: number | null): void {
+  /**
+   * Rows sorted by knockouts (desc), then fewer times knocked out, then name. Team modes (Phase 3.16):
+   * grouped by team, each group under a heading with the team's icon, name and total (`teamScores`).
+   */
+  renderScoreboard(rows: { id: number; name: string; swatch: string; ko: number; out: number; team?: TeamId | null }[], meId: number | null, teamScores: [number, number] | null = null): void {
     const sorted = [...rows].sort((a, b) => b.ko - a.ko || a.out - b.out || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const row = (r: (typeof rows)[number]) => {
+      const tr = document.createElement('tr');
+      if (r.id === meId) tr.className = 'me';
+      const name = document.createElement('td');
+      const dot = document.createElement('i');
+      dot.style.background = r.swatch;
+      const nick = document.createElement('span');
+      nick.className = 'nick';
+      nick.textContent = r.name;
+      nick.title = r.name;
+      name.append(dot, nick);
+      if (r.id === meId) name.append(' (you)');
+      const ko = document.createElement('td');
+      ko.textContent = String(r.ko);
+      const out = document.createElement('td');
+      out.textContent = String(r.out);
+      tr.append(name, ko, out);
+      return tr;
+    };
     const body = $('scoreboard-rows');
-    body.replaceChildren(
-      ...sorted.map((r) => {
-        const tr = document.createElement('tr');
-        if (r.id === meId) tr.className = 'me';
-        const name = document.createElement('td');
-        const dot = document.createElement('i');
-        dot.style.background = r.swatch;
-        const nick = document.createElement('span');
-        nick.className = 'nick';
-        nick.textContent = r.name;
-        nick.title = r.name;
-        name.append(dot, nick);
-        if (r.id === meId) name.append(' (you)');
-        const ko = document.createElement('td');
-        ko.textContent = String(r.ko);
-        const out = document.createElement('td');
-        out.textContent = String(r.out);
-        tr.append(name, ko, out);
-        return tr;
-      }),
-    );
+    const second = $('scoreboard-team2');
+    $('scoreboard').classList.toggle('teams', !!teamScores);
+    if (!teamScores) {
+      second.hidden = true;
+      body.replaceChildren(...sorted.map(row));
+      return;
+    }
+    // Leading team first (aliens first on a tie).
+    const order: TeamId[] = teamScores[1] > teamScores[0] ? ['zombies', 'aliens'] : ['aliens', 'zombies'];
+    const group = (team: TeamId, el: HTMLElement) => {
+      const head = document.createElement('tr');
+      head.className = `sb-team team-${team}`;
+      const th = document.createElement('th');
+      th.colSpan = 3;
+      const total = teamScores[team === 'aliens' ? 0 : 1];
+      th.append(teamBadge(team, TEAM_NAME[team]), Object.assign(document.createElement('b'), { className: 'sb-team-score', textContent: `${total} KO` }));
+      head.append(th);
+      const members = sorted.filter((r) => r.team === team);
+      el.replaceChildren(head, ...members.map(row));
+      el.dataset.team = team;
+    };
+    group(order[0], body);
+    group(order[1], second);
+    second.hidden = false;
+  }
+
+  // --- Species abilities (Phase 3.16) ---------------------------------------------------
+
+  private kitKey = '';
+  private kitPrimaryCd = -1;
+  private kitSpecialCd = -1;
+  private kitSpecialSecs = -1;
+  private kitPrimaryState = '';
+
+  /**
+   * The ability bar (team modes): our team (icon, name and species), the primary ability (click) and
+   * the special (Q), each with its cooldown (a sweeping shade, plus seconds left for the special), and
+   * what the click does instead while equipment is in hand. `null` hides it.
+   */
+  setKit(kit: { team: TeamId; primary: PrimaryId; special: SpecialId | null; primaryLeft: number; specialLeft: number; equipment: 'blaster' | 'snowball' | null } | null): void {
+    const el = $('kit');
+    const key = kit ? `${kit.team}|${kit.primary}|${kit.special}` : '';
+    if (key !== this.kitKey) {
+      this.kitKey = key;
+      el.hidden = !kit;
+      $('app').classList.toggle('has-kit', !!kit);
+      $('help-special').hidden = !kit?.special;
+      $('help-primary').innerHTML = kit ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · tag an opponent to score` : '<b>Click</b>: swing axe · tag a player to score';
+      if (kit?.special) $('help-special').innerHTML = `<kbd>Q</kbd>: ${SPECIALS[kit.special].name}`;
+      this.kitPrimaryCd = this.kitSpecialCd = this.kitSpecialSecs = -1;
+      this.kitPrimaryState = '';
+      if (!kit) return;
+      el.className = `hud kit team-${kit.team}`;
+      const team = $('kit-team');
+      const icon = document.createElement('span');
+      icon.className = 'kit-team-icon';
+      icon.innerHTML = TEAM_ICON[kit.team];
+      team.replaceChildren(icon, Object.assign(document.createElement('span'), { textContent: `${TEAM_NAME[kit.team]} · you are ${TEAM_MEMBER[kit.team] === 'Alien' ? 'an' : 'a'} ${TEAM_MEMBER[kit.team]}` }));
+      team.title = `Your team: ${TEAM_NAME[kit.team]} (${TEAM_SPECIES[kit.team]})`;
+      const slot = (id: string, icon: string, name: string) => {
+        const s = $(id);
+        s.querySelector('.kit-icon')!.innerHTML = icon;
+        s.querySelector('.kit-name')!.textContent = name;
+      };
+      slot('kit-primary', ABILITY_ICON[kit.primary], PRIMARIES[kit.primary].name);
+      $('kit-special').hidden = !kit.special;
+      if (kit.special) slot('kit-special', ABILITY_ICON[kit.special], SPECIALS[kit.special].name);
+    }
+    if (!kit) return;
+    // Primary: the click's cooldown, or the equipment that takes the click for now.
+    const pState = kit.equipment === 'blaster' ? 'Flame Blaster' : kit.equipment === 'snowball' ? 'Snowballs' : '';
+    if (pState !== this.kitPrimaryState) {
+      this.kitPrimaryState = pState;
+      const p = $('kit-primary');
+      p.classList.toggle('swapped', !!pState);
+      p.querySelector('.kit-state')!.textContent = pState ? `Click: ${pState}` : '';
+      p.title = pState ? `Click uses the ${pState} for now; the ${PRIMARIES[kit.primary].name} is back when it runs out` : `${PRIMARIES[kit.primary].name}: click`;
+    }
+    const pTotal = PRIMARIES[kit.primary].cooldownMs / 1000;
+    const pcd = Math.round(Math.min(1, kit.primaryLeft / pTotal) * 40);
+    if (pcd !== this.kitPrimaryCd) {
+      this.kitPrimaryCd = pcd;
+      const p = $('kit-primary');
+      p.style.setProperty('--cd', String(pcd / 40));
+      p.classList.toggle('cooling', pcd > 0);
+    }
+    if (!kit.special) return;
+    const sTotal = SPECIALS[kit.special].cooldownMs / 1000;
+    const scd = Math.round(Math.min(1, kit.specialLeft / sTotal) * 100);
+    const secs = Math.ceil(kit.specialLeft);
+    if (scd !== this.kitSpecialCd || secs !== this.kitSpecialSecs) {
+      const wasCooling = this.kitSpecialCd > 0;
+      this.kitSpecialCd = scd;
+      this.kitSpecialSecs = secs;
+      const sp = $('kit-special');
+      sp.style.setProperty('--cd', String(scd / 100));
+      sp.classList.toggle('cooling', scd > 0);
+      sp.querySelector('.kit-state')!.textContent = secs > 0 ? `${secs} s` : 'Ready';
+      sp.title = secs > 0 ? `${SPECIALS[kit.special].name}: ready in ${secs} s` : `${SPECIALS[kit.special].name}: ready (Q)`;
+      if (wasCooling && scd === 0) {
+        sp.classList.remove('ready-flash');
+        void sp.offsetWidth;
+        sp.classList.add('ready-flash');
+      }
+    }
+  }
+
+  /** The ability bar (tests). */
+  describeKit(): { shown: boolean; team: string; primary: { name: string; cd: number; state: string }; special: { shown: boolean; name: string; cd: number; state: string } } {
+    const p = $('kit-primary'), sp = $('kit-special');
+    return {
+      shown: !$('kit').hidden,
+      team: $('kit-team').textContent ?? '',
+      primary: { name: p.querySelector('.kit-name')!.textContent ?? '', cd: Number(p.style.getPropertyValue('--cd') || 0), state: p.querySelector('.kit-state')!.textContent ?? '' },
+      special: { shown: !sp.hidden, name: sp.querySelector('.kit-name')!.textContent ?? '', cd: Number(sp.style.getPropertyValue('--cd') || 0), state: sp.querySelector('.kit-state')!.textContent ?? '' },
+    };
   }
 
   private koShown: number | null = null;

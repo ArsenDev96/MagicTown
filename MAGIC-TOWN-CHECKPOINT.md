@@ -1,4 +1,4 @@
-# MagicTown (Aliens vs. Zombies) — development checkpoint after Phase 3.15
+# MagicTown (Aliens vs. Zombies) — development checkpoint after Phase 3.16
 
 **Checkpoint date:** 2026-12-09. **Branch:** `feature/aliens-vs-zombies` (experimental, **not
 merged into `main`**), remote `https://github.com/ArsenDev96/MagicTown.git` (repository name
@@ -15,23 +15,29 @@ what's built, how it fits together, how to set up a machine, how to test, and wh
 `feature/aliens-vs-zombies` (Phases 3.12 and 3.12.1: rebranding to **Aliens vs. Zombies**, two
 playable species and their visual refinement); commit `d2a216a` on `feature/aliens-vs-zombies`
 (Phases 3.13–3.14: the shared game-mode architecture and the multiplayer lobby with isolated
-rooms, pushed). **This checkpoint:** Phase 3.15, Free-for-All timed rounds (countdown, server
-timer, results, rematch), in the working tree of `feature/aliens-vs-zombies` on top of
-`d2a216a`. **Not committed yet**: waiting for review.
+rooms, pushed); commit `57aa285` on `feature/aliens-vs-zombies` (Phase 3.15: Free-for-All timed
+rounds, pushed). **This checkpoint:** Phase 3.16, the Aliens vs. Zombies team mode and the
+species abilities, in the working tree of `feature/aliens-vs-zombies` on top of `57aa285`. **Not
+committed yet**: waiting for gameplay and visual review.
 
 > **The rebranded version is experimental.** It has not been merged into `main` and no pull
 > request exists. `main` is still the Koreez Town game of Phase 3.11. Merge only after the
 > visual approval and the weak-GPU check below.
 
 **Status:**
-- Phase 3.15 (timed Free-for-All rounds: round lengths, loading and a synchronized countdown,
-  server-controlled timer, round bar, final-time warnings, results with shared first places,
-  rematch, early ending, round sounds) is **implemented, tested and documented** (`README.md`,
-  "Phase 3.15"), **not committed, waiting for review**.
+- Phase 3.16 is **implemented, tested and documented** (`README.md`, "Phase 3.16"). It is **not
+  committed: waiting for gameplay and visual review**. It covers:
+  - Aliens vs. Zombies: two teams, team selection and balancing, team scoring, no friendly
+    tagging, team results and draws;
+  - the species abilities: Energy Pulse and Teleport for the aliens, Zombie Swipe and Zombie
+    Stomp for the zombies;
+  - the team HUD and team identification.
+- Phase 3.15 (timed Free-for-All rounds) is **implemented, tested, documented and committed**
+  (`57aa285`, pushed to the feature branch).
 - Phases 3.13–3.14 (game modes, rooms, lobby, room protocol, host management, lifecycle) are
   **implemented, tested, documented and committed** (`d2a216a`, pushed to the feature branch).
-  Only Free-for-All is playable; Aliens vs. Zombies and Infection are configuration only, shown
-  as "Coming soon".
+  Free-for-All and (since Phase 3.16) Aliens vs. Zombies are playable; Infection is
+  configuration only, shown as "Coming soon".
 - Phase 3.12 (rebranding, species, customization, animation, multiplayer sync, save
   migration) is **implemented, tested and documented** (`README.md`, "Phase 3.12").
 - Phase 3.12.1 (refined silhouettes, faces, hair, jackets, horns, footwear, accessory fits,
@@ -41,11 +47,12 @@ timer, results, rematch), in the working tree of `feature/aliens-vs-zombies` on 
   `docs/screenshots/phase3/species/refinement/`).
 - **Weak-GPU verification is pending.** Neither character phase was measured on the HD 5450.
 - Phases 3.10 and 3.11 are **implemented, tested and documented**.
-- **The regression suite does not fully pass.** Six checks fail in the older suites (section
-  13).
+- **The regression suite does not fully pass.** Six checks fail in the older suites, and
+  `snowballs.mjs` has a timing race in "E refills to 5" that the Phase 3.15 build shows too
+  (section 13).
 - **The sound has not been reviewed by ear.** That review is still pending (open the game with
   `?soundboard`).
-- **Nothing after Phase 3.15 has been started.** Everything in section 18 under "Planned"
+- **Nothing after Phase 3.16 has been started.** Everything in section 18 under "Planned"
   is **planned, not implemented**.
 
 ---
@@ -76,7 +83,8 @@ timer, results, rematch), in the working tree of `feature/aliens-vs-zombies` on 
 | **3.12.1** | **Character visual refinement: silhouettes, faces, hair, jackets, horns, footwear, accessory fits, preview** | ✅ **done (feature branch, not merged); visual approval pending** |
 | **3.13** | **Shared game-mode architecture: Free-for-All (playable), Aliens vs. Zombies and Infection (configured, "Coming soon")** | ✅ **done (commit `d2a216a`, feature branch)** |
 | **3.14** | **Multiplayer lobby: isolated rooms with codes, create/join, ready, host management, lifecycle, reconnect, cleanup** | ✅ **done (commit `d2a216a`, feature branch)** |
-| **3.15** | **Free-for-All timed rounds: lengths (1–15 min, Unlimited), synchronized countdown, server timer, round bar and warnings, results with shared first places, rematch, early ending, round sounds** | ✅ **done (working tree, not committed); review pending** |
+| **3.15** | **Free-for-All timed rounds: lengths (1–15 min, Unlimited), synchronized countdown, server timer, round bar and warnings, results with shared first places, rematch, early ending, round sounds** | ✅ **done (commit `57aa285`, feature branch)** |
+| **3.16** | **Aliens vs. Zombies team mode: team selection and balancing, team scoring, no friendly tagging, team results and draws; species abilities (Energy Pulse, Teleport, Zombie Swipe, Zombie Stomp) with cooldowns; team HUD and identification** | ✅ **done (working tree, not committed); gameplay and visual review pending** |
 
 ---
 
@@ -421,6 +429,25 @@ them 10–20 s later. All numbers are in `shared/powerups.ts`.
 
 The full list is in `shared/protocol.ts`.
 
+**Phase 3.16 changes** (details in `README.md`, "Phase 3.16"):
+- **Client → server:**
+  - `room:team` (`'aliens'`, `'zombies'` or `'auto'`, acknowledged; a team mode's waiting room
+    only);
+  - `room:balance` (host, acknowledged);
+  - `ability:special` `[counter, x, y, z]` (`Q`; the position is the Teleport destination the
+    page measured).
+- **Server → client:**
+  - `ability:used` `[id, ability, x, y, z, readyInMs, ox, oy, oz]` to everyone in the world;
+  - `ability:ready` (ms left) to a sender whose special was refused.
+- **Team totals:** `player:ko` gains two numbers in team modes (`[…, aliens, zombies]`);
+  `world:init.teamScores`; `PlayerInfo.team` and `.special` (ms until ready);
+  `RoomMemberView.team`; `RoundView.teams` `{ scores, winner }` and `standings[].team` in the
+  results.
+- **Handshake:** `looks` `[alien, zombie]`, the saved look of each species.
+- **New room errors:** `empty-team` and `no-teams`. Free-for-All messages are unchanged.
+- **Primaries:** the primary abilities travel as the existing `player:swing`. The server applies
+  the player's own ability (reach, cone, timing, minimum interval from `shared/abilities.ts`).
+
 **Phase 3.15 changes** (details in `README.md`, "Phase 3.15"):
 - **`RoomView.round`**: `{ id, state, seconds, serverNow, goAt, endsAt, endedAt, outcome,
   standings, waitingFor }`, or `null` in the lobby. States `loading`, `countdown`, `active`,
@@ -677,6 +704,50 @@ The benchmark also needs `playwright-core`.
 
 ## 13. Test results at this checkpoint
 
+**Phase 3.16 results** (2026-12-09, HD 5450 PC, i5-7400, headless Chrome):
+
+| Suite | Result |
+|---|---|
+| `team-mode.mjs` (new), production build, Low (`SOLO_TESTING=1`) | **153/153**, no page errors |
+| `team-mode.mjs`, production build, Medium, `--shots` | **153/153** (the screenshot run) |
+| `team-mode.mjs`, dev server, Low | **153/153**, 108 s |
+| `rounds.mjs`, production build (`SOLO_TESTING=1`, `ROOM_CLEANUP_MS=4000`) | **149/149** |
+| `lobby.mjs` (adapted, see below), production build, same settings | **182/182**, 89 s (the first run was 181/182 because of an error in the suite's adaptation, since fixed; see below) |
+| `species.mjs`, production build | **34/34** |
+| `audio.mjs`, production build, Medium (`MAX_POWERUPS=46`) | **69/69** |
+| `snowballs.mjs`, production build, Medium (`MAX_POWERUPS=46`, `POWERUP_KINDS=shield,flame`) | **47/48** in both runs: "E refills to 5", a race in the check that `57aa285` has too (see below) |
+| `npm run build` | passes (client and server type checks, Vite build) |
+
+`winter-mode.mjs`, `atmosphere.mjs`, `snowmen.mjs` and `movement.mjs` were not run again for
+Phase 3.16. Its changes don't touch Winter or Evening Mode, snowmen, movement or collision.
+
+**`lobby.mjs`.** Phase 3.16 makes Aliens vs. Zombies playable, which the suite used to check was
+not the case. Those checks now expect what the spec asks for; Infection is still checked as
+before (details in `tools/tests/README.md`). It has two more checks
+(182).
+
+The first run failed one check: "every room state a page gets is its own room". The cause was
+the adaptation, not the server. The new "Aliens vs. Zombies can be created" check had used the
+suite's main host client. That put a state from a second room code into its history, and the
+isolation check later reads that whole history. The check now runs on a separate short-lived
+client, so the isolation check is as strict as before, and the re-run passed 182/182.
+
+**`snowballs.mjs`: "E refills to 5" (47/48).** The check reads the HUD text as soon as the
+page's snowball count reaches 5. The HUD is redrawn by the next frame, so when the read comes
+first it still shows "0 / 5". This is a race in the check, not a game fault:
+- in instrumented runs (a temporary copy of the suite), the count reached 5 within 40–130 ms of
+  `E`, with exactly one `snowball:refill` sent, and all sounds were already rendered;
+- the next checks pass (the other player sees 5; "full: E sends nothing more, count stays 5");
+- the committed Phase 3.15 build `57aa285` fails the same way: 1 of 6 runs (one normal, five
+  instrumented), with the same signature.
+
+On the Phase 3.16 build it failed more often in these runs: 4 of 7 (two normal, five
+instrumented). It passed whenever a long task (270–460 ms) came right after the refill. **Why
+the frequency differs is not established.** The refill path and the HUD update code are
+unchanged since `57aa285`. The assertion was left as it is.
+
+The six known failures of the older suites (below) were not re-run for this phase.
+
 **Phase 3.15 results** (2026-12-09, HD 5450 PC, i5-7400, headless Chrome):
 
 | Suite | Result |
@@ -842,6 +913,23 @@ Earlier phases' results are recorded in `README.md`. Their test scripts weren't 
 
 ## 14. Performance (production build, route benchmark)
 
+**Phase 3.16 abilities and team markers.** All the effects are pooled:
+- 14 ring meshes on three shared geometries;
+- one `Points` system of 320 particles;
+- the alien's orb (two meshes) instead of the axe;
+- one ground ring per character in a team game, on one shared geometry.
+
+There are no lights, textures or new dependencies. Measured on the HD 5450 PC during a Stomp,
+from the zombie's page in a four-player test round (two headless Chromes and the server on the
+same machine):
+- 154–166 draw calls;
+- 95 k triangles on Low and 161 k on Medium;
+- 27 FPS on Low and 11 FPS on Medium.
+
+These are test-run conditions, not a route benchmark; no Free-for-All baseline was measured the
+same way, and the route benchmark was not run for Phase 3.16. Bundle: 1,199.9 kB (354.1 kB
+gzipped), +36.3 kB over Phase 3.15.
+
 **Phase 3.12.1 characters** (RTX 4060 PC, triangle counts; no frame-rate benchmark was run):
 
 | Rig | Phase 3.12: Low / Medium / High | Phase 3.12.1 |
@@ -918,6 +1006,7 @@ All are in `docs/screenshots/`:
 | `phase3/audio/` | Phase 3.11: sound settings on the welcome screen and in the pause menu, the HUD mute button (on / muted), the review soundboard |
 | `phase3/species/refinement/` | Phase 3.12.1: before/after sheets (`ALIEN-`, `ZOMBIE-`, `FACES-`, `CUSTOMIZATION-BEFORE-AFTER.png`) and both species together in town (`TOGETHER.png`); `node tools/refine-shots.mjs`. The raw `frames/` are not committed |
 | `phase3/species/review/` | Phase 3.12 review sheets (alien, zombie, customization, gameplay, UI); `node tools/review-sheets.mjs`. The raw `frames/` are not committed |
+| `phase3/team-mode/` | Phase 3.16: the team selection lobby (host), a guest's view of the teams, Energy Pulse, Teleport, Zombie Swipe, Zombie Stomp, the team scoreboard, the cooldown on the ability bar, a team victory, a draw (`node tools/tests/team-mode.mjs URL --shots DIR`) |
 | `phase3/rounds/` | Phase 3.15: the round length in the room lobby, the countdown, the round bar during play, the 10-second warning, the winner's results, a guest's leaderboard, shared first place, a rematch countdown, an Unlimited round (`node tools/tests/rounds.mjs --shots DIR`) |
 | `phase3/lobby/` | Phases 3.13–3.14: welcome screen, the three mode cards, Create room, Join with a code, the host's and a guest's view of a waiting room (host badge, ready states), a Free-for-All in a room, its pause menu, two rooms playing at once (`node tools/tests/lobby.mjs --shots DIR`) |
 | `phase3/species/` | Phase 3.12: welcome screen and species selection, customization of each species, alien and zombie front/side/back (and turnarounds), both side by side, Christmas costumes on both, a mixed game in town, Low graphics (`node tools/species-shots.mjs`) |
@@ -957,9 +1046,8 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
   - **Snowy pavements.** Winter footsteps count pavements as snow.
   - **Remote hops.** A very short remote hop can be missed.
 - **Game modes and rooms (Phases 3.13–3.14):**
-  - **Only Free-for-All is playable.** Aliens vs. Zombies and Infection are configuration and
-    "Coming soon" cards; no team, infection, timed-round, countdown or results logic exists.
-    The round length is stored and shown only.
+  - **Infection is not playable.** It is configuration and a "Coming soon" card. Free-for-All
+    (rounds since Phase 3.15) and Aliens vs. Zombies (Phase 3.16) are playable.
   - **No room list or matchmaking.** Players share codes. Codes are short, not secret.
   - **In memory.** A server restart ends every room.
   - **Host transfer is immediate** when the host's connection drops; a returning host is a
@@ -988,9 +1076,9 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
   - Phases 3.9–3.9.5 were measured on an RTX 4060 and on SwiftShader.
   - A modern office iGPU (Intel UHD/Iris Xe, AMD Vega) and HiDPI displays were never
     measured.
-- **Vite bundle-size warning.** 1,148 kB minified, over the 900 kB warning limit. The
-  sound code adds 51.7 kB, the Phase 3.12 characters 43 kB and the Phase 3.14 lobby 31 kB. Only
-  the soundboard is split off.
+- **Vite bundle-size warning.** 1,200 kB minified, over the 900 kB warning limit. The
+  sound code adds 51.7 kB, the Phase 3.12 characters 43 kB, the Phase 3.14 lobby 31 kB, the
+  Phase 3.15 rounds 16 kB and the Phase 3.16 team mode 36 kB. Only the soundboard is split off.
 - **Multiplayer was tested on one PC only.** Multiple browser windows, including over the
   LAN IP. Real multi-computer play over Wi-Fi hasn't been tested, including snowball fights
   and positional sound between physical computers.
@@ -1010,13 +1098,23 @@ These are recorded and accepted for now. Nothing here is being fixed in this che
 - **Nickname edge cases.** Mixed-script look-alikes count as different names, and length
   counts code points.
 - **Rounds (Phase 3.15):**
-  - Only Free-for-All has rounds; Aliens vs. Zombies and Infection are still "Coming soon".
   - Pages show the server's round times without measuring latency: on a slow connection the
     timer can read a little high (tens of ms on a LAN). Scoring always follows the server.
   - A player who leaves the room mid-round loses that round's score; one who drops keeps it
     for the 30 s reconnect window. Players who join mid-round score from 0.
   - A page that never loads delays the countdown by at most 10 s.
   - Unlimited rounds end only when the host ends them.
+- **Aliens vs. Zombies (Phase 3.16):**
+  - No team spawn sides: both teams respawn at the usual spawn points (the map is unchanged).
+  - No joining a running team round (`in-progress`); a dropped player can return within 30 s.
+  - The Teleport destination is measured by the page. The server checks the distance (7 m +
+    1.6 m slack), the height and the world bounds, but it has no map. A modified client could
+    hop through a thin wall.
+  - The Flame Blaster in a team game is covered by the server's team check but not by the UI
+    tests.
+  - Editing the team look in the game also saves it as the welcome screen's "last species".
+  - Teams are not rebalanced during a round. Ability balance values are first guesses, kept in
+    `shared/abilities.ts` for tuning.
 
 Each phase's full list is in `README.md` (`### Phase … limitations`) and `## Known
 limitations`.
@@ -1040,6 +1138,11 @@ These aren't bugs in the game, but they're worth knowing:
     music cache is left for later. The files and their assertions are unchanged.
   - **Timing checks** are suspected to be hardware limits of the HD 5450 PC. Run the suites on
     a fast GPU to confirm.
+- **`snowballs.mjs` "E refills to 5" is racy on a slow GPU.** It reads the HUD text in the
+  same moment the count changes; the HUD follows a frame later. It fails now and then on
+  `57aa285` as well, more often on the Phase 3.16 build (section 13). Waiting for the HUD
+  text in the check would remove the race, but that changes the suite: it was left for a
+  decision.
 - **Listening review pending.** Phase 3.11's sounds and music have only been tested for
   behaviour.
 - **Physical multiplayer testing pending.** Two or more real computers on a LAN or Wi-Fi:
@@ -1047,8 +1150,9 @@ These aren't bugs in the game, but they're worth knowing:
 - **Older suites and weak GPUs.** Since Phase 3.14 every suite starts one Chrome per page, so
   they no longer stall on an HD 5450. Their timing checks still assume a fast GPU (including
   `snowmen.mjs`'s late joiner, which must load before a snowman rebuilds).
-- **Review pending for Phases 3.13–3.14.** The lobby, rooms and screenshots in
-  `docs/screenshots/phase3/lobby/` await review; the work is not committed.
+- **Review pending for Phase 3.16.** Gameplay (ability balance, feel) and visuals (effects,
+  HUD, team identification; `docs/screenshots/phase3/team-mode/`) await review; the work is not
+  committed.
 - **`playwright-core` is a manual install** (`--no-save`). `npm install` or `npm ci` removes
   it.
 - **The movement check is timing-based** (keys held for wall-clock time), so it's compared by
@@ -1071,27 +1175,30 @@ These aren't bugs in the game, but they're worth knowing:
   approval and weak-GPU check pending).
 - **Phases 3.13–3.14:** shared game-mode architecture and the multiplayer lobby (commit
   `d2a216a` on `feature/aliens-vs-zombies`).
-- **Phase 3.15:** Free-for-All timed rounds (this checkpoint, working tree on
-  `feature/aliens-vs-zombies`; not committed; review pending).
+- **Phase 3.15:** Free-for-All timed rounds (commit `57aa285` on `feature/aliens-vs-zombies`).
+- **Phase 3.16:** Aliens vs. Zombies team mode and species abilities (this checkpoint, working
+  tree on `feature/aliens-vs-zombies`; not committed; gameplay and visual review pending).
 
 **Next steps on the feature branch** (before any merge into `main`):
 
-1. Review Phase 3.15 (round flow, results, screenshots); commit it to the feature branch once
-   approved.
+1. Review Phase 3.16 (play a team round, tune `shared/abilities.ts`, check the screenshots);
+   commit it to the feature branch once approved.
 2. Visual approval of the refinement sheets; fix anything the review asks for.
 3. Measure Low and Medium on the HD 5450 with several costumed players.
 4. Run the older suites on a fast GPU and settle the six failing checks.
 5. Then decide whether to merge into `main`.
 
-**Planned** (none of this exists in the code yet; phase numbers to be decided, since 3.13–3.15
-became the modes, lobby and rounds):
+**Planned** (none of this exists in the code yet; phase numbers to be decided, since 3.13–3.16
+became the modes, lobby, rounds and team mode):
 
-- **Aliens vs. Zombies and Infection rules.** Teams, team spawns, no friendly tagging, team
-  scoring; Infection's starting zombie and conversion. The definitions in `shared/modes.ts`
-  are the starting point; switch `available` on when each is done. They reuse the round
-  controller (`server/round.ts`) as it is: their own standings in the room's `roundFinished`,
-  and for Infection an early finish when no alien is left (a new outcome beside `completed`
-  and `host-ended`).
+- **Infection rules.** The starting zombie and conversion. It can reuse the pieces already
+  built:
+  - its definition in `shared/modes.ts` (switch `available` on when it is done);
+  - the team rooms and team scoring of Phase 3.16;
+  - the species abilities (`shared/abilities.ts`: `abilitiesFor`, `TEAM_SPECIES`);
+  - the round controller (`server/round.ts`), with an early finish when no alien is left (a new
+    outcome beside `completed` and `host-ended`).
+- **Team spawn sides** for Aliens vs. Zombies (needs per-team spawn spots).
 - **Mini-map.** A top-down town outline with players, power-ups, snowball supplies and points
   of interest.
 - **Character gestures and emotes.** Quick gestures (wave, cheer) shown to everyone, possibly
@@ -1114,7 +1221,28 @@ became the modes, lobby and rounds):
 
 ## 19. Checkpoint verification
 
-**Phase 3.15** (checked in the working tree, on top of `d2a216a`):
+**Phase 3.16** (checked in the working tree, on top of `57aa285`):
+
+- **Build and type checks.** `npm run build` passes; only the existing chunk-size warning
+  (1,199.9 kB).
+- **Map files unchanged.** `git diff 57aa285 -- public` is empty; `town.glb` and
+  `town-optimized.glb` are still blobs `06e313f6…` and `7e5bd1ab…`.
+- **Lockfile.** `package.json` and `package-lock.json` are unchanged since `57aa285`. No new
+  dependency.
+- **No backend additions.** No database or service. Teams are a field on each room member;
+  abilities are checked in the existing world, with one timer per Stomp in flight.
+- **No credentials or private data.** No keys, tokens, `.env` files or machine-specific paths
+  in the changed files.
+- **Screenshots.** Ten PNGs in `docs/screenshots/phase3/team-mode/` (4.6 MB), all referenced
+  from `README.md`. No raw frame folders.
+- **New files:** `shared/abilities.ts`, `src/fx/SpeciesFx.ts`, `src/fx/speciesArt.ts`,
+  `src/ui/teamIcons.ts`, `tools/tests/team-mode.mjs`.
+- **Not committed** and not pushed, on purpose: the work waits for gameplay and visual review on
+  `feature/aliens-vs-zombies`, whose last commit is `57aa285` (pushed). `main` is untouched at
+  `d1c562d`.
+
+**Phase 3.15** (checked in the working tree before commit `57aa285`, which has since been
+committed and pushed):
 
 - **Build and type checks.** `npm run build` passes; only the existing chunk-size warning
   (1,163.6 kB).
@@ -1130,9 +1258,7 @@ became the modes, lobby and rounds):
   from `README.md`. No raw frame folders.
 - **New files:** `shared/rounds.ts`, `server/round.ts`, `src/ui/RoundUi.ts`,
   `tools/tests/rounds.mjs`.
-- **Not committed** and not pushed, on purpose: the work waits for review on
-  `feature/aliens-vs-zombies`, whose last commit is `d2a216a` (pushed). `main` is untouched
-  at `d1c562d`.
+- **Committed** as `57aa285` on `feature/aliens-vs-zombies` and pushed; `main` is untouched.
 
 **Phases 3.13–3.14** (checked in the working tree before commit `d2a216a`, which has since been
 committed and pushed):

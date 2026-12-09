@@ -1,10 +1,18 @@
 import { sanitizeLook } from '../../shared/cosmetics.ts';
-import { MODES } from '../../shared/modes.ts';
+import { TEAM_IDS } from '../../shared/abilities.ts';
+import { MODES, type TeamId } from '../../shared/modes.ts';
 import type { RoomView } from '../../shared/rooms.ts';
 import { formatClock, ordinal, placeOf, ROUND_WARNINGS, roundLabel, UNLIMITED, type RoundStanding, type RoundView } from '../../shared/rounds.ts';
 import type { RoundCue } from '../audio/GameAudio';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
 import { avatarKey, avatarSpec, type PortraitStudio } from './Portraits';
+import { TEAM_ICON, TEAM_NAME, teamBadge } from './teamIcons';
+
+/** Team modes (Phase 3.16): the team totals right now and our team, for the round bar. */
+export interface TeamScoreView {
+  scores: [aliens: number, zombies: number];
+  mine: TeamId | null;
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -48,6 +56,8 @@ export class RoundUi {
   private timeClass = '';
   private countKey = '';
   private meKey = '';
+  /** What the team totals show ('?': not drawn yet, so the first update always writes). */
+  private teamKey = '?';
   private resultsKey = '';
   private alertTimers: number[] = [];
   private confettiTimer = 0;
@@ -127,7 +137,7 @@ export class RoundUi {
    * Every frame while playing: time left, countdown, warnings, and the player's score and place
    * among `scores` (everyone in the game). Touches the DOM only when something shown changes.
    */
-  update(now: number, me: { ko: number } | null, scores: readonly number[], players: number): void {
+  update(now: number, me: { ko: number } | null, scores: readonly number[], players: number, teams: TeamScoreView | null = null): void {
     const r = this.round;
     if (!r || !this.visible) return;
     const t = this.serverTime(now);
@@ -193,6 +203,37 @@ export class RoundUi {
       rank.title = tied ? 'Tied with someone: equal scores share the place' : '';
       $('rb-players').textContent = String(players);
     }
+
+    // Team modes (Phase 3.16): both team totals, ours marked (icon, name and score, not colour alone).
+    const tkey = teams ? `${teams.scores[0]}|${teams.scores[1]}|${teams.mine}` : '';
+    if (tkey !== this.teamKey) {
+      this.teamKey = tkey;
+      const el = $('rb-teams');
+      el.hidden = !teams;
+      if (teams) {
+        const [a, z] = teams.scores;
+        const lead: TeamId | null = a > z ? 'aliens' : z > a ? 'zombies' : null;
+        el.replaceChildren(
+          ...TEAM_IDS.map((team, i) => {
+            const t = document.createElement('span');
+            t.className = `rb-team team-${team}${teams.mine === team ? ' mine' : ''}${lead === team ? ' lead' : ''}`;
+            t.dataset.team = team;
+            t.title = `${TEAM_NAME[team]}${teams.mine === team ? ' (your team)' : ''}: ${teams.scores[i]} knockout${teams.scores[i] === 1 ? '' : 's'}`;
+            const icon = document.createElement('span');
+            icon.className = 'rb-team-icon';
+            icon.innerHTML = TEAM_ICON[team];
+            const name = document.createElement('span');
+            name.className = 'rb-team-name';
+            name.textContent = teams.mine === team ? `${TEAM_NAME[team]} (you)` : TEAM_NAME[team];
+            const score = document.createElement('b');
+            score.textContent = String(teams.scores[i]);
+            t.append(icon, name, score);
+            return t;
+          }),
+        );
+        el.insertBefore(Object.assign(document.createElement('span'), { className: 'rb-vs', textContent: 'vs' }), el.lastChild);
+      }
+    }
   }
 
   // --- Internals ---------------------------------------------------------------------------------
@@ -219,6 +260,14 @@ export class RoundUi {
     if (this.done.has('end')) return;
     this.done.add('end');
     this.cue('end');
+    if (r.teams) {
+      // Team modes: a fanfare when our team wins, the shared tune for a draw, confetti for a win.
+      const mine = (r.standings ?? []).find((s) => s.id === this.room?.you)?.team ?? null;
+      if (r.teams.winner === 'draw') this.cue('shared');
+      else if (mine === r.teams.winner) this.cue('victory');
+      if (r.teams.winner !== 'draw') this.confetti();
+      return;
+    }
     const top = (r.standings ?? []).filter((s) => s.rank === 1);
     const mine = top.some((s) => s.id === this.room?.you);
     if (mine && top[0].score > 0) this.cue(top.length > 1 ? 'shared' : 'victory');
@@ -233,6 +282,7 @@ export class RoundUi {
     this.goShownAt = -1;
     this.resultsKey = '';
     this.meKey = '';
+    this.teamKey = '?';
     for (const t of this.alertTimers) window.clearTimeout(t);
     this.alertTimers = [];
     $('round-alert').hidden = true;
@@ -313,17 +363,135 @@ export class RoundUi {
   private renderResults(r: RoundView): void {
     const room = this.room!;
     const host = room.hostId === room.you;
-    const key = JSON.stringify([r.id, r.state, room.hostId, room.you, r.standings]);
+    const key = JSON.stringify([r.id, r.state, room.hostId, room.you, r.standings, r.teams]);
     if (key === this.resultsKey) return;
     this.resultsKey = key;
+    if (r.teams) this.renderTeamResults(r, r.teams);
+    else this.renderSoloResults(r);
+    $('rs-teams').hidden = !r.teams;
+
+    const elapsed = Math.max(0, r.endedAt - r.goAt);
+    const played = elapsed - (elapsed % 1000); // time played counts whole seconds down (the clock counts up)
+    $('rs-meta').textContent = `${MODES[room.mode].name} · Round ${r.id} · ${r.seconds === UNLIMITED ? 'Unlimited round' : `${roundLabel(r.seconds)} round`} · played ${formatClock(played)}`;
+
+    const returning = r.state === 'returning';
+    const again = $<HTMLButtonElement>('rs-again');
+    const lobby = $<HTMLButtonElement>('rs-lobby');
+    again.disabled = lobby.disabled = !host || returning;
+    again.title = host ? (r.teams ? 'A new round with everyone in the room (same teams)' : 'A new round with everyone in the room') : 'Only the host can start a rematch';
+    lobby.title = host ? 'Everyone back to the room’s lobby' : 'Only the host can take the room back to its lobby';
+    const hostName = room.members.find((m) => m.id === room.hostId)?.name ?? 'the host';
+    $('rs-wait').textContent = returning ? 'Returning to the lobby…' : host ? '' : `Waiting for ${hostName} to play again or return to the lobby…`;
+  }
+
+  private kicker(r: RoundView): void {
+    const kicker = $('rs-kicker');
+    kicker.textContent = r.outcome === 'completed' ? 'Time’s up!' : r.seconds === UNLIMITED ? 'Round over' : 'Ended early by the host';
+    kicker.classList.toggle('early', r.outcome === 'host-ended');
+  }
+
+  /** Draws the winners (up to three) with the game's characters, or hides the picture. */
+  private winnersArt(looks: ReturnType<typeof sanitizeLook>[], colors: [string, string, string]): void {
+    const art = $<HTMLImageElement>('rs-art');
+    if (!looks.length) {
+      art.hidden = true;
+      art.dataset.key = '';
+      return;
+    }
+    const artKey = 'win:' + colors.join(',') + ':' + looks.map((l) => Object.values(l).join(',')).join('|');
+    art.dataset.key = artKey;
+    const xs = looks.length === 1 ? [0] : looks.length === 2 ? [-0.5, 0.5] : [-0.95, 0, 0.95];
+    void this.studio
+      .get(artKey, {
+        width: 300, height: 150, colors,
+        figures: looks.map((look, i) => ({ look, x: xs[i], z: i === 1 && looks.length === 3 ? 0.25 : 0, yaw: -xs[i] * 0.35, pose: 'idle' as const })),
+      })
+      .then((url) => {
+        if (art.dataset.key === artKey) {
+          art.src = url;
+          art.hidden = false;
+        }
+      });
+  }
+
+  /**
+   * Team results (Phase 3.16): the winning team or a draw, both team totals, then every player's
+   * contribution grouped by team (the winners first), with portraits and team badges.
+   */
+  private renderTeamResults(r: RoundView, teams: NonNullable<RoundView['teams']>): void {
+    const room = this.room!;
+    const list = r.standings ?? [];
+    const me = list.find((s) => s.id === room.you) ?? null;
+    this.kicker(r);
+    const w = teams.winner;
+    const a = teams.scores.aliens;
+    $('rs-title').textContent = w === 'draw' ? 'It’s a draw!' : `${TEAM_NAME[w]} win!`;
+    $('rs-sub').textContent = w === 'draw' ? (a === 0 ? 'No knockouts on either side.' : `Both teams scored ${a} knockout${a === 1 ? '' : 's'}.`) : `${TEAM_NAME[w]} ${teams.scores[w]} – ${teams.scores[w === 'aliens' ? 'zombies' : 'aliens']} ${TEAM_NAME[w === 'aliens' ? 'zombies' : 'aliens']}`;
+    $('rs-title').dataset.team = w;
+
+    // Team totals: icon, name, score; the winner marked with a crown and text.
+    $('rs-teams').replaceChildren(
+      ...TEAM_IDS.map((team) => {
+        const box = document.createElement('div');
+        box.className = `rs-team team-${team}${w === team ? ' win' : ''}${me?.team === team ? ' mine' : ''}`;
+        box.dataset.team = team;
+        const icon = document.createElement('span');
+        icon.className = 'rs-team-icon';
+        icon.innerHTML = TEAM_ICON[team];
+        const name = document.createElement('span');
+        name.className = 'rs-team-name';
+        name.textContent = TEAM_NAME[team] + (me?.team === team ? ' (your team)' : '');
+        const score = document.createElement('b');
+        score.className = 'rs-team-score';
+        score.textContent = String(teams.scores[team]);
+        const tag = document.createElement('span');
+        tag.className = 'rs-team-tag';
+        tag.textContent = w === team ? '👑 Winner' : w === 'draw' ? 'Draw' : '';
+        box.append(icon, name, score, tag);
+        return box;
+      }),
+    );
+
+    // The winning team's best players (or each team's best in a draw).
+    const byTeam = (team: TeamId) => list.filter((s) => s.team === team).sort((p, q) => q.score - p.score);
+    const stars = w === 'draw' ? TEAM_IDS.map((t) => byTeam(t)[0]).filter((s) => s && s.score > 0) : byTeam(w).filter((s) => s.score > 0).slice(0, 3);
+    this.winnersArt(stars.map((s) => sanitizeLook(s.look)), w === 'zombies' ? ['#c6efb2', '#f2fbe9', '#a6e08a'] : w === 'aliens' ? ['#d8c6ff', '#f4f0ff', '#bfa3ff'] : ['#d8c6ff', '#f6f3fb', '#c6efb2']);
+
+    const you = $('rs-you');
+    you.className = 'rs-you';
+    if (!me || !me.team) you.textContent = 'You joined after this round ended.';
+    else {
+      const mates = byTeam(me.team);
+      const place = mates.findIndex((s) => s.id === me.id) + 1;
+      const ko = `${me.score} knockout${me.score === 1 ? '' : 's'}`;
+      const share = teams.scores[me.team] > 0 ? ` (${place === 1 && me.score > 0 ? 'top scorer' : `${ordinal(place)} of ${mates.length}`} on your team)` : '';
+      if (w === 'draw') you.textContent = `A draw! You scored ${ko}${share}.`;
+      else if (w === me.team) {
+        you.textContent = `Your team won! You scored ${ko}${share}.`;
+        you.classList.add('win');
+      } else you.textContent = `The ${TEAM_NAME[w]} won this time. You scored ${ko}${share}.`;
+    }
+
+    // Everyone, grouped by team (the winners first), ranked by knockouts within the team.
+    const order: TeamId[] = w === 'zombies' ? ['zombies', 'aliens'] : ['aliens', 'zombies'];
+    const rows: HTMLElement[] = [];
+    for (const team of order) {
+      const members = byTeam(team);
+      members.forEach((s) => {
+        const rank = 1 + members.filter((o) => o.score > s.score).length;
+        rows.push(this.row({ ...s, rank }, room.you, team));
+      });
+    }
+    $('rs-board').replaceChildren(...rows);
+  }
+
+  private renderSoloResults(r: RoundView): void {
+    const room = this.room!;
     const list = r.standings ?? [];
     const top = list.filter((s) => s.rank === 1);
     const best = top[0]?.score ?? 0;
     const me = list.find((s) => s.id === room.you) ?? null;
-
-    const kicker = $('rs-kicker');
-    kicker.textContent = r.outcome === 'completed' ? 'Time’s up!' : r.seconds === UNLIMITED ? 'Round over' : 'Ended early by the host';
-    kicker.classList.toggle('early', r.outcome === 'host-ended');
+    this.kicker(r);
     let title: string, sub = '';
     if (!list.length) title = 'Round over';
     else if (best === 0) {
@@ -338,31 +506,12 @@ export class RoundUi {
       sub = `${names.join(' · ')}${top.length > 4 ? ` and ${top.length - 4} more` : ''} — ${best} knockout${best === 1 ? '' : 's'} each`;
     }
     $('rs-title').textContent = title;
+    $('rs-title').dataset.team = '';
     $('rs-sub').textContent = sub;
 
     // The winner (or up to three shared winners), drawn with the game's characters.
-    const art = $<HTMLImageElement>('rs-art');
     const winners = best > 0 ? top.slice(0, 3) : [];
-    if (winners.length) {
-      const looks = winners.map((s) => sanitizeLook(s.look));
-      const artKey = 'win:' + looks.map((l) => Object.values(l).join(',')).join('|');
-      art.dataset.key = artKey;
-      const xs = winners.length === 1 ? [0] : winners.length === 2 ? [-0.5, 0.5] : [-0.95, 0, 0.95];
-      void this.studio
-        .get(artKey, {
-          width: 300, height: 150, colors: ['#ffc98a', '#fff3dc', '#ffe58a'],
-          figures: looks.map((look, i) => ({ look, x: xs[i], z: i === 1 && winners.length === 3 ? 0.25 : 0, yaw: -xs[i] * 0.35, pose: 'idle' as const })),
-        })
-        .then((url) => {
-          if (art.dataset.key === artKey) {
-            art.src = url;
-            art.hidden = false;
-          }
-        });
-    } else {
-      art.hidden = true;
-      art.dataset.key = '';
-    }
+    this.winnersArt(winners.map((s) => sanitizeLook(s.look)), ['#ffc98a', '#fff3dc', '#ffe58a']);
 
     const you = $('rs-you');
     you.className = 'rs-you';
@@ -375,23 +524,12 @@ export class RoundUi {
     }
 
     $('rs-board').replaceChildren(...list.map((s) => this.row(s, room.you)));
-    const elapsed = Math.max(0, r.endedAt - r.goAt);
-    const played = elapsed - (elapsed % 1000); // time played counts whole seconds down (the clock counts up)
-    $('rs-meta').textContent = `${MODES[room.mode].name} · Round ${r.id} · ${r.seconds === UNLIMITED ? 'Unlimited round' : `${roundLabel(r.seconds)} round`} · played ${formatClock(played)}`;
-
-    const returning = r.state === 'returning';
-    const again = $<HTMLButtonElement>('rs-again');
-    const lobby = $<HTMLButtonElement>('rs-lobby');
-    again.disabled = lobby.disabled = !host || returning;
-    again.title = host ? 'A new round with everyone in the room' : 'Only the host can start a rematch';
-    lobby.title = host ? 'Everyone back to the room’s lobby' : 'Only the host can take the room back to its lobby';
-    const hostName = room.members.find((m) => m.id === room.hostId)?.name ?? 'the host';
-    $('rs-wait').textContent = returning ? 'Returning to the lobby…' : host ? '' : `Waiting for ${hostName} to play again or return to the lobby…`;
   }
 
-  private row(s: RoundStanding, you: number): HTMLElement {
+  private row(s: RoundStanding, you: number, team: TeamId | null = null): HTMLElement {
     const li = document.createElement('li');
-    li.className = `rs-row${s.rank <= 3 ? ` p${s.rank}` : ''}${s.id === you ? ' me' : ''}`;
+    li.className = `rs-row${s.rank <= 3 ? ` p${s.rank}` : ''}${s.id === you ? ' me' : ''}${team ? ` team-${team}` : ''}`;
+    if (team) li.dataset.team = team;
     li.dataset.rank = String(s.rank);
     const rank = document.createElement('span');
     rank.className = 'rs-rank';
@@ -418,6 +556,7 @@ export class RoundUi {
     nick.className = 'nick';
     nick.textContent = s.name;
     nick.title = s.name;
+    if (team) name.prepend(teamBadge(team, null));
     name.append(nick);
     const note = s.id === you ? 'you' : s.away ? 'disconnected' : '';
     if (note) name.append(Object.assign(document.createElement('small'), { textContent: note }));
@@ -441,13 +580,17 @@ export class RoundUi {
       outcome: r?.outcome ?? null,
       frozen: this.frozen,
       left: r && r.state === 'active' && r.endsAt ? Math.round(r.endsAt - this.serverTime(performance.now())) : null,
-      bar: $('round-bar').hidden ? null : { mode: $('rb-mode').textContent, code: $('rb-code').textContent, time: $('rb-time').textContent, timeClass: $('rb-time').className, score: $('rb-score').textContent, rank: $('rb-rank').textContent, players: $('rb-players').textContent },
+      bar: $('round-bar').hidden ? null : {
+        mode: $('rb-mode').textContent, code: $('rb-code').textContent, time: $('rb-time').textContent, timeClass: $('rb-time').className, score: $('rb-score').textContent, rank: $('rb-rank').textContent, players: $('rb-players').textContent,
+        teams: $('rb-teams').hidden ? null : [...$('rb-teams').querySelectorAll<HTMLElement>('.rb-team')].map((t) => ({ team: t.dataset.team, score: Number(t.querySelector('b')?.textContent), mine: t.classList.contains('mine'), lead: t.classList.contains('lead'), text: t.textContent })),
+      },
       count: msg('round-count'),
       alert: msg('round-alert'),
       results: this.resultsShown
         ? {
             kicker: $('rs-kicker').textContent, title: $('rs-title').textContent, sub: $('rs-sub').textContent, you: $('rs-you').textContent, meta: $('rs-meta').textContent, wait: $('rs-wait').textContent,
-            rows: [...$('rs-board').children].map((li) => ({ rank: Number((li as HTMLElement).dataset.rank), name: li.querySelector('.nick')?.textContent, score: Number(li.querySelector('.rs-score')?.firstChild?.textContent), top: /\bp[123]\b/.test(li.className), me: li.classList.contains('me') })),
+            rows: [...$('rs-board').children].map((li) => ({ rank: Number((li as HTMLElement).dataset.rank), name: li.querySelector('.nick')?.textContent, score: Number(li.querySelector('.rs-score')?.firstChild?.textContent), top: /\bp[123]\b/.test(li.className), me: li.classList.contains('me'), team: (li as HTMLElement).dataset.team ?? null, badge: !!li.querySelector('.team-badge') })),
+            teams: $('rs-teams').hidden ? null : [...$('rs-teams').children].map((b) => ({ team: (b as HTMLElement).dataset.team, score: Number(b.querySelector('.rs-team-score')?.textContent), win: b.classList.contains('win'), mine: b.classList.contains('mine'), tag: b.querySelector('.rs-team-tag')?.textContent })),
             again: !$<HTMLButtonElement>('rs-again').disabled, lobby: !$<HTMLButtonElement>('rs-lobby').disabled, art: !$('rs-art').hidden, confetti: $('rs-confetti').childElementCount,
           }
         : null,

@@ -21,6 +21,7 @@
  */
 
 import type { LookWire } from './cosmetics.ts';
+import type { TeamId } from './modes.ts';
 
 /** Round lengths the host can choose (s); 0 = unlimited (until the host ends it). */
 export const ROUND_DURATIONS = [60, 180, 300, 600, 900, 0] as const;
@@ -61,6 +62,22 @@ export interface RoundStanding {
   rank: number;
   /** Still in the room when the round ended, but disconnected (their reconnect window was running). */
   away: boolean;
+  /** Their team (team modes, Phase 3.16); null in Free-for-All. */
+  team: TeamId | null;
+}
+
+/**
+ * A team round's result (Phase 3.16): each team's knockouts (every knockout a team member scored this
+ * round, kept even if that player left) and the winner, or a draw when the totals are equal.
+ */
+export interface TeamResult {
+  scores: Record<TeamId, number>;
+  winner: TeamId | 'draw';
+}
+
+/** The winner of two team totals (equal totals: a draw). */
+export function teamWinner(scores: Record<TeamId, number>): TeamId | 'draw' {
+  return scores.aliens > scores.zombies ? 'aliens' : scores.zombies > scores.aliens ? 'zombies' : 'draw';
 }
 
 /** The room's current round as one player sees it (part of RoomView). */
@@ -81,6 +98,8 @@ export interface RoundView {
   outcome: RoundOutcome | null;
   /** Final leaderboard, best first (results and returning only). */
   standings: RoundStanding[] | null;
+  /** Team modes (Phase 3.16): final team totals and the winner (results and returning only); null otherwise. */
+  teams: TeamResult | null;
   /** Players the server is still waiting for (loading only). */
   waitingFor: number;
 }

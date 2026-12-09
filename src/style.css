@@ -1283,3 +1283,105 @@ kbd {
   .rs-out { display: none; }
   .rs-actions .play { min-width: 0; flex: 1 1 120px; }
 }
+
+/* --- Aliens vs. Zombies (Phase 3.16): teams and species abilities -------------------------------
+   Purple for the aliens, green for the zombies, always with an icon and text (never colour alone). */
+:root {
+  --team-aliens: #8a4fe0;
+  --team-aliens-soft: #efe6ff;
+  --team-aliens-ink: #5a2aa8;
+  --team-zombies: #4f9e2a;
+  --team-zombies-soft: #e4f6da;
+  --team-zombies-ink: #2f6a14;
+}
+.team-aliens { --team: var(--team-aliens); --team-soft: var(--team-aliens-soft); --team-ink: var(--team-aliens-ink); }
+.team-zombies { --team: var(--team-zombies); --team-soft: var(--team-zombies-soft); --team-ink: var(--team-zombies-ink); }
+.team-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 4px; border-radius: 999px; background: var(--team-soft); color: var(--team-ink); font-size: 12px; font-weight: 800; white-space: nowrap; vertical-align: middle; }
+.team-badge svg { width: 16px; height: 16px; flex: none; color: var(--team); }
+.team-badge[role='img'] { padding: 1px; }
+
+/* Overhead labels: a team icon before the name, and a coloured underline (team mates solid,
+   opponents dashed) so team mates and opponents read apart even without colour. */
+.name-label .team-icon { width: 15px; height: 15px; border-radius: 0; box-shadow: none; color: var(--team); filter: drop-shadow(0 0 1px rgba(20, 14, 36, 0.9)) drop-shadow(0 1px 1px rgba(20, 14, 36, 0.6)); }
+.name-label .team-icon svg { display: block; width: 100%; height: 100%; }
+.name-label.team-aliens > span, .name-label.team-zombies > span { border-bottom: 3px solid var(--team); border-radius: 2px; }
+.name-label.foe > span { border-bottom-style: dashed; }
+
+/* Waiting lobby: the two teams side by side. */
+.lb-teambar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lb-team-hint { flex: 1 1 180px; font-size: 13px; font-weight: 700; color: rgba(42, 33, 64, 0.6); }
+.lb-team-hint.warn { color: #b4581f; }
+.lb-teams { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; overflow-y: auto; overscroll-behavior: contain; }
+.lb-team { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: 2px solid transparent; border-radius: 18px; background: var(--team-soft); }
+.lb-team.mine { border-color: var(--team); }
+.lb-team-head { display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto auto; column-gap: 8px; align-items: center; }
+.lb-team-icon { grid-row: 1 / 3; width: 34px; height: 34px; color: var(--team); }
+.lb-team-icon svg { width: 100%; height: 100%; }
+.lb-team-name { margin: 0; font-size: 17px; font-weight: 900; color: var(--team-ink); }
+.lb-team-count { font-size: 12.5px; font-weight: 700; color: var(--team-ink); opacity: 0.75; }
+.lb .lb-team-join { grid-column: 1 / 3; margin-top: 6px; justify-content: center; border-color: var(--team); color: var(--team-ink); }
+.lb .lb-team-join:disabled { opacity: 1; background: var(--team); color: #fff; border-color: var(--team); cursor: default; }
+.lb-team-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.lb-team .lb-member { background: rgba(255, 255, 255, 0.82); }
+.lb-team .lb-member.open { min-height: 44px; }
+
+/* Round bar: both team totals, ours marked "(you)". */
+.rb-teams { gap: 6px; }
+.rb-team { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 4px; border-radius: 999px; background: var(--team-soft); color: var(--team-ink); font-weight: 700; font-size: 12.5px; }
+.rb-team.mine { box-shadow: inset 0 0 0 2px var(--team); }
+.rb-team b { font-size: 17px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.rb-team.lead b::after { content: ' ▲'; font-size: 10px; vertical-align: 2px; }
+.rb-team-icon { display: inline-flex; width: 18px; height: 18px; color: var(--team); }
+.rb-team-icon svg { width: 100%; height: 100%; }
+.rb-vs { font-size: 11px; font-weight: 800; opacity: 0.55; text-transform: uppercase; }
+
+/* Ability bar (bottom right): team, then the click and Q slots with sweeping cooldown shades. */
+.kit { right: 12px; bottom: 44px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; pointer-events: none; border-top: 4px solid var(--team); }
+.kit-team { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: var(--team-ink); }
+.kit-team-icon { display: inline-flex; width: 20px; height: 20px; color: var(--team); }
+.kit-team-icon svg { width: 100%; height: 100%; }
+.kit-slots { display: flex; gap: 8px; }
+.kit-slot { position: relative; display: grid; grid-template-columns: 46px auto; grid-template-rows: auto auto auto; column-gap: 8px; align-items: center; min-width: 136px; }
+.kit-slot[hidden] { display: none; }
+.kit-icon, .kit-cd { grid-row: 1 / 4; grid-column: 1; width: 46px; height: 46px; border-radius: 50%; }
+.kit-icon { display: flex; align-items: center; justify-content: center; background: var(--team); color: #fff; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18); }
+.kit-icon svg { width: 28px; height: 28px; }
+.kit-cd { background: conic-gradient(rgba(30, 22, 48, 0.62) calc(var(--cd, 0) * 360deg), transparent 0); pointer-events: none; }
+.kit-slot kbd { justify-self: start; font-size: 11px; }
+.kit-name { font-size: 13px; font-weight: 800; white-space: nowrap; }
+.kit-state { font-size: 12px; font-weight: 700; color: var(--team-ink); font-variant-numeric: tabular-nums; }
+.kit-state:empty { display: none; }
+.kit-slot.special:not(.cooling) .kit-icon { animation: kit-glow 1.6s ease-in-out infinite; }
+.kit-slot.cooling .kit-icon { filter: saturate(0.55); }
+.kit-slot.swapped .kit-icon { filter: grayscale(0.7); opacity: 0.7; }
+.kit-slot.ready-flash .kit-icon { animation: kit-ready 0.5s ease-out, kit-glow 1.6s ease-in-out 0.5s infinite; }
+@keyframes kit-glow { 50% { box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 0 0 4px color-mix(in srgb, var(--team) 35%, transparent); } }
+@keyframes kit-ready { 40% { transform: scale(1.22); } }
+#app.has-kit .help { max-width: calc(100vw - 340px); }
+
+/* Scoreboard: team groups with a heading each. */
+.scoreboard .sb-team th { padding-top: 8px; text-align: left; opacity: 1; }
+.scoreboard .sb-team .team-badge { font-size: 13px; }
+.sb-team-score { float: right; color: var(--team-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* Results: team totals, and a team badge on every row. */
+.rs-title[data-team='aliens'] { color: var(--team-aliens-ink); }
+.rs-title[data-team='zombies'] { color: var(--team-zombies-ink); }
+.rs-teams { display: flex; gap: 10px; width: 100%; margin: 6px 0 2px; }
+.rs-team { flex: 1; display: grid; grid-template-columns: 34px 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; padding: 8px 12px; border: 2px solid transparent; border-radius: 16px; background: var(--team-soft); color: var(--team-ink); }
+.rs-team.win { border-color: var(--team); }
+.rs-team.mine .rs-team-name { text-decoration: underline; text-underline-offset: 3px; }
+.rs-team-icon { grid-row: 1 / 3; width: 34px; height: 34px; color: var(--team); }
+.rs-team-icon svg { width: 100%; height: 100%; }
+.rs-team-name { font-weight: 800; font-size: 14px; text-align: left; }
+.rs-team-score { grid-row: 1 / 3; grid-column: 3; font-size: 30px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.rs-team-tag { font-size: 12px; font-weight: 800; text-align: left; }
+.rs-row.team-aliens:not(.p1):not(.p2):not(.p3) { background: color-mix(in srgb, var(--team-aliens-soft) 70%, transparent); }
+.rs-row.team-zombies:not(.p1):not(.p2):not(.p3) { background: color-mix(in srgb, var(--team-zombies-soft) 70%, transparent); }
+.rs-name .team-badge { margin-right: 5px; }
+@media (max-width: 720px) {
+  .lb-teams { grid-template-columns: 1fr; }
+  .kit { bottom: 40px; }
+  .kit-slot { min-width: 0; }
+  .kit-name { display: none; }
+}

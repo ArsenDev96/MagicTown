@@ -13,10 +13,17 @@
  * play is off (loading, countdown, results) the world ignores movement and every gameplay action,
  * and switching it off cancels whatever could still score (flames, snowballs in flight, an axe
  * swing about to land). Appearance changes are always relayed.
+ *
+ * Teams (Phase 3.16): in a team mode every player has a team (from the room). Team mates can't tag
+ * each other, whatever the means (primary ability, Flame Blaster, snowball, Zombie Stomp); every
+ * knockout adds to the tagger's team total, which stays even if that player leaves. The primary
+ * ability (left click) and the special (Q) come from the team (shared/abilities.ts); the special's
+ * cooldown is server time, kept over a reconnect like the power-up timers.
  */
 import type { Server, Socket } from 'socket.io';
+import { abilitiesFor, parseSpecial, PRIMARIES, SPECIALS, STOMP, TELEPORT, type PrimaryId, type SpecialId } from '../shared/abilities.ts';
 import { LOOK_MIN_INTERVAL_MS, type LookWire } from '../shared/cosmetics.ts';
-import type { ModeDefinition } from '../shared/modes.ts';
+import type { ModeDefinition, TeamId } from '../shared/modes.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import {
   ABILITY_INDEX,
@@ -58,6 +65,7 @@ import {
   type SwungMessage,
   type TakenMessage,
   type ThrownMessage,
+  type UsedMessage,
 } from '../shared/protocol.ts';
 import { RESPAWN_POINTS } from '../shared/respawn-points.ts';
 import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
@@ -86,6 +94,8 @@ export interface Entrant {
   socket: GameSocket;
   /** Position to continue from (a page reconnecting during the game), or null for a spawn point. */
   resume: [number, number, number, number] | null;
+  /** Team modes (Phase 3.16): the player's team; null in Free-for-All. */
+  team: TeamId | null;
 }
 
 export interface PlayerRecord {
@@ -124,6 +134,17 @@ export interface PlayerRecord {
   throwSeq: number;
   throwAt: number;
   refillAt: number;
+  /**
+   * Abilities (Phase 3.16): the team (null in Free-for-All), the primary ability (left click) and the
+   * special (Q; null without a team), when the special is ready again (ms), the last special counter
+   * seen, and a Zombie Stomp waiting for its impact.
+   */
+  team: TeamId | null;
+  primary: PrimaryId;
+  special: SpecialId | null;
+  specialReadyAt: number;
+  specialSeq: number;
+  stompTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
 /** What a page keeps when it drops and reconnects (or refreshes) within the reconnect window. */
@@ -136,6 +157,8 @@ interface Reservation {
   abilityUntil: AbilityTimes;
   /** Snowballs carried (Phase 3.10): kept, like the scores. */
   snow: number;
+  /** When the special ability is ready again (Phase 3.16, ms): a reconnect never resets the cooldown. */
+  specialReadyAt: number;
   until: number;
 }
 
@@ -196,6 +219,12 @@ export class GameWorld {
   private readonly maxPowerups: number;
   /** Collectible kinds that appear: the mode's, narrowed by POWERUP_KINDS. */
   private readonly kinds: readonly CollectibleKind[];
+  /** The room's mode (Phase 3.16: teams, abilities, friendly tagging). */
+  private readonly mode: ModeDefinition;
+  /** Two teams (Phase 3.16). */
+  readonly teamMode: boolean;
+  /** Team totals this round (Phase 3.16): every knockout scored by a team member, kept when they leave. */
+  readonly teamScores: Record<TeamId, number> = { aliens: 0, zombies: 0 };
 
   constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number) {
     this.io = io;
@@ -204,6 +233,8 @@ export class GameWorld {
     this.channel = `world:${code}#${round}`;
     this.cfg = cfg;
     this.reservationMs = reservationMs;
+    this.mode = mode;
+    this.teamMode = mode.rules.teams === 'two-teams';
     this.maxPowerups = mode.powerups.enabled ? cfg.maxPowerups : 0;
     const modeKinds = mode.powerups.kinds === 'all' ? COLLECTIBLE_KINDS : mode.powerups.kinds;
     const only = cfg.onlyKinds.filter((k) => modeKinds.includes(k));
@@ -265,6 +296,12 @@ export class GameWorld {
       // Snowballs carried before a refresh or a dropped connection are kept (none if knocked out meanwhile).
       snow: reserved && reserved.respawnAt === 0 ? Math.min(SNOWBALLS.capacity, reserved.snow) : 0,
     };
+    const team = this.teamMode ? e.team : null;
+    const kit = abilitiesFor(this.mode, team);
+    if (this.teamMode) {
+      info.team = team;
+      info.special = 0;
+    }
     const others = [...this.players.values()].map((p) => wire(p, now));
     const rec: PlayerRecord = {
       info, session: e.session, socket: e.socket, tokens: MOVE_BURST, tokensAt: now, dropped: 0, swingAt: 0,
@@ -274,6 +311,9 @@ export class GameWorld {
       throwSeq: -1, throwAt: 0, refillAt: 0,
       // Abilities picked up before a refresh or a dropped connection keep their original end times.
       abilityUntil: reserved ? [...reserved.abilityUntil] : [0, 0, 0, 0],
+      team, primary: kit.primary, special: kit.special,
+      // A special's cooldown keeps running while away (a reconnect never resets it).
+      specialReadyAt: reserved?.specialReadyAt ?? 0, specialSeq: -1, stompTimer: undefined,
     };
     this.players.set(e.id, rec);
     // Knocked out when the page dropped: still out for the rest of the countdown, then a normal
@@ -291,10 +331,11 @@ export class GameWorld {
       flameRange: this.cfg.flameRange,
       snowmen: this.activeSnowmen(now),
       snowballs: this.activeFlights(now),
+      ...(this.teamMode ? { teamScores: [this.teamScores.aliens, this.teamScores.zombies] as [number, number] } : {}),
     });
     this.others(rec).emit('player:joined', wire(rec, now));
     this.emit('world:count', this.players.size);
-    this.log(`+ ${info.name} (#${e.id}${e.resume ? ', resumed' : ''}${reserved ? ', returning' : ''}), ${this.players.size} in game`);
+    this.log(`+ ${info.name} (#${e.id}${team ? `, ${team}` : ''}${e.resume ? ', resumed' : ''}${reserved ? ', returning' : ''}), ${this.players.size} in game`);
     return rec;
   }
 
@@ -308,12 +349,14 @@ export class GameWorld {
     clearTimeout(rec.respawnTimer);
     clearTimeout(rec.lookTimer);
     clearTimeout(rec.flameTimer);
+    clearTimeout(rec.stompTimer);
     rec.flameTimer = undefined;
+    rec.stompTimer = undefined;
     const info = rec.info;
     if (reserve && rec.session) {
       this.reservations.set(rec.session, {
         ko: info.ko, out: info.out, respawnAt: rec.respawnAt, abilityUntil: [...rec.abilityUntil],
-        snow: info.snow ?? 0, until: Date.now() + this.reservationMs,
+        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, until: Date.now() + this.reservationMs,
       });
     }
     rec.socket.leave(this.channel);
@@ -330,6 +373,7 @@ export class GameWorld {
       clearTimeout(rec.respawnTimer);
       clearTimeout(rec.lookTimer);
       clearTimeout(rec.flameTimer);
+      clearTimeout(rec.stompTimer);
       rec.socket.leave(this.channel);
     }
     this.players.clear();
@@ -355,6 +399,8 @@ export class GameWorld {
       clearTimeout(rec.flameTimer);
       rec.flameTimer = undefined;
       rec.flameUntil = 0;
+      clearTimeout(rec.stompTimer); // a Zombie Stomp about to land scores nothing either
+      rec.stompTimer = undefined;
     }
     clearInterval(this.flightTimer);
     this.flightTimer = undefined;
@@ -431,18 +477,73 @@ export class GameWorld {
     const parsed = parseSwing(payload);
     if (parsed === null) return;
     const [swing, reach] = parsed;
+    // With the Flame Blaster (Phase 3.6) the same input puffs a magical flame instead of the primary
+    // ability; the flame keeps the axe's pace in every mode. Otherwise the primary's own pace
+    // (Phase 3.16; the axe: SWING_MIN_INTERVAL_MS, as before).
+    const flame = rec.abilityUntil[FLAME] > now;
+    const minInterval = flame || rec.primary === 'axe' ? SWING_MIN_INTERVAL_MS : PRIMARIES[rec.primary].minIntervalMs;
     // Duplicate/out of date, or faster than the cooldown allows.
-    if (swing <= info.swing || now - rec.swingAt < SWING_MIN_INTERVAL_MS) return;
+    if (swing <= info.swing || now - rec.swingAt < minInterval) return;
     if (rec.respawnAt > 0) return; // knocked out players can't swing
     info.swing = swing;
     rec.swingAt = now;
     rec.protectUntil = 0; // swinging ends your own spawn protection (clients do the same on player:swung)
     const msg: SwungMessage = [info.id, swing];
     this.others(rec).emit('player:swung', msg);
-    // With the Flame Blaster (Phase 3.6) the same input puffs a magical flame instead of
-    // swinging the axe; the flame tags with its own, longer reach (Phase 3.6.1).
-    if (rec.abilityUntil[FLAME] > now) this.startFlame(rec, reach, now);
-    else setTimeout(() => this.resolveSwing(rec), SWING_IMPACT_MS);
+    if (flame) this.startFlame(rec, reach, now);
+    else setTimeout(() => this.resolveSwing(rec), rec.primary === 'axe' ? SWING_IMPACT_MS : PRIMARIES[rec.primary].impactMs);
+  }
+
+  /**
+   * Special ability, Q (Phase 3.16): only in a team mode, during the active round, for a placed player
+   * in play whose cooldown is over (server clock). Teleport: the page measured a destination along a
+   * straight, unobstructed line (the server can't see the map); the server accepts it only within the
+   * hop's distance and height limits from the last reported position, and moves the player there.
+   * Zombie Stomp: the bounce lands STOMP.impactMs later and tags every opponent in play within reach.
+   * Everyone is told (ability:used, with the new cooldown); a refused request gets the real cooldown
+   * back (ability:ready). Malformed payloads and repeats are ignored silently.
+   */
+  special(rec: PlayerRecord, payload: unknown): void {
+    const now = Date.now();
+    if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    const parsed = parseSpecial(payload);
+    if (!parsed || parsed[0] <= rec.specialSeq) return;
+    rec.specialSeq = parsed[0];
+    const info = rec.info;
+    const kind = rec.special;
+    const refuse = (): void => {
+      rec.socket.emit('ability:ready', Math.max(0, rec.specialReadyAt - now));
+    };
+    if (!kind || !this.play || rec.respawnAt > 0 || info.seq < 0 || now < rec.specialReadyAt) return refuse();
+    const [, x, y, z] = parsed;
+    const ox = info.x, oy = info.y, oz = info.z;
+    if (kind === 'teleport') {
+      const d = Math.hypot(x - ox, z - oz);
+      const dy = y - oy;
+      if (d > TELEPORT.distance + TELEPORT.slack || dy > TELEPORT.maxRise || dy < -TELEPORT.maxDrop) return refuse();
+      info.x = x; info.y = y; info.z = z; info.vx = 0; info.vz = 0; info.vy = 0;
+    } else {
+      rec.stompTimer = setTimeout(() => this.resolveStomp(rec), STOMP.impactMs);
+    }
+    rec.specialReadyAt = now + SPECIALS[kind].cooldownMs;
+    rec.protectUntil = 0; // using an ability ends your own spawn protection, like swinging
+    const msg: UsedMessage = [info.id, kind, info.x, info.y, info.z, SPECIALS[kind].cooldownMs, ox, oy, oz];
+    this.emit('ability:used', msg);
+  }
+
+  /** Zombie Stomp impact: every opponent in play within the ring's reach, at about the same height, is tagged. */
+  private resolveStomp(rec: PlayerRecord): void {
+    rec.stompTimer = undefined;
+    if (!this.live(rec) || rec.respawnAt > 0 || !this.play) return;
+    const now = Date.now();
+    const a = rec.info;
+    const hits: PlayerRecord[] = [];
+    for (const p of this.players.values()) {
+      if (p === rec || !this.canTag(rec, p, now)) continue;
+      if (Math.hypot(p.info.x - a.x, p.info.z - a.z) > STOMP.radius || Math.abs(p.info.y - a.y) > STOMP.maxRise) continue;
+      hits.push(p);
+    }
+    for (const p of hits) this.knockout(rec, p, now);
   }
 
   /**
@@ -612,14 +713,18 @@ export class GameWorld {
     const now = Date.now();
     const a = rec.info;
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
-    const minDot = Math.cos(TAG_HALF_ANGLE);
+    // The axe as in Phase 3.1; a species primary with its own reach and cone (Phase 3.16).
+    const axe = rec.primary === 'axe';
+    const def = PRIMARIES[rec.primary];
+    const minDot = Math.cos(axe ? TAG_HALF_ANGLE : def.halfAngle);
+    const maxRise = axe ? 1.2 : def.maxRise;
     let best: PlayerRecord | null = null;
-    let bestD = TAG_RANGE;
+    let bestD = axe ? TAG_RANGE : def.range;
     for (const p of this.players.values()) {
-      if (p === rec || !taggable(p, now)) continue;
+      if (p === rec || !this.canTag(rec, p, now)) continue;
       const dx = p.info.x - a.x, dz = p.info.z - a.z;
       const d = Math.hypot(dx, dz);
-      if (d > bestD || Math.abs(p.info.y - a.y) > 1.2) continue;
+      if (d > bestD || Math.abs(p.info.y - a.y) > maxRise) continue;
       if (d > 0.3 && (dx * fx + dz * fz) / d < minDot) continue; // behind or beside the swinger
       best = p;
       bestD = d;
@@ -671,7 +776,7 @@ export class GameWorld {
     let best: PlayerRecord | null = null;
     let bestD = Infinity;
     for (const p of this.players.values()) {
-      if (p === rec || !taggable(p, now)) continue;
+      if (p === rec || !this.canTag(rec, p, now)) continue;
       const dx = p.info.x - a.x, dz = p.info.z - a.z;
       const ahead = dx * fx + dz * fz;
       if (ahead <= 0 || ahead > reach || Math.abs(p.info.y - a.y) > f.maxRise) continue;
@@ -683,12 +788,23 @@ export class GameWorld {
     return best;
   }
 
+  /**
+   * Can `by` tag `p` right now? `p` in play and unprotected, and (team modes without friendly tagging,
+   * Phase 3.16) on the other team. Every way of tagging asks this.
+   */
+  private canTag(by: PlayerRecord, p: PlayerRecord, now: number): boolean {
+    if (!taggable(p, now)) return false;
+    return !(this.teamMode && !this.mode.rules.friendlyTagging && by.team !== null && by.team === p.team);
+  }
+
   /** `rec` tagged `best`: scores, the three-second respawn and the knockout message (axe, flame and snowball alike). */
   private knockout(rec: PlayerRecord, best: PlayerRecord, now: number): void {
     if (!this.play) return; // the round is over (or not started): nothing scores
+    if (!this.canTag(rec, best, now)) return; // a team mate (or already down): never scores
     const a = rec.info;
     const v = best.info;
     a.ko++;
+    if (this.teamMode && rec.team) this.teamScores[rec.team]++;
     v.out++;
     v.vx = 0; v.vz = 0; v.vy = 0;
     v.snow = 0; // a knockout empties the snowball pockets (clients do the same on player:ko)
@@ -696,7 +812,11 @@ export class GameWorld {
     best.protectUntil = 0;
     best.abilityUntil.fill(0);
     this.scheduleRespawn(best);
-    const msg: KnockoutMessage = [v.id, a.id, a.ko, v.out, RESPAWN_MS];
+    clearTimeout(best.stompTimer); // a stomp still in the air when its zombie is tagged lands on nothing
+    best.stompTimer = undefined;
+    const msg: KnockoutMessage = this.teamMode
+      ? [v.id, a.id, a.ko, v.out, RESPAWN_MS, this.teamScores.aliens, this.teamScores.zombies]
+      : [v.id, a.id, a.ko, v.out, RESPAWN_MS];
     this.emit('player:ko', msg);
     this.log(`${a.name} tagged ${v.name} (${a.ko} knockouts / ${v.out} times out)`);
   }
@@ -789,7 +909,7 @@ export class GameWorld {
     let bestS = Infinity;
     const handY = f.oy + SNOWBALLS.handUp;
     for (const p of this.players.values()) {
-      if (p === f.owner || !taggable(p, now) || p.info.seq < 0) continue;
+      if (p === f.owner || !this.canTag(f.owner, p, now) || p.info.seq < 0) continue;
       const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, handY, s0, s1, p.info.x, p.info.y, p.info.z);
       if (s < 0 || s >= bestS) continue;
       best = p;
@@ -843,10 +963,12 @@ export class GameWorld {
   }
 
   /** Test and log aid: what this world holds right now. */
-  describe(): { players: number; powerups: number; flights: number; snowmenDown: number; play: boolean; timers: number } {
+  describe(): { players: number; powerups: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null } {
+    let stomps = 0;
+    for (const p of this.players.values()) if (p.stompTimer) stomps++;
     return {
       players: this.players.size, powerups: this.collectibles.size, flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length,
-      play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0),
+      play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0) + stomps, teams: this.teamMode ? { ...this.teamScores } : null,
     };
   }
 }
@@ -859,6 +981,7 @@ function wire(rec: PlayerRecord, now = Date.now()): PlayerInfo {
   rec.info.protect = Math.max(0, rec.protectUntil - now);
   const a = rec.info.abilities;
   for (let i = 0; i < a.length; i++) a[i] = Math.max(0, rec.abilityUntil[i] - now);
+  if (rec.info.special !== undefined) rec.info.special = Math.max(0, rec.specialReadyAt - now);
   return rec.info;
 }
 

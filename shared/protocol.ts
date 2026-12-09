@@ -23,6 +23,8 @@
  *                    room:state     RoomView | null    your room changed (Phase 3.14; null = you are in no room)
  *                    room:host      HostChange         your room has a new host (Phase 3.14)
  *                    room:error     RoomError          a room request without an acknowledgement failed (Phase 3.14)
+ *                    ability:used   UsedMessage        someone used their special ability (Phase 3.16, to everyone, user included)
+ *                    ability:ready  number             ms until your special is ready, after a refused request (Phase 3.16)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
@@ -41,6 +43,9 @@
  *                    round:loaded   number             your page shows round `id`'s world (Phase 3.15): the countdown waits for it
  *                    round:end      ack                host: end the active round now, with results (Phase 3.15)
  *                    round:rematch  ack                host, from the results: Play Again (a new round, same room)
+ *                    room:team      TeamChoice, ack    your team in a team mode's lobby: aliens, zombies or auto (Phase 3.16)
+ *                    room:balance   ack                host: even out the teams (Phase 3.16)
+ *                    ability:special SpecialPayload    you pressed Q (Phase 3.16): [counter, x, y, z] (the Teleport destination)
  *   Every room request is answered through its acknowledgement (RoomReply); a request sent without
  *   one gets room:error on failure. The new state itself always arrives as room:state.
  *
@@ -102,6 +107,18 @@
  * state that world ignores movement and every gameplay action, so nothing scores before GO or after
  * the end.
  *
+ * Teams and species abilities (Phase 3.16, shared/abilities.ts): in Aliens vs. Zombies every member
+ * has a team (RoomMemberView.team, chosen in the lobby; PlayerInfo.team in the game), and the team
+ * decides the species: the server uses the player's saved look of that species (sent once in the
+ * handshake as `looks`, kept up to date by player:look). Left click is the team's primary ability,
+ * sent as player:swing like the axe (the server knows which ability it is and its reach, timing and
+ * cooldown); Q is the special, ability:special. The server accepts a special only during the active
+ * round, for a player in play whose cooldown is over (server clock), and tells everyone with
+ * ability:used, which carries the user's new cooldown; a refusal is answered with ability:ready so the
+ * page's cooldown never drifts. Team mates can't tag each other (axe, abilities, flame and snowballs
+ * alike). Team totals travel with every player:ko (and in world:init); the final ones in the round's
+ * results (RoundView.teams).
+ *
  * Rooms (Phase 3.14, shared/rooms.ts, server/rooms.ts): the page connects when the player leaves
  * the character screen and starts in no room (room:state null). Creating or joining a room puts it
  * in that room's lobby; when the room's game starts, the server sends world:init and from then on
@@ -112,9 +129,11 @@
  * into its game with its scores if the game is still running.
  */
 
+import type { SpecialId, SpecialPayload } from './abilities.ts';
 import type { LookWire } from './cosmetics.ts';
+import type { TeamId } from './modes.ts';
 import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
-import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView } from './rooms.ts';
+import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoice } from './rooms.ts';
 
 export type PlayerId = number;
 
@@ -137,8 +156,13 @@ export type SwingPayload = number | [swing: number, reach: number];
 /** Server → other clients: [sender's server-assigned id, sender's swing counter]. */
 export type SwungMessage = [id: PlayerId, swing: number];
 
-/** [victim id, tagger id, tagger's knockouts, victim's times knocked out, ms until the victim respawns]. */
-export type KnockoutMessage = [victim: PlayerId, by: PlayerId, byKnockouts: number, victimKnockedOut: number, respawnMs: number];
+/**
+ * [victim id, tagger id, tagger's knockouts, victim's times knocked out, ms until the victim respawns],
+ * and in team modes (Phase 3.16) the team totals after this knockout: [..., aliens, zombies].
+ */
+export type KnockoutMessage =
+  | [victim: PlayerId, by: PlayerId, byKnockouts: number, victimKnockedOut: number, respawnMs: number]
+  | [victim: PlayerId, by: PlayerId, byKnockouts: number, victimKnockedOut: number, respawnMs: number, aliens: number, zombies: number];
 
 /** [id, x, y, z, yaw, ms of spawn protection left]. */
 export type RespawnMessage = [id: PlayerId, x: number, y: number, z: number, yaw: number, protectMs: number];
@@ -173,7 +197,18 @@ export interface PlayerInfo {
   abilities: AbilityTimes;
   /** Snowballs carried (Phase 3.10); missing from older servers (= 0). */
   snow?: number;
+  /** Team modes (Phase 3.16): the player's team; null or missing in Free-for-All. */
+  team?: TeamId | null;
+  /** Team modes (Phase 3.16): ms until the player's special ability is ready (0 = ready). */
+  special?: number;
 }
+
+/**
+ * Someone used their special ability (Phase 3.16): [player id, ability, x, y, z (where it happens: the
+ * Teleport destination, the Stomp's centre), ms until that player can use it again, ox, oy, oz (where
+ * the player was: the Teleport's start; the same as x, y, z for the Stomp)].
+ */
+export type UsedMessage = [id: PlayerId, special: SpecialId, x: number, y: number, z: number, readyInMs: number, ox: number, oy: number, oz: number];
 
 /** [player id, their new appearance] (Phase 3.8). */
 export type LookMessage = [id: PlayerId, look: LookWire];
@@ -221,6 +256,8 @@ export interface WorldInit {
   snowmen?: SnowmanMessage[];
   /** Snowballs in flight right now (Phase 3.10); missing from older servers. */
   snowballs?: ThrownMessage[];
+  /** Team modes (Phase 3.16): the team totals so far, [aliens, zombies]; missing in Free-for-All. */
+  teamScores?: [aliens: number, zombies: number];
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -233,6 +270,12 @@ export interface HandshakeAuth {
   name?: string;
   /** Appearance (Phase 3.8). Missing or invalid: the server uses the default alien. Phase 3.12 adds the species (an 11-field LookWire; the 6-field Phase 3.8 form is still accepted, as an alien). */
   look?: LookWire;
+  /**
+   * The player's saved look of each species, [alien, zombie] (Phase 3.16): a team mode shows the look of
+   * the team's species without changing the other one. Missing or invalid: that species' look is the
+   * player's `look` if it is of that species, otherwise the species' default.
+   */
+  looks?: [alien: LookWire, zombie: LookWire];
   /**
    * Development and tests only (Phase 3.14): go straight into the running Free-for-All game of room
    * `quick` (created if needed; '' = room TESTS), skipping the lobby. Ignored unless the server runs
@@ -264,6 +307,8 @@ export interface ServerToClientEvents {
   'room:state': (room: RoomView | null) => void;
   'room:host': (change: HostChange) => void;
   'room:error': (error: RoomError) => void;
+  'ability:used': (msg: UsedMessage) => void;
+  'ability:ready': (readyInMs: number) => void;
 }
 
 export interface ClientToServerEvents {
@@ -284,6 +329,9 @@ export interface ClientToServerEvents {
   'round:loaded': (id: number) => void;
   'round:end': (ack: RoomAck) => void;
   'round:rematch': (ack: RoomAck) => void;
+  'room:team': (choice: TeamChoice, ack: RoomAck) => void;
+  'room:balance': (ack: RoomAck) => void;
+  'ability:special': (msg: SpecialPayload) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------

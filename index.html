@@ -47,6 +47,7 @@
       <!-- Rounds (Phase 3.15): mode, room, time left, your score and place, players in the game. -->
       <div id="round-bar" class="hud round-bar" hidden>
         <span class="rb-room"><b id="rb-mode">Free-for-All</b><span id="rb-code" class="rb-code"></span></span>
+        <span id="rb-teams" class="rb-teams" hidden title="Team knockouts"></span>
         <span id="rb-time" class="rb-time" role="timer" title="Time left in the round">5:00</span>
         <span class="rb-me" title="Your knockouts and your place in the room right now"><span class="score-star" aria-hidden="true">★</span><b id="rb-score">0</b><span id="rb-rank" class="rb-rank"></span></span>
         <span class="rb-players" title="Players in the game"><span aria-hidden="true">👥</span><b id="rb-players">1</b></span>
@@ -55,6 +56,16 @@
       <div id="round-count" class="round-count" aria-live="assertive" hidden></div>
 
       <div id="abilities" class="hud abilities" aria-label="Active power-ups" hidden></div>
+
+      <!-- Species abilities (Phase 3.16, team modes): your team, the primary (click) and the special (Q)
+           with their cooldowns. -->
+      <div id="kit" class="hud kit" aria-label="Your abilities" hidden>
+        <div id="kit-team" class="kit-team"></div>
+        <div class="kit-slots">
+          <div id="kit-primary" class="kit-slot"><span class="kit-icon"></span><span class="kit-cd" aria-hidden="true"></span><kbd>Click</kbd><span class="kit-name"></span><span class="kit-state"></span></div>
+          <div id="kit-special" class="kit-slot special"><span class="kit-icon"></span><span class="kit-cd" aria-hidden="true"></span><kbd>Q</kbd><span class="kit-name"></span><span class="kit-state"></span></div>
+        </div>
+      </div>
 
       <!-- Snowballs (Phase 3.10): count, the refill prompt near a supply point (also a button for
            touch and mouse), and a short notice above them. -->
@@ -81,6 +92,7 @@
         <table>
           <thead><tr><th>Player</th><th>Knockouts</th><th>Times knocked out</th></tr></thead>
           <tbody id="scoreboard-rows"></tbody>
+          <tbody id="scoreboard-team2" class="sb-team2" hidden></tbody>
         </table>
       </div>
 
@@ -88,7 +100,8 @@
         <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows: move</div>
         <div><kbd>Shift</kbd>: sprint · <kbd>Space</kbd>: jump</div>
         <div><b>Mouse</b>: look (click the game to capture) · <b>Wheel</b>: zoom</div>
-        <div><b>Click</b>: swing axe · tag a player to score</div>
+        <div id="help-primary"><b>Click</b>: swing axe · tag a player to score</div>
+        <div id="help-special" hidden><kbd>Q</kbd>: special ability</div>
         <div>Touch a floating <b>power-up</b> to collect it</div>
         <div><kbd>E</kbd> at a <b>snow pile</b>: snowballs · <b>Click</b>: throw</div>
         <div>Winter: click a <b>snowman</b> to knock it over</div>
@@ -248,6 +261,13 @@
                 <span id="lb-count" class="lb-count"></span>
               </div>
               <ul id="lb-members" class="lb-members"></ul>
+              <!-- Team modes (Phase 3.16): the two teams side by side, and team choices. -->
+              <div id="lb-teambar" class="lb-teambar" hidden>
+                <button type="button" id="lb-team-auto" class="cz-btn" title="Join whichever team has fewer players"><span aria-hidden="true">🎲</span> Auto-assign</button>
+                <button type="button" id="lb-balance" class="cz-btn" hidden title="Host: move players so the teams differ by one at most"><span aria-hidden="true">⚖️</span> Balance teams</button>
+                <span id="lb-team-hint" class="lb-team-hint" role="status"></span>
+              </div>
+              <div id="lb-teams" class="lb-teams" hidden></div>
             </div>
             <div class="lb-panel lb-roominfo">
               <div class="lb-room-top">
@@ -310,6 +330,7 @@
           <h2 id="rs-title" class="rs-title"></h2>
           <div id="rs-sub" class="rs-sub"></div>
           <img id="rs-art" class="rs-art" alt="" hidden />
+          <div id="rs-teams" class="rs-teams" hidden></div>
           <p id="rs-you" class="rs-you"></p>
           <ol id="rs-board" class="rs-board" aria-label="Final leaderboard"></ol>
           <div id="rs-meta" class="rs-meta"></div>

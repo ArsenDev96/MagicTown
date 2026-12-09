@@ -335,6 +335,66 @@ export const SOUNDS = {
     },
   }),
 
+  // --- Species abilities (Phase 3.16): playful, electronic for the aliens, comical for the zombies. --
+  pulse: def({
+    duration: 0.6, variants: 3, gain: 0.42, max: 4, range: 32, priority: 3,
+    render(ctx, out, v, r) {
+      // Energy Pulse: a quick rising "wub" charge, a square-wave zap sliding down, and a twinkle.
+      tone(ctx, out, 0, { type: 'sawtooth', freq: 140 + v * 12, freqTo: 520, glide: 0.2, gain: 0.16, attack: 0.03, hold: 0.12, decay: 0.05, vibrato: [24, 0.08] });
+      tone(ctx, out, 0.24, { type: 'square', freq: 1500 + r() * 200, freqTo: 260, glide: 0.16, gain: 0.2, attack: 0.002, hold: 0.04, decay: 0.12 });
+      tone(ctx, out, 0.24, { freq: 760, freqTo: 190, glide: 0.2, gain: 0.35, attack: 0.002, hold: 0.05, decay: 0.12 });
+      whoosh(ctx, out, 0.2, 900, 4200, 0.2, 0.25, r);
+      sparkle(ctx, out, 0.3, [88, 93, 96].map((m) => m + Math.floor(r() * 2)), 0.04, 0.12, r);
+    },
+  }),
+  swipe: def({
+    duration: 0.55, variants: 3, gain: 0.44, max: 4, range: 30, priority: 3,
+    render(ctx, out, v, r) {
+      // Zombie Swipe: a big lazy whoosh, a rubbery "bwoing" and a silly low grumble.
+      whoosh(ctx, out, 0.05, 260 + r() * 60, 1500 + r() * 300, 0.3, 0.85, r);
+      tone(ctx, out, 0.16, { type: 'triangle', freq: 210 + v * 15, freqTo: 95, glide: 0.22, gain: 0.45, attack: 0.01, hold: 0.06, decay: 0.16, vibrato: [13, 0.1] });
+      tone(ctx, out, 0.02, { type: 'sawtooth', freq: 92 + r() * 10, freqTo: 76, glide: 0.25, gain: 0.07, attack: 0.04, hold: 0.12, decay: 0.12, vibrato: [8, 0.06] });
+    },
+  }),
+  'teleport-out': def({
+    duration: 0.5, variants: 2, gain: 0.42, max: 3, range: 32, priority: 4,
+    render(ctx, out, _v, r) {
+      // Vanish: a bubbly arpeggio zipping up and a "fwip".
+      [72, 79, 84, 91, 96].forEach((m, i) => tone(ctx, out, i * 0.03, { type: 'square', freq: midiHz(m + Math.floor(r() * 2)), gain: 0.1, attack: 0.002, hold: 0.015, decay: 0.03 }));
+      tone(ctx, out, 0, { freq: 300, freqTo: 2400, glide: 0.16, gain: 0.3, attack: 0.005, hold: 0.05, decay: 0.06 });
+      whoosh(ctx, out, 0, 1200, 5000, 0.16, 0.3, r);
+    },
+  }),
+  'teleport-in': def({
+    duration: 0.65, variants: 2, gain: 0.44, max: 3, range: 32, priority: 4,
+    render(ctx, out, _v, r) {
+      // Arrival: a bright "pop" sliding down into place and a few sparkles.
+      tone(ctx, out, 0, { freq: 2200, freqTo: 520, glide: 0.12, gain: 0.32, attack: 0.002, hold: 0.03, decay: 0.08 });
+      tone(ctx, out, 0, { type: 'square', freq: 1046, gain: 0.08, attack: 0.002, hold: 0.02, decay: 0.04 });
+      noise(ctx, out, 0, { gain: 0.2, type: 'highpass', freq: 3000, decay: 0.03, offset: r() * 1.5 });
+      sparkle(ctx, out, 0.06, [91, 88, 96, 93], 0.05, 0.16, r);
+    },
+  }),
+  stomp: def({
+    duration: 0.8, variants: 2, gain: 0.5, max: 3, range: 38, priority: 4,
+    render(ctx, out, v, r) {
+      // Zombie Stomp: a springy "boing" up, a big cartoon "boomp" and a wobbly ring.
+      tone(ctx, out, 0, { type: 'triangle', freq: 150, freqTo: 420, glide: 0.18, gain: 0.25, attack: 0.01, hold: 0.12, decay: 0.08, vibrato: [14, 0.05] });
+      thump(ctx, out, 0.42, 120 + v * 8, 0.9, 0.12);
+      thump(ctx, out, 0.44, 70, 0.6, 0.16);
+      noise(ctx, out, 0.42, { gain: 0.35, type: 'lowpass', freq: 500, decay: 0.12, offset: r() * 1.5 });
+      tone(ctx, out, 0.45, { freq: 330, freqTo: 250, glide: 0.25, gain: 0.18, attack: 0.01, hold: 0.08, decay: 0.2, vibrato: [11, 0.08] });
+    },
+  }),
+  'special-ready': def({
+    duration: 0.4, variants: 1, gain: 0.3, max: 1, priority: 4, pitch: 0, vary: 0,
+    render(ctx, out) {
+      // The special (Q) is ready again: two soft, quick chimes.
+      bell(ctx, out, 0, midiHz(84), 0.3, 0.25, [[1, 1], [2.01, 0.2]]);
+      bell(ctx, out, 0.07, midiHz(91), 0.28, 0.25, [[1, 1], [2.01, 0.2]]);
+    },
+  }),
+
   // --- Rounds (Phase 3.15): countdown, start, final-time warnings, the end and the winners. ----
   'round-tick': def({
     duration: 0.45, variants: 1, gain: 0.42, max: 2, priority: 5, pitch: 0, vary: 0,

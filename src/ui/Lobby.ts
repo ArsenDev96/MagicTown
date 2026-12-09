@@ -6,12 +6,16 @@ import {
   parseRoomSettings,
   ROOM_CODE_LENGTH,
   startProblem,
+  type RoomMemberView,
   type RoomReply,
   type RoomSettings,
   type RoomView,
 } from '../../shared/rooms.ts';
 import { ROUND_DURATIONS, ROUND_TEST_DURATIONS, roundLabel, UNLIMITED } from '../../shared/rounds.ts';
+import { TEAM_IDS, TEAM_SPECIES } from '../../shared/abilities.ts';
+import type { TeamId } from '../../shared/modes.ts';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
+import { TEAM_ICON, TEAM_NAME } from './teamIcons';
 import type { RoomClient } from '../net/RoomClient';
 import { avatarKey, avatarSpec, type Figure, type PortraitStudio } from './Portraits';
 
@@ -208,7 +212,11 @@ class SettingsFields {
     this.steps[1].disabled = !this.enabled || s.maxPlayers >= mode.players.max;
     this.duration.value = String(s.roundSeconds);
     this.durationNote.textContent =
-      s.roundSeconds === UNLIMITED ? 'The round goes on until the host ends it.' : 'Most knockouts when the time runs out wins. Equal scores share the place.';
+      s.roundSeconds === UNLIMITED
+        ? 'The round goes on until the host ends it.'
+        : mode.rules.teams === 'two-teams'
+          ? 'The team with more knockouts when the time runs out wins. Equal totals are a draw.'
+          : 'Most knockouts when the time runs out wins. Equal scores share the place.';
     if (document.activeElement !== this.name) this.name.value = s.name;
     this.name.placeholder = placeholder;
   }
@@ -310,6 +318,8 @@ export class Lobby {
     $('lb-ready').addEventListener('click', () => void this.toggleReady());
     $('lb-start').addEventListener('click', () => void this.start(false));
     $('lb-solo').addEventListener('click', () => void this.start(true));
+    $('lb-team-auto').addEventListener('click', () => void this.chooseTeam('auto'));
+    $('lb-balance').addEventListener('click', () => void this.balanceTeams());
   }
 
   get visible(): boolean {
@@ -530,47 +540,133 @@ export class Lobby {
     $('lb-room-time').title = room.roundSeconds === UNLIMITED ? 'Unlimited round: it goes on until the host ends it' : `Round length: ${durationName(room.roundSeconds)}`;
     $('lb-count').textContent = `${room.members.length} / ${room.maxPlayers}`;
 
-    // Players, then open places.
+    // Players, then open places (team modes: the two teams side by side).
+    const teamMode = mode.rules.teams === 'two-teams';
     const list = $('lb-members');
-    const rows: HTMLElement[] = room.members.map((x) => {
-      const li = document.createElement('li');
-      li.className = 'lb-member';
-      li.dataset.id = String(x.id);
-      li.classList.toggle('me', x.id === room.you);
-      li.classList.toggle('host', x.host);
-      li.classList.toggle('ready', x.ready);
-      li.classList.toggle('away', !x.connected);
-      const av = document.createElement('img');
-      av.className = 'lb-member-av';
-      av.alt = '';
-      av.style.setProperty('--swatch', bodySwatch(x.body as Parameters<typeof bodySwatch>[0]));
-      this.avatar(av, sanitizeLook(x.look));
-      const main = document.createElement('div');
-      main.className = 'lb-member-main';
-      const name = document.createElement('span');
-      name.className = 'nick lb-member-name';
-      name.textContent = x.name;
-      name.title = x.name;
-      const sub = document.createElement('span');
-      sub.className = 'lb-member-sp';
-      sub.textContent = speciesLabel(x.species) + (x.id === room.you ? ' · you' : '');
-      main.append(name, sub);
-      const tags = document.createElement('div');
-      tags.className = 'lb-member-tags';
-      if (x.host) tags.append(badge('lb-host', '👑 Host'));
-      const state = !x.connected ? ['away', 'Reconnecting…'] : room.phase === 'playing' ? ['playing', 'In game'] : x.ready ? ['ready', '✓ Ready'] : ['', 'Not ready'];
-      tags.append(badge(`lb-pill ${state[0]}`, state[1]));
-      li.append(av, main, tags);
-      return li;
-    });
-    for (let i = room.members.length; i < room.maxPlayers; i++) {
+    list.hidden = teamMode;
+    $('lb-teambar').hidden = !teamMode;
+    $('lb-teams').hidden = !teamMode;
+    if (teamMode) this.renderTeams(room);
+    const rows: HTMLElement[] = (teamMode ? [] : room.members).map((x) => this.memberRow(room, x));
+    for (let i = teamMode ? room.maxPlayers : room.members.length; i < room.maxPlayers; i++) {
       const li = document.createElement('li');
       li.className = 'lb-member open';
       li.textContent = 'Open slot';
       rows.push(li);
     }
     list.replaceChildren(...rows);
+    this.renderRoomRest(room, mode, me, host, waiting, connected, ready);
+  }
 
+  /** One player in the room's list: portrait, nickname, species, host and ready state. */
+  private memberRow(room: RoomView, x: RoomMemberView): HTMLElement {
+    const li = document.createElement('li');
+    li.className = 'lb-member';
+    li.dataset.id = String(x.id);
+    li.classList.toggle('me', x.id === room.you);
+    li.classList.toggle('host', x.host);
+    li.classList.toggle('ready', x.ready);
+    li.classList.toggle('away', !x.connected);
+    const av = document.createElement('img');
+    av.className = 'lb-member-av';
+    av.alt = '';
+    av.style.setProperty('--swatch', bodySwatch(x.body as Parameters<typeof bodySwatch>[0]));
+    this.avatar(av, sanitizeLook(x.look));
+    const main = document.createElement('div');
+    main.className = 'lb-member-main';
+    const name = document.createElement('span');
+    name.className = 'nick lb-member-name';
+    name.textContent = x.name;
+    name.title = x.name;
+    const sub = document.createElement('span');
+    sub.className = 'lb-member-sp';
+    sub.textContent = speciesLabel(x.species) + (x.id === room.you ? ' · you' : '');
+    main.append(name, sub);
+    const tags = document.createElement('div');
+    tags.className = 'lb-member-tags';
+    if (x.host) tags.append(badge('lb-host', '👑 Host'));
+    const state = !x.connected ? ['away', 'Reconnecting…'] : room.phase === 'playing' ? ['playing', 'In game'] : x.ready ? ['ready', '✓ Ready'] : ['', 'Not ready'];
+    tags.append(badge(`lb-pill ${state[0]}`, state[1]));
+    li.append(av, main, tags);
+    return li;
+  }
+
+  /**
+   * Team modes (Phase 3.16): a column per team (icon, name, size, a Join button and its players), the
+   * Auto-assign and host Balance buttons, and a hint when a team is empty or the teams are uneven.
+   */
+  private renderTeams(room: RoomView): void {
+    const waiting = room.phase === 'waiting';
+    const me = room.members.find((x) => x.id === room.you);
+    const host = room.hostId === room.you;
+    const sizes = { aliens: 0, zombies: 0 } as Record<TeamId, number>;
+    for (const x of room.members) if (x.team) sizes[x.team]++;
+    const columns = TEAM_IDS.map((team) => {
+      const col = document.createElement('section');
+      col.className = `lb-team team-${team}`;
+      col.dataset.team = team;
+      col.classList.toggle('mine', me?.team === team);
+      const head = document.createElement('div');
+      head.className = 'lb-team-head';
+      const icon = document.createElement('span');
+      icon.className = 'lb-team-icon';
+      icon.innerHTML = TEAM_ICON[team];
+      const title = document.createElement('h3');
+      title.className = 'lb-team-name';
+      title.textContent = TEAM_NAME[team];
+      const count = document.createElement('span');
+      count.className = 'lb-team-count';
+      count.textContent = `${sizes[team]} player${sizes[team] === 1 ? '' : 's'}`;
+      const join = document.createElement('button');
+      join.type = 'button';
+      join.className = 'cz-btn lb-team-join';
+      join.dataset.team = team;
+      const mine = me?.team === team;
+      join.textContent = mine ? '✓ Your team' : `Join ${TEAM_NAME[team]}`;
+      join.disabled = mine || !waiting || this.busy;
+      join.title = mine ? `You play as ${speciesLabel(TEAM_SPECIES[team])}` : `Play as ${speciesLabel(TEAM_SPECIES[team])} (your saved ${TEAM_SPECIES[team]} look)`;
+      join.addEventListener('click', () => void this.chooseTeam(team));
+      head.append(icon, title, count, join);
+      const ul = document.createElement('ul');
+      ul.className = 'lb-team-list';
+      const members = room.members.filter((x) => x.team === team);
+      ul.append(...members.map((x) => this.memberRow(room, x)));
+      if (!members.length) {
+        const li = document.createElement('li');
+        li.className = 'lb-member open';
+        li.textContent = 'No players yet';
+        ul.append(li);
+      }
+      col.append(head, ul);
+      return col;
+    });
+    $('lb-teams').replaceChildren(...columns);
+    $<HTMLButtonElement>('lb-team-auto').disabled = !waiting;
+    const uneven = Math.abs(sizes.aliens - sizes.zombies) > 1;
+    const balance = $<HTMLButtonElement>('lb-balance');
+    balance.hidden = !host;
+    balance.disabled = !waiting || !uneven;
+    const hint = $('lb-team-hint');
+    const half = room.members.length / 2;
+    hint.textContent = !sizes.aliens || !sizes.zombies
+      ? 'Both teams need at least one player.'
+      : uneven
+        ? `Uneven teams (${sizes.aliens} vs ${sizes.zombies}): ${Math.ceil(half)} vs ${Math.floor(half)} is fairer.${host ? ' Press Balance teams.' : ''}`
+        : 'Teams look balanced.';
+    hint.classList.toggle('warn', !sizes.aliens || !sizes.zombies || uneven);
+  }
+
+  private async chooseTeam(choice: TeamId | 'auto'): Promise<void> {
+    const reply = await this.rooms.setTeam(choice);
+    if (!reply.ok) this.toast(reply.message);
+  }
+
+  private async balanceTeams(): Promise<void> {
+    const reply = await this.rooms.balance();
+    if (!reply.ok) this.toast(reply.message);
+  }
+
+  private renderRoomRest(room: RoomView, mode: (typeof MODES)[ModeId], me: RoomMemberView | undefined, host: boolean, waiting: boolean, connected: RoomMemberView[], ready: number): void {
     // Settings: the host changes them while waiting; everyone sees them.
     this.roomFields.setTestRounds(room.soloTesting);
     this.roomFields.setEnabled(host && waiting);
@@ -578,7 +674,9 @@ export class Lobby {
     $('lb-settings').dataset.host = String(host);
 
     // Status line, Ready, Start.
-    const problem = startProblem(mode, connected.length, ready, false, room.soloTesting);
+    const teams = mode.rules.teams === 'two-teams' ? { aliens: 0, zombies: 0 } as Record<TeamId, number> : null;
+    if (teams) for (const x of connected) if (x.team) teams[x.team]++;
+    const problem = startProblem(mode, connected.length, ready, false, room.soloTesting, teams);
     let status: string;
     if (room.phase === 'starting') status = 'Starting the game…';
     else if (room.phase === 'playing') status = room.round?.state === 'results' ? 'The round is over: results.' : 'A round is being played.';
@@ -733,6 +831,7 @@ export class Lobby {
     ready: { shown: boolean; pressed: boolean };
     solo: boolean;
     portraits: number;
+    teams: { shown: boolean; columns: { team: string; count: number; names: string[]; join: string; joinEnabled: boolean; mine: boolean }[]; hint: string; balance: { shown: boolean; enabled: boolean }; auto: boolean } ;
   } {
     const msg = (id: string) => ($(id).hidden ? '' : $(id).textContent ?? '');
     const start = $<HTMLButtonElement>('lb-start');
@@ -749,6 +848,23 @@ export class Lobby {
       ready: { shown: !ready.hidden, pressed: ready.getAttribute('aria-pressed') === 'true' },
       solo: !$('lb-solo').hidden,
       portraits: this.studio.rendered,
+      teams: {
+        shown: !$('lb-teams').hidden,
+        columns: [...$('lb-teams').querySelectorAll<HTMLElement>('.lb-team')].map((c) => {
+          const join = c.querySelector<HTMLButtonElement>('.lb-team-join')!;
+          return {
+            team: c.dataset.team ?? '',
+            count: c.querySelectorAll('.lb-member:not(.open)').length,
+            names: [...c.querySelectorAll('.lb-member-name')].map((n) => n.textContent ?? ''),
+            join: join.textContent ?? '',
+            joinEnabled: !join.disabled,
+            mine: c.classList.contains('mine'),
+          };
+        }),
+        hint: $('lb-team-hint').textContent ?? '',
+        balance: { shown: !$('lb-balance').hidden, enabled: !$<HTMLButtonElement>('lb-balance').disabled },
+        auto: !$<HTMLButtonElement>('lb-team-auto').disabled,
+      },
     };
   }
 }

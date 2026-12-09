@@ -1,3 +1,5 @@
+import type { PrimaryId, SpecialId } from '../../shared/abilities.ts';
+
 /**
  * Plain, serialisable player state. The controller writes it for the local
  * player; a character view only reads it. For multiplayer later, remote
@@ -45,6 +47,14 @@ export interface PlayerState {
    */
   snowballs: number;
   throwTime: number;
+  /**
+   * Species abilities (Phase 3.16): the primary ability (what a swing is without equipment: the axe,
+   * the Energy Pulse or the Zombie Swipe), the special ability being shown and seconds since it
+   * started (NO_SWING = none).
+   */
+  primary: PrimaryId;
+  special: SpecialId | null;
+  specialTime: number;
 }
 
 /** `swingTime` value meaning "no swing in progress". */
@@ -69,6 +79,9 @@ export function createPlayerState(id: string, x: number, y: number, z: number, y
     blaster: 0,
     snowballs: 0,
     throwTime: NO_SWING,
+    primary: 'axe',
+    special: null,
+    specialTime: NO_SWING,
   };
 }
 
@@ -92,5 +105,8 @@ export function serializePlayerState(s: PlayerState): PlayerState {
     blaster: s.blaster,
     snowballs: s.snowballs,
     throwTime: s.throwTime,
+    primary: s.primary,
+    special: s.special,
+    specialTime: s.specialTime,
   };
 }

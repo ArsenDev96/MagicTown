@@ -21,19 +21,31 @@
  * Scores of players who are not there when a round ends: a player whose page dropped keeps their
  * place and score for the reconnect window and is ranked with it (marked away); a player who left
  * the room, or whose window ran out, is not in the final standings.
+ *
+ * Teams (Phase 3.16): in a team mode every member has a team. Newcomers join the smaller team (equal:
+ * the aliens); in the waiting lobby each player can pick a team or "auto" (the smaller one), and the
+ * host can even the teams out. Switching a room to a team mode spreads everyone over both teams in
+ * join order; back to Free-for-All, teams go. A team keeps its members through rematches, reconnects
+ * and host changes; only the lobby changes them. Starting (and Play Again) needs a connected player on
+ * each team. The team decides the species: the member is shown with their saved look of that species
+ * (`looks`, from the handshake and every appearance change), never replacing their other look.
+ * Team totals come from the world; a round with teams ends with the totals and the winner (or a draw).
  */
 import { randomInt } from 'node:crypto';
-import { DEFAULT_LOOK, lookToWire, sanitizeLook, type LookWire } from '../shared/cosmetics.ts';
-import { MODES } from '../shared/modes.ts';
+import { TEAM_SPECIES } from '../shared/abilities.ts';
+import { DEFAULT_LOOK, DEFAULT_LOOKS, lookToWire, sanitizeLook, type LookWire, type SpeciesId } from '../shared/cosmetics.ts';
+import { MODES, type TeamId } from '../shared/modes.ts';
 import { nicknameKey, normalizeNickname, withSuffix } from '../shared/nickname.ts';
 import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   ROOM_STARTING_MS,
   defaultRoomSettings,
+  isTeamChoice,
   normalizeRoomCode,
   parseRoomSettings,
   roomErrorMessage,
+  smallerTeam,
   startProblem,
   type RoomErrorCode,
   type RoomPhase,
@@ -41,7 +53,7 @@ import {
   type RoomSettings,
   type RoomView,
 } from '../shared/rooms.ts';
-import { rankByScore, UNLIMITED, type RoundView } from '../shared/rounds.ts';
+import { rankByScore, teamWinner, UNLIMITED, type RoundView, type TeamResult } from '../shared/rounds.ts';
 import { Round, type RoundTiming } from './round.ts';
 import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig } from './world.ts';
 
@@ -53,6 +65,8 @@ export interface Conn {
   requested: string;
   /** Appearance sent with the handshake or changed since (null: none valid; a returning page keeps its previous one). */
   look: LookWire | null;
+  /** The page's saved look of each species (Phase 3.16; from the handshake and every change). */
+  looks: Partial<Record<SpeciesId, LookWire>>;
   /** Position to continue from if this page reconnects into a running game. */
   resume: [number, number, number, number] | null;
   member: Member | null;
@@ -74,6 +88,10 @@ export interface Member {
   /** Final name, unique within the room. */
   name: string;
   look: LookWire;
+  /** Saved look of each species (Phase 3.16): a team mode shows the one of the team's species. */
+  looks: Partial<Record<SpeciesId, LookWire>>;
+  /** Team modes (Phase 3.16): the member's team; null in Free-for-All. */
+  team: TeamId | null;
   ready: boolean;
   /** In the room's world (the game is running and this page is in it). */
   player: PlayerRecord | null;
@@ -98,6 +116,8 @@ export interface Room {
   round: Round | null;
   rounds: number;
   standings: Standing[] | null;
+  /** Team modes (Phase 3.16): the last round's team totals and winner (with `standings`). */
+  teamResult: TeamResult | null;
   /** The last start was a solo test start (a rematch may then be solo too). */
   solo: boolean;
 }
@@ -111,6 +131,7 @@ interface Standing {
   out: number;
   rank: number;
   away: boolean;
+  team: TeamId | null;
 }
 
 export interface LobbyOptions {
@@ -212,11 +233,61 @@ export class Lobby {
     if (!parsed.ok) return this.reply(conn, ack, { ok: false, code: parsed.error, message: parsed.message });
     const next = parsed.settings;
     if (!next.name) next.name = `${m.name}'s room`;
-    // A different game: everyone confirms again.
-    if (next.mode !== room.settings.mode) for (const x of room.members) x.ready = false;
+    // A different game: everyone confirms again (and, between team and no-team modes, teams change).
+    const changed = next.mode !== room.settings.mode;
+    if (changed) for (const x of room.members) x.ready = false;
     room.settings = next;
+    if (changed) this.setTeams(room);
     this.reply(conn, ack, { ok: true });
     this.broadcast(room);
+  }
+
+  /**
+   * Team selection (Phase 3.16), in a team mode's waiting lobby: a team, or `auto` (the smaller team,
+   * counting everyone else; equal: stays, or the aliens). Ready states are kept.
+   */
+  team(conn: Conn, raw: unknown, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (!this.teamMode(room)) return this.reply(conn, ack, error('no-teams'));
+    if (room.phase !== 'waiting') return this.reply(conn, ack, error('wrong-phase'));
+    if (!isTeamChoice(raw)) return this.reply(conn, ack, error('bad-settings'));
+    let team: TeamId;
+    if (raw === 'auto') {
+      const sizes = this.teamSizes(room, false, m);
+      team = sizes.aliens === sizes.zombies && m.team ? m.team : smallerTeam(sizes);
+    } else team = raw;
+    this.reply(conn, ack, { ok: true });
+    if (team === m.team) return;
+    m.team = team;
+    this.log(room, `${m.name} joined the ${team}${raw === 'auto' ? ' (auto)' : ''}`);
+    this.broadcast(room);
+  }
+
+  /**
+   * Host, in a team mode's waiting lobby (Phase 3.16): evens out the teams. Players move from the
+   * bigger team to the smaller one, most recently joined first, until the sizes differ by one at most.
+   */
+  balance(conn: Conn, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (room.host !== m) return this.reply(conn, ack, error('not-host'));
+    if (!this.teamMode(room)) return this.reply(conn, ack, error('no-teams'));
+    if (room.phase !== 'waiting') return this.reply(conn, ack, error('wrong-phase'));
+    this.reply(conn, ack, { ok: true });
+    let moved = 0;
+    for (;;) {
+      const sizes = this.teamSizes(room, false, null);
+      const big: TeamId = sizes.aliens > sizes.zombies ? 'aliens' : 'zombies';
+      if (Math.abs(sizes.aliens - sizes.zombies) <= 1) break;
+      const last = [...room.members].reverse().find((x) => x.team === big)!;
+      last.team = big === 'aliens' ? 'zombies' : 'aliens';
+      moved++;
+    }
+    this.log(room, `teams balanced by ${m.name} (${moved} moved)`);
+    if (moved) this.broadcast(room);
   }
 
   start(conn: Conn, raw: unknown, ack: unknown): void {
@@ -227,7 +298,7 @@ export class Lobby {
     if (room.phase !== 'waiting') return this.reply(conn, ack, error('wrong-phase'));
     const solo = !!raw && typeof raw === 'object' && (raw as { solo?: unknown }).solo === true;
     const connected = room.members.filter((x) => x.conn);
-    const problem = startProblem(MODES[room.settings.mode], connected.length, connected.filter((x) => x.ready).length, solo, this.opts.soloTesting);
+    const problem = startProblem(MODES[room.settings.mode], connected.length, connected.filter((x) => x.ready).length, solo, this.opts.soloTesting, this.teamSizes(room, true, null));
     if (problem) return this.reply(conn, ack, { ok: false, ...problem });
     room.phase = 'starting';
     room.solo = solo;
@@ -289,7 +360,7 @@ export class Lobby {
     const connected = room.members.filter((x) => x.conn).length;
     // Everyone is already in: readiness isn't asked again. Alone: only where solo starts are allowed.
     const solo = this.opts.soloTesting && connected === 1;
-    const problem = startProblem(MODES[room.settings.mode], connected, connected, solo, this.opts.soloTesting);
+    const problem = startProblem(MODES[room.settings.mode], connected, connected, solo, this.opts.soloTesting, this.teamSizes(room, true, null));
     if (problem) return this.reply(conn, ack, { ok: false, ...problem });
     room.solo = solo;
     this.log(room, `rematch (${m.name})`);
@@ -305,21 +376,31 @@ export class Lobby {
     round.ready(m);
   }
 
-  /** A validated appearance change: kept for the room's lobby, relayed in the game (rate-limited there). */
+  /**
+   * A validated appearance change: kept for the room's lobby, relayed in the game (rate-limited there).
+   * It is also the player's saved look of its species (Phase 3.16): in a team mode the player shows
+   * the look of their team's species, so a change of the other species' look is kept but not shown.
+   */
   look(conn: Conn, look: LookWire): void {
+    const species = sanitizeLook(look).species;
     const m = conn.member;
     if (!m) {
       conn.look = look;
+      conn.looks[species] = look;
       return;
     }
+    const before = this.lookOf(m);
+    const after = this.lookOf({ ...m, look, looks: { ...m.looks, [species]: look } });
     if (m.player && m.room.world) {
-      if (!m.room.world.look(m.player, look)) return;
+      if (!m.room.world.look(m.player, after)) return;
     } else if (!this.limit(conn)) {
       return;
     }
     conn.look = look;
-    const changed = look.some((v, i) => v !== m.look[i]);
+    conn.looks[species] = look;
     m.look = look;
+    m.looks[species] = look;
+    const changed = after.some((v, i) => v !== before[i]);
     // The lobby shows everyone's avatar. During the game nobody sees it: the next lobby state carries it.
     if (changed && m.room.phase !== 'playing') this.broadcast(m.room);
   }
@@ -377,6 +458,7 @@ export class Lobby {
     }
     if (conn.look) m.look = conn.look;
     else conn.look = m.look;
+    Object.assign(m.looks, conn.looks);
     clearTimeout(room.emptyTimer);
     room.emptyTimer = undefined;
     this.log(room, `${m.name} reconnected`);
@@ -447,7 +529,7 @@ export class Lobby {
     const room: Room = {
       code, settings: { ...settings }, phase: 'waiting', host: null, members: [], world: null, nextOrder: 0,
       createdAt: Date.now(), emptyTimer: undefined, startTimer: undefined, quick: false,
-      round: null, rounds: 0, standings: null, solo: false,
+      round: null, rounds: 0, standings: null, teamResult: null, solo: false,
     };
     this.rooms.set(code, room);
     return room;
@@ -469,6 +551,9 @@ export class Lobby {
     const m: Member = {
       room, id: this.opts.nextPlayerId(), order: room.nextOrder++, session: conn.session, conn,
       requested: conn.requested, name: this.pickName(room, conn.requested, null), look: conn.look ?? lookToWire(DEFAULT_LOOK),
+      looks: { ...conn.looks },
+      // Team modes: the smaller team (the suggestion; the player can change it in the lobby).
+      team: this.teamMode(room) ? smallerTeam(this.teamSizes(room, false, null)) : null,
       ready: false, player: null, expiry: undefined,
     };
     room.members.push(m);
@@ -529,13 +614,18 @@ export class Lobby {
 
   private afterChange(room: Room): void {
     if (room.phase === 'closed') return;
-    // Before the round begins, too few players left (a dropped page still counts while its place is kept).
+    // Before the round begins, too few players left, or (team modes) a team emptied (a dropped page
+    // still counts while its place is kept).
     const round = room.round;
     const min = MODES[room.settings.mode].players.min;
-    if (round && (round.state === 'loading' || round.state === 'countdown') && !room.solo && room.members.length < min) {
-      this.log(room, `round ${round.id} cancelled: players left`);
-      room.host?.conn?.socket.emit('room:error', error('not-enough-players', min));
-      round.cancel();
+    if (round && (round.state === 'loading' || round.state === 'countdown') && !room.solo) {
+      const sizes = this.teamSizes(room, false, null);
+      const problem = room.members.length < min ? error('not-enough-players', min) : this.teamMode(room) && (sizes.aliens === 0 || sizes.zombies === 0) ? error('empty-team') : null;
+      if (problem) {
+        this.log(room, `round ${round.id} cancelled: players left`);
+        room.host?.conn?.socket.emit('room:error', problem);
+        round.cancel();
+      }
     }
     if (room.members.some((x) => x.conn)) {
       clearTimeout(room.emptyTimer);
@@ -550,7 +640,7 @@ export class Lobby {
   private enterWorld(m: Member): void {
     const world = m.room.world;
     if (!world || !m.conn || m.player) return;
-    m.player = world.add({ id: m.id, name: m.name, session: m.session, look: m.look, socket: m.conn.socket, resume: m.conn.resume });
+    m.player = world.add({ id: m.id, name: m.name, session: m.session, look: this.lookOf(m), socket: m.conn.socket, resume: m.conn.resume, team: m.team });
     m.conn.resume = null; // only for the first entry after a reconnect
     m.room.round?.expect(m); // joined while the round is loading: the countdown waits for this page too
   }
@@ -561,10 +651,12 @@ export class Lobby {
     if (room.phase !== 'starting' || this.rooms.get(room.code) !== room) return;
     const connected = room.members.filter((x) => x.conn);
     const mode = MODES[room.settings.mode];
-    if (connected.length === 0 || (!solo && connected.length < mode.players.min)) {
+    const sizes = this.teamSizes(room, true, null);
+    const emptyTeam = this.teamMode(room) && !solo && (sizes.aliens === 0 || sizes.zombies === 0);
+    if (connected.length === 0 || (!solo && connected.length < mode.players.min) || emptyTeam) {
       room.phase = 'waiting';
       for (const x of room.members) x.ready = false;
-      room.host?.conn?.socket.emit('room:error', error('not-enough-players', mode.players.min));
+      room.host?.conn?.socket.emit('room:error', emptyTeam ? error('empty-team') : error('not-enough-players', mode.players.min));
       this.log(room, 'start cancelled: players left');
       this.broadcast(room);
       return;
@@ -613,9 +705,16 @@ export class Lobby {
     const list: Omit<Standing, 'rank'>[] = [];
     for (const m of room.members) {
       const s = m.player ? { ko: m.player.info.ko, out: m.player.info.out } : world?.reserved(m.session);
-      if (s) list.push({ member: m, name: m.name, look: m.look, score: s.ko, out: s.out, away: !m.conn });
+      if (s) list.push({ member: m, name: m.name, look: this.lookOf(m), score: s.ko, out: s.out, away: !m.conn, team: this.teamMode(room) ? m.team : null });
     }
     room.standings = rankByScore(list);
+    // Team modes (Phase 3.16): the totals the world kept (including knockouts of players who left).
+    if (world?.teamMode) {
+      const scores = { ...world.teamScores };
+      room.teamResult = { scores, winner: teamWinner(scores) };
+      this.log(room, `round ${round.id} ${round.outcome}: aliens ${scores.aliens}, zombies ${scores.zombies} (${room.teamResult.winner === 'draw' ? 'draw' : `${room.teamResult.winner} win`})`);
+      return;
+    }
     const top = room.standings.filter((x) => x.rank === 1);
     this.log(room, `round ${round.id} ${round.outcome}: ${top.length ? `${top.map((x) => x.name).join(' & ')} ${top.length > 1 ? 'share first place' : 'wins'} with ${top[0].score}` : 'no players'}`);
   }
@@ -640,6 +739,7 @@ export class Lobby {
     room.round?.dispose();
     room.round = null;
     room.standings = null;
+    room.teamResult = null;
     room.world?.dispose();
     room.world = null;
   }
@@ -679,8 +779,9 @@ export class Lobby {
       soloTesting: this.opts.soloTesting,
       round: room.round ? this.roundView(room, room.round) : null,
       members: room.members.map((x) => {
-        const look = sanitizeLook(x.look);
-        return { id: x.id, name: x.name, species: look.species, body: look.body, look: x.look, ready: x.ready, host: x === room.host, connected: !!x.conn };
+        const wire = this.lookOf(x);
+        const look = sanitizeLook(wire);
+        return { id: x.id, name: x.name, species: look.species, body: look.body, look: wire, ready: x.ready, host: x === room.host, connected: !!x.conn, team: this.teamMode(room) ? x.team : null };
       }),
     };
   }
@@ -689,8 +790,44 @@ export class Lobby {
     return {
       id: r.id, state: r.state, seconds: r.seconds, serverNow: Date.now(), goAt: r.goAt, endsAt: r.endsAt, endedAt: r.endedAt,
       outcome: r.outcome, waitingFor: r.waitingFor,
-      standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away })) ?? null,
+      standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away, team: x.team })) ?? null,
+      teams: room.teamResult ? { scores: { ...room.teamResult.scores }, winner: room.teamResult.winner } : null,
     };
+  }
+
+  // --- Teams (Phase 3.16) ---------------------------------------------------------------------
+
+  private teamMode(room: Room): boolean {
+    return MODES[room.settings.mode].rules.teams === 'two-teams';
+  }
+
+  /** Members per team: everyone (`connected` false: dropped pages too) except `skip`. */
+  private teamSizes(room: Room, connected: boolean, skip: Member | null): Record<TeamId, number> {
+    const sizes: Record<TeamId, number> = { aliens: 0, zombies: 0 };
+    for (const x of room.members) if (x !== skip && x.team && (!connected || x.conn)) sizes[x.team]++;
+    return sizes;
+  }
+
+  /**
+   * After a mode change: a team mode spreads everyone over both teams in join order (alternately,
+   * the smaller team first); Free-for-All has no teams.
+   */
+  private setTeams(room: Room): void {
+    const teams = this.teamMode(room);
+    for (const x of room.members) x.team = null;
+    if (!teams) return;
+    for (const x of room.members) x.team = smallerTeam(this.teamSizes(room, false, x));
+  }
+
+  /**
+   * The look a member is shown with: in a team mode the saved look of their team's species (or, if
+   * the page never sent one, their current look if it is that species, else the species' default);
+   * otherwise the look they chose.
+   */
+  private lookOf(m: Pick<Member, 'room' | 'team' | 'look' | 'looks'>): LookWire {
+    if (!m.team || !this.teamMode(m.room)) return m.look;
+    const species = TEAM_SPECIES[m.team];
+    return m.looks[species] ?? (sanitizeLook(m.look).species === species ? m.look : lookToWire(DEFAULT_LOOKS[species]));
   }
 
   /** The requested nickname, or with the lowest free suffix ("Anna 2", …) if someone in this room has it. */

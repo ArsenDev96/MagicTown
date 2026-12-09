@@ -1,6 +1,9 @@
 import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { wrapAngle, type MovedMessage, type PlayerId, type PlayerInfo, type RespawnMessage, type SwungMessage } from '../../shared/protocol';
 import { sanitizeLook, type Look } from '../../shared/cosmetics.ts';
+import { SPECIES_ABILITIES, TEAM_SPECIES, isTeamId, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
+import type { TeamId } from '../../shared/modes.ts';
+import { TEAM_ICON, TEAM_NAME } from '../ui/teamIcons';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
 import { PlayerCharacter } from '../character/PlayerCharacter';
 import { DEFAULT_TUNING, jumpPhysics } from '../character/PlayerController';
@@ -70,6 +73,8 @@ class RemotePlayer {
   readonly label = document.createElement('div');
   private readonly dot = document.createElement('i');
   private readonly nameText = document.createTextNode('');
+  /** Team icon in the label (Phase 3.16; hidden without a team). */
+  private readonly teamIcon = document.createElement('i');
 
   id: PlayerId = 0;
   seq = -1;
@@ -100,6 +105,11 @@ class RemotePlayer {
   /** Snowballs carried (Phase 3.10) and when the latest throw arrived (local s). */
   snow = 0;
   throwAt = -NO_SWING;
+  /** Team modes (Phase 3.16): team, abilities, and the special shown (local arrival time). */
+  team: TeamId | null = null;
+  primary: PrimaryId = 'axe';
+  specialKind: SpecialId | null = null;
+  specialAt = -NO_SWING;
 
   /** Label state (Phase 3.7): displayed at all, on screen last frame, behind an obstacle. */
   labelShown = false;
@@ -124,7 +134,9 @@ class RemotePlayer {
     const nick = document.createElement('b'); // nickname as a plain text node, never HTML
     nick.className = 'nick';
     nick.append(this.nameText);
-    inner.append(this.dot, nick);
+    this.teamIcon.className = 'team-icon';
+    this.teamIcon.hidden = true;
+    inner.append(this.teamIcon, this.dot, nick);
     this.label.append(inner);
   }
 
@@ -146,6 +158,9 @@ class RemotePlayer {
     }
     this.nameText.data = info.name;
     this.setLook(sanitizeLook(info.look));
+    this.setTeam(isTeamId(info.team) ? info.team : null);
+    this.specialKind = null;
+    this.specialAt = -NO_SWING;
     this.setTarget(info.x, info.z, info.yaw, info.vx, info.vz, now);
     const s = this.state;
     s.position.x = info.x;
@@ -165,6 +180,23 @@ class RemotePlayer {
   setLook(look: Look): void {
     this.character.setAppearance(look);
     this.dot.style.background = bodySwatch(look.body);
+  }
+
+  /**
+   * Team (Phase 3.16): the label's icon and colour (ally or opponent is set by RemotePlayers), the
+   * ground marker, and the team's primary ability. The player's own colours are kept.
+   */
+  setTeam(team: TeamId | null): void {
+    this.team = team;
+    this.primary = team ? SPECIES_ABILITIES[TEAM_SPECIES[team]].primary : 'axe';
+    this.teamIcon.hidden = !team;
+    if (team) {
+      this.teamIcon.innerHTML = TEAM_ICON[team];
+      this.teamIcon.title = TEAM_NAME[team];
+    }
+    this.label.classList.toggle('team-aliens', team === 'aliens');
+    this.label.classList.toggle('team-zombies', team === 'zombies');
+    this.character.setTeam(team);
   }
 
   /**
@@ -246,6 +278,7 @@ export class RemotePlayers {
       this.labelLayer.append(r.label);
     }
     r.reset(info, now, this.ground);
+    this.markAlly(r);
   }
 
   remove(id: PlayerId): void {
@@ -297,6 +330,11 @@ export class RemotePlayers {
     for (const r of this.players.values()) if (!r.down) visit(r);
   }
 
+  /** A remote player's displayed state (null if unknown): position and facing for effects. */
+  stateOf(id: PlayerId): PlayerState | null {
+    return this.players.get(id)?.state ?? null;
+  }
+
   /** Where a remote player is displayed (null if unknown). */
   positionOf(id: PlayerId): PlayerState['position'] | null {
     return this.players.get(id)?.state.position ?? null;
@@ -339,6 +377,52 @@ export class RemotePlayers {
   /** A remote player changed their appearance (Phase 3.8). The label eases to its new height. */
   setLook(id: PlayerId, look: Look): void {
     this.players.get(id)?.setLook(look);
+  }
+
+  /** Our own team (Phase 3.16): labels say whether each player is a team mate or an opponent. */
+  setMyTeam(team: TeamId | null): void {
+    this.myTeam = team;
+    for (const r of this.players.values()) this.markAlly(r);
+  }
+
+  private myTeam: TeamId | null = null;
+
+  private markAlly(r: RemotePlayer): void {
+    r.label.classList.toggle('ally', !!r.team && r.team === this.myTeam);
+    r.label.classList.toggle('foe', !!r.team && !!this.myTeam && r.team !== this.myTeam);
+  }
+
+  /**
+   * A remote player used a special ability (Phase 3.16): the animation starts now; a Teleport moves
+   * them at once to (x, y, z) (no glide across the map). Returns false for an unknown player.
+   */
+  applySpecial(id: PlayerId, kind: SpecialId, x: number, y: number, z: number, now: number): boolean {
+    const r = this.players.get(id);
+    if (!r || r.down) return false;
+    r.specialKind = kind;
+    r.specialAt = now;
+    r.protectUntil = 0;
+    if (kind === 'teleport') {
+      r.setTarget(x, z, r.tyaw, 0, 0, now);
+      const s = r.state;
+      s.position.x = x;
+      s.position.z = z;
+      s.position.y = y;
+      s.velocity.x = s.velocity.z = 0;
+      r.ty = y;
+      r.tvy = 0;
+      r.yOff = 0;
+      s.airborne = false;
+      s.vy = 0;
+      r.resetLabel();
+    }
+    return true;
+  }
+
+  /** A remote player's team and primary (tests, effects). */
+  kitOf(id: PlayerId): { team: TeamId | null; primary: PrimaryId } | null {
+    const r = this.players.get(id);
+    return r ? { team: r.team, primary: r.primary } : null;
   }
 
   /** Snowballs (Phase 3.10): a remote player's count changed (refill, or the server's word). */
@@ -475,6 +559,9 @@ export class RemotePlayers {
       s.blaster = Math.max(0, u[3] - now);
       s.snowballs = r.snow;
       s.throwTime = Math.min(now - r.throwAt, NO_SWING);
+      s.primary = r.primary;
+      s.special = r.specialKind;
+      s.specialTime = Math.min(now - r.specialAt, NO_SWING);
       r.updateLabelLift(now);
       r.character.update(s, dt);
       r.effects.update(s, u[0] - now, u[1] - now, u[2] - now, now);
@@ -550,7 +637,7 @@ export class RemotePlayers {
   }
 
   /** Debug/test view of the remote players. */
-  describe(): { id: PlayerId; name: string; look: Look; accessoryTop: number; x: number; y: number; z: number; yaw: number; speed: number; anim: string; label: boolean; labelOpacity: number; labelScale: number; labelHeight: number; swingSeq: number; swingTime: number; down: boolean; visible: boolean; protectTime: number; airborne: boolean; vy: number; abilities: number[]; effects: { bubble: boolean; badges: number }; accessory: string; flaming: boolean; snow: number }[] {
+  describe(): { id: PlayerId; name: string; look: Look; accessoryTop: number; x: number; y: number; z: number; yaw: number; speed: number; anim: string; label: boolean; labelOpacity: number; labelScale: number; labelHeight: number; swingSeq: number; swingTime: number; down: boolean; visible: boolean; protectTime: number; airborne: boolean; vy: number; abilities: number[]; effects: { bubble: boolean; badges: number }; accessory: string; flaming: boolean; snow: number; team: TeamId | null; primary: PrimaryId; special: SpecialId | null; specialTime: number; marker: boolean; ally: boolean; foe: boolean }[] {
     return [...this.players.values()].map((r) => ({
       id: r.id,
       name: r.label.textContent ?? '',
@@ -578,6 +665,13 @@ export class RemotePlayers {
       accessory: r.character.accessory,
       flaming: r.flame.level > 0.5,
       snow: r.snow,
+      team: r.team,
+      primary: r.primary,
+      special: r.specialKind,
+      specialTime: r.state.specialTime,
+      marker: r.character.teamShown,
+      ally: r.label.classList.contains('ally'),
+      foe: r.label.classList.contains('foe'),
     }));
   }
 }

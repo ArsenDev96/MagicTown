@@ -1,9 +1,11 @@
-# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds)
+# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds, 3.16 Aliens vs. Zombies team mode and species abilities)
 
 A lightweight 3D browser experience: play as a one-eyed alien or a friendly zombie in an existing
 low-poly town with a third-person camera. Players meet in rooms: one creates a room in the
-lobby and the others join with its five-character code (Phase 3.14). Every character carries a
-little woodcutter axe; tag other players with a swing to score in a friendly knockout game.
+lobby and the others join with its five-character code (Phase 3.14). In Free-for-All every
+character carries a little woodcutter axe; tag other players with a swing to score in a friendly
+knockout game. In **Aliens vs. Zombies** (Phase 3.16) two teams play with their species' own
+powers: Energy Pulse and Teleport for the aliens, Zombie Swipe and Zombie Stomp for the zombies.
 
 Until Phase 3.11 the game was called **Koreez Town**, with the Koreez mascot as its only
 character. The sections for those phases keep the old names. The repository name is
@@ -13,8 +15,9 @@ preferences and tools keep working (see Phase 3.12).
 > **Experimental branch.** Aliens vs. Zombies (Phases 3.12–3.14) lives on the
 > `feature/aliens-vs-zombies` branch and **has not been merged into `main`**. `main` stays at
 > commit `d1c562d` (Phase 3.11, Koreez Town). The visual approval of the refined characters and
-> a weak-GPU check are still pending (see Phase 3.12.1). The game modes and lobby (Phases
-> 3.13–3.14) are waiting for review.
+> a weak-GPU check are still pending (see Phase 3.12.1). Phases 3.13–3.15 are committed on the
+> branch (`d2a216a`, `57aa285`). Phase 3.16 (Aliens vs. Zombies team mode) is **not committed**:
+> it is waiting for gameplay and visual review.
 
 Stack: **Vite + TypeScript + Three.js + plain HTML/CSS** in the browser, and a minimal
 **Node.js + Socket.IO** server (in-memory only). No frameworks, physics engines,
@@ -80,8 +83,9 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 | Input | Action |
 |---|---|
 | Welcome screen | Choose a species (Alien or Zombie; drag a preview to rotate it), dress it (costumes, colours, items), type a nickname, then `Enter` or **Choose game mode ›** (all remembered) |
-| Lobby: game modes | **Create room ›** on the Free-for-All card, or **Join with a code**; **Edit character** goes back to the welcome screen |
+| Lobby: game modes | **Create room ›** on the Free-for-All or Aliens vs. Zombies card, or **Join with a code**; **Edit character** goes back to the welcome screen |
 | Lobby: a room | **Copy** (the code), **Ready**, **Customize**, **Leave room**; the host also changes the settings and presses **Start game** |
+| Lobby: Aliens vs. Zombies | **Join Aliens** / **Join Zombies**, **Auto-assign** (the smaller team); the host also has **Balance teams** |
 | `W A S D` / arrow keys | Move (camera-relative) |
 | Hold `Shift` | Sprint |
 | `Space` | Jump (one per press; holding doesn't repeat) |
@@ -90,7 +94,8 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 | `Esc` | Release the mouse and show the pause menu: **Back to the game** / **Customize character** / **Leave room**; the host also has **End game: everyone back to the lobby** |
 | **Room ABCDE** (top right) | Show the pause menu with the room actions (also on touch screens) |
 | `C` (or **Customize**, top right) | Change your appearance during the game (**⇄ Change species** switches species); **Apply** shows it to everyone, **Cancel** / `Esc` keeps the old one |
-| Left click (captured) | Swing the axe; hitting a player in front of you tags them. With a Flame Blaster: puff the flame. Carrying snowballs: throw one |
+| Left click (captured) | Swing the axe; hitting a player in front of you tags them. In Aliens vs. Zombies: **Energy Pulse** (aliens) or **Zombie Swipe** (zombies). With a Flame Blaster: puff the flame. Carrying snowballs: throw one |
+| `Q` | Aliens vs. Zombies only: **Teleport** (aliens, a short hop where the camera looks; 6 s cooldown) or **Zombie Stomp** (zombies, a ground ring that tags nearby opponents; 8 s cooldown) |
 | `E` near a snow pile / supply crate | Refill to 5 snowballs (or click/tap the prompt) |
 | Hold `Tab` | Scoreboard |
 | Touch a floating power-up | Collect it (Speed Boost, Super Jump, Protection Shield or Mystery Box) |
@@ -128,7 +133,8 @@ public/models/town-optimized.glb  same scene, textures re-encoded as KTX2 (Phase
 shared/protocol.ts            multiplayer events, message types, limits, payload validation (client + server)
 shared/modes.ts               game modes: players, round length, power-ups, rules, teams, availability (Phase 3.13)
 shared/rooms.ts               room codes, settings validation, phases, room views, error codes and messages, start rules (Phase 3.14)
-shared/rounds.ts              round lengths, round states and view, ranking (shared first places), clock formatting (Phase 3.15)
+shared/rounds.ts              round lengths, round states and view, ranking (shared first places), clock formatting (Phase 3.15); team results (Phase 3.16)
+shared/abilities.ts           species abilities: primaries, Teleport, Stomp, balance values, team → species → abilities, payload validation (client + server; Phase 3.16)
 shared/nickname.ts            nickname rules: validation, normalisation, duplicate key, suffixes (client + server)
 shared/cosmetics.ts           appearance registry: species, slots, collections, items, costume presets, validation (client + server)
 shared/snowmen.ts             snowman spots, collapse/rebuild timings, click reach, id validation (client + server; Phase 3.9.5)
@@ -154,6 +160,8 @@ src/fx/StarBursts.ts          pooled cartoon star effect shown when someone is t
 src/fx/Collectibles.ts        power-ups lying in the town: shared meshes, local animation, pickup burst (Phase 3.5)
 src/fx/AbilityEffects.ts      shield bubble and ability badges on characters (Phase 3.5)
 src/fx/powerupArt.ts          power-up colours, names and icon shapes (3D, sprites and HUD)
+src/fx/SpeciesFx.ts           pooled ability effects: Energy Pulse, Zombie Swipe, Teleport, Zombie Stomp (rings + one particle system; Phase 3.16)
+src/fx/speciesArt.ts          team colours, the energy orb, ring geometries, the team ground marker (Phase 3.16)
 src/core/                     renderer wrapper, quality presets, Auto controller, FPS/perf sampler
 src/world/Town.ts             GLB loading, model stats, collider + ground extraction
 src/world/Heightfield.ts      walkable-ground height grid (rasterised once at load)
@@ -174,7 +182,8 @@ src/ui/Welcome.ts             welcome + customization screen: species step, nick
 src/ui/CharacterPreview.ts    rotating 3D previews on that screen (one per species card, one for customizing), drawn by the game's renderer (Phases 3.8, 3.12)
 src/ui/Lobby.ts               the lobby: mode cards, Create room, Join with a code, the room's waiting lobby (Phases 3.13–3.14)
 src/ui/Portraits.ts           still pictures of characters (mode cards, avatars), drawn once by the game's renderer (Phase 3.14)
-src/ui/RoundUi.ts             the round on screen: top bar (time, score, place), countdown, warnings, results card, round sounds (Phase 3.15)
+src/ui/RoundUi.ts             the round on screen: top bar (time, score, place), countdown, warnings, results card, round sounds (Phase 3.15); team totals and team results (Phase 3.16)
+src/ui/teamIcons.ts           team and ability icons (SVG), team names and badges (Phase 3.16)
 src/ui/SettingToggle.ts       Winter and Evening Mode switches: settings checkbox, welcome and pause-menu buttons, kept in step (Phases 3.9, 3.9.4)
 src/ui/Hud.ts                 title, loader, quality selector, connection status, score, scoreboard,
                               knockout countdown, feed, FPS panel, help
@@ -3808,6 +3817,352 @@ Two runs failed because of how they were run, not because of the game, and were 
   host can only return to the lobby.
 - Rounds, like rooms, are kept in memory: a server restart ends them.
 
+## Phase 3.16 — Aliens vs. Zombies team mode and species abilities
+
+**Aliens vs. Zombies** is now playable. Two teams, the **Aliens** and the **Zombies**, play a timed
+round. Every knockout counts for the player and for their team, and team mates can't tag each
+other. When the time runs out, the team with more knockouts wins; equal totals are a **draw**.
+
+Each species has its own powers instead of the axe:
+- **Aliens:** **Energy Pulse** on the left click and **Teleport** on `Q`.
+- **Zombies:** **Zombie Swipe** on the left click and **Zombie Stomp** on `Q`.
+
+The mode reuses the rooms, countdown, round controller, timer, results and rematch of Phases
+3.13–3.15. **Free-for-All is unchanged**: the axe, its timing and the equipment priority are the
+same. Infection is still **Coming soon**. **Status: waiting for gameplay and visual review (not
+committed).**
+
+![The team lobby: two team columns with portraits, sizes and ready states, and the balance hint](docs/screenshots/phase3/team-mode/01-team-selection-lobby.png)
+
+### Rules
+
+| | Aliens vs. Zombies |
+|---|---|
+| Players | 2–16 (8 by default) |
+| Teams | Aliens and Zombies; at least one connected player on each to start |
+| Round length | as in Free-for-All: 1, 3, **5** (default), 10 or 15 min, or Unlimited |
+| Scoring | every knockout: +1 for the player, +1 for their team; the team total stays if that player leaves |
+| Friendly tagging | **none**, by any means: primary ability, Stomp, Flame Blaster, snowballs |
+| Respawn | automatic, 3 s, at the usual spawn points (no team sides) |
+| Winner | the higher team total; equal totals are a draw |
+| Joining mid-round | not allowed (`joinInProgress: false`); a dropped player can return within 30 s |
+| Power-ups, snowballs, snowmen | as in Free-for-All |
+
+### Team selection (lobby)
+
+- When the host switches a room to Aliens vs. Zombies, everyone is spread over both teams in
+  join order. A newcomer joins the smaller team; on equal sizes, the Aliens.
+- The waiting room shows **two team columns** instead of the player list. Each column has the
+  team's icon, its name, its size, a **Join** button and the members' portraits, nicknames,
+  species, host badge and ready state. Your own team is marked **✓ Your team**.
+- **Auto-assign** puts you on the smaller team, or keeps your team if the sizes are equal.
+- A hint under the buttons:
+  - with an empty team: "Both teams need at least one player.";
+  - with uneven teams: "Uneven teams (3 vs 1): 2 vs 2 is fairer. Press Balance teams.";
+  - otherwise: "Teams look balanced.".
+- **Balance teams** (host only, enabled when the sizes differ by two or more) moves the most
+  recently joined players from the bigger team to the smaller one until they differ by one at
+  most.
+- Players can change team freely before the start. **Start game** is refused while a team has
+  no connected player (`empty-team`). The lobby explains why the button is disabled.
+- **Teams stay** through rematches, reconnects and **Return to lobby**. Switching back to
+  Free-for-All removes them.
+
+![A guest's view of the waiting room: the zombie team, ready states, the team-mode hint](docs/screenshots/phase3/team-mode/02-teams-waiting-room.png)
+
+### The team decides the species; customization is kept
+
+Each player keeps a **saved look for each species** (Phase 3.12). In Aliens vs. Zombies the
+server shows a player with their saved look **of their team's species**. The page sends both
+saved looks once, in the handshake (`looks`). An Alien player who joins the Zombies appears as
+their own customized zombie, not as a default one, and their alien look isn't changed.
+**Customize** during a team game edits the look of the team's species; the other species' look
+is kept. Body colours are not forced to the team colour: teams are shown with icons, labels and
+markers instead (below). Back in Free-for-All, everyone is shown with the look they chose on the
+welcome screen.
+
+### Abilities
+
+| | **Energy Pulse** (Aliens, click) | **Zombie Swipe** (Zombies, click) | Axe (Free-for-All, unchanged) |
+|---|---|---|---|
+| Reach | 2.6 m | 2.0 m | 1.7 m |
+| Cone (half-angle) | 38° (narrow) | 100° (very wide, reaches a little behind) | 75° |
+| Height difference | 1.3 m | 1.2 m | 1.2 m |
+| Moment of contact | 260 ms | 220 ms | 210 ms |
+| Animation | 520 ms | 480 ms | 420 ms |
+| Cooldown (page) / server minimum | 650 / 320 ms | 480 / 240 ms | 400 / 200 ms |
+
+| | **Teleport** (Aliens, `Q`) | **Zombie Stomp** (Zombies, `Q`) |
+|---|---|---|
+| Cooldown | 6 s (server clock) | 8 s (server clock) |
+| Effect | a hop of up to **7 m** where the camera looks, stopped before the first wall or solid object; at least 1.2 m (closer to a wall than that, nothing happens) | a bounce; when it lands (420 ms) a green ring tags **every opponent within 3.1 m** at about the same height (1.4 m) |
+| Height | up to 2.5 m higher (a step, a bench) or 6 m lower (off a low roof); never up a building | where the zombie stands |
+
+- **Energy Pulse.** Both hands push a glowing purple orb forward. Upright purple and blue
+  rings travel out in front, with sparkles, and an electronic "wub" sounds. Aliens hold the
+  small orb instead of the axe; it hovers and spins in the hand.
+- **Zombie Swipe.** The right arm stretches to 1.75× and sweeps a big arc, with a twist, a lean
+  and a little hop. The face goes wide-eyed and goofy. A flat green arc and green sparkles
+  appear, with a comical "whoosh-bonk". Nothing graphic: no claws, blood or wounds.
+- **Teleport.** The alien shrinks and spins away in a purple column of sparkles ("vwoop"), then
+  pops up at the destination with a stretch and a bounce ("bloop"). Everyone sees both ends.
+- **Zombie Stomp.** The zombie crouches, jumps and lands with a squint; an expanding green
+  ground ring and particles spread out, with a cartoon thump.
+- **Spawn protection** ends when the player uses an ability, as with a swing.
+- **All balance values live in one place**, [shared/abilities.ts](shared/abilities.ts)
+  (`PRIMARIES`, `TELEPORT`, `STOMP`); the browser and the server read the same file.
+
+![Energy Pulse: rings and sparkles, the team markers and the ability bar](docs/screenshots/phase3/team-mode/03-energy-pulse.png)
+![Teleport: the alien reappears; the Teleport cooldown runs on the ability bar](docs/screenshots/phase3/team-mode/04-teleport.png)
+![Zombie Swipe: the stretched arm, the green arc and sparkles](docs/screenshots/phase3/team-mode/05-zombie-swipe.png)
+![Zombie Stomp: the expanding ground ring](docs/screenshots/phase3/team-mode/06-zombie-stomp.png)
+
+### What the left click does (priority)
+
+Unchanged since Phase 3.10, and the same in every mode: the **Flame Blaster** while it lasts,
+otherwise a **snowball** while you carry any, otherwise the **primary ability** (the axe in
+Free-for-All, the team's ability in Aliens vs. Zombies). When the blaster runs out or the last
+snowball is thrown, the click is the primary ability again. The Flame Blaster keeps the axe's
+pace in every mode. `Q` (the special) is never replaced. Team mates are safe from flames and
+snowballs too.
+
+### Server authority
+
+The server decides everything; a page only asks and shows.
+
+- **Which abilities a player has** comes from the room's mode and the player's team
+  (`abilitiesFor`), never from the page. The primary is sent as the usual `player:swing`. The
+  server knows the player's ability and uses its reach, cone, timing and minimum interval.
+- **A special** (`ability:special`) is accepted only:
+  - in a team mode, during the active round;
+  - for a placed player who isn't knocked out;
+  - after the cooldown (server clock);
+  - with a new use counter, through the existing rate limit.
+
+  Everyone then gets `ability:used`, which carries the user's new cooldown. A refusal sends
+  `ability:ready` (the real time left) to the sender only, so the page's cooldown never drifts.
+  Malformed messages and repeats are ignored silently.
+- **Teleport destination.** The server can't see the map, so the page measures the hop. It casts
+  rays forward at three heights, stops before the first solid, finds the ground there, and
+  checks that a character fits. The server accepts the destination only within
+  7 m + 1.6 m slack of the last reported position and within the height limits, and inside the
+  world bounds (|x|, |z| ≤ 150). Then it moves the player there.
+- **Stomp.** It is resolved on the server 420 ms after `Q`. A zombie knocked out before it lands
+  tags nobody, and nor does a round that ends before it lands.
+- **Cooldowns survive a reconnect.** A player who drops and returns within 30 s finds the same
+  special cooldown, team and score.
+
+### Shared ability module (`shared/abilities.ts`)
+
+One small module, used by both sides, with no framework:
+
+- `PRIMARIES` (axe, energy-pulse, zombie-swipe), `SPECIALS`, `TELEPORT`, `STOMP`: the balance;
+- `SPECIES_ABILITIES` and `TEAM_SPECIES`: species → abilities, team → species;
+- `abilitiesFor(mode, team)`: a player's kit in a mode;
+- `parseSpecial`: the validated `ability:special` payload.
+
+Infection can reuse it as it is: its zombies and survivors are teams with species.
+
+On the page, the same ids drive everything:
+- the animation (`PlayerCharacter`: `pulsePose`, `swipePose`, `stompPose`, the teleport pop);
+- the held item (`PRIMARY_ITEM`: axe, orb or empty hand);
+- the sound (`GameAudio.swing(…, primary)` and `special()`);
+- the effects (`SpeciesFx`);
+- the ability bar (`Hud.setKit`) and its icons (`ABILITY_ICON`).
+
+### Team HUD and identification
+
+Teams are always shown by an **icon and text as well as colour**: a purple one-eyed alien icon
+and "Aliens", a green zombie icon and "Zombies".
+
+- **Round bar:** `Aliens (you) 1 ▲ vs Zombies 0`, then the time, your own score and place, and
+  the players, as in Phase 3.15. ▲ marks the leading team.
+- **Ability bar** (bottom right):
+  - your team and species ("Aliens · you are an Alien");
+  - the primary with its key and name. It shows **Snowballs** or **Flame Blaster** when the
+    click is taken by equipment;
+  - the special with its key, its name, and a **cooldown sweep** with the seconds left, or
+    **Ready**. A soft chime plays and the icon flashes when it becomes ready.
+
+  `Q` during the cooldown shows a hint instead ("Teleport ready in 4 s").
+- **Help panel:** the click and `Q` lines name your abilities.
+- **Name labels:** the team icon before the nickname, underlined in the team colour. The
+  underline is solid for team mates and dashed for opponents.
+- **Team marker:** a thin ring on the ground under every character, in the team colour.
+- **Scoreboard** (`Tab`): grouped by team, the leading team first. Each group has a heading
+  (icon, name, total knockouts), then its players.
+- **Lobby portraits** sit in the team columns. **Results** show team boxes, and rows carry
+  team badges.
+
+![The scoreboard grouped by team, with team totals](docs/screenshots/phase3/team-mode/07-team-scoreboard.png)
+![The cooldown on the ability bar after a refused Q](docs/screenshots/phase3/team-mode/08-cooldown-hud.png)
+
+### Team results
+
+The results card from Phase 3.15, for teams:
+
+- **The title:** "Zombies win!" or "It's a draw!". Under it, the score ("Zombies 2 – 1 Aliens")
+  or "Both teams scored 1 knockout.".
+- **The picture:** the winning team's top scorers (up to three), or each team's top scorer on a
+  draw.
+- **Two team boxes:** icon, name, "(your team)", total, and a **Winner** or **Draw** tag.
+- **Your line:** "Your team won! You scored 2 knockouts (top scorer on your team)." / "The
+  Aliens won this time. …" / "A draw! …".
+- **The rows,** grouped by team, winning team first. Each row has a medal for the in-team
+  rank, a portrait, the team badge, knockouts and times knocked out, with your row marked.
+- **Sound and confetti:** the winning team hears the victory fanfare and sees confetti. On a
+  draw everyone hears the shared-win fanfare, and there is no confetti.
+- **Play again** and **Return to lobby** (host) work as in Phase 3.15. The teams are kept.
+
+![Team victory](docs/screenshots/phase3/team-mode/09-team-victory.png)
+![A draw](docs/screenshots/phase3/team-mode/10-draw-results.png)
+
+### Protocol (`shared/protocol.ts`, `shared/rooms.ts`, `shared/rounds.ts`, `shared/abilities.ts`)
+
+| Event / field | Direction | Payload |
+|---|---|---|
+| `room:team` | client → server, ack | `'aliens'`, `'zombies'` or `'auto'`; waiting room of a team mode only (`no-teams` otherwise) |
+| `room:balance` | client → server (host), ack | — ; evens out the teams |
+| `ability:special` | client → server | `[counter, x, y, z]`: the Teleport destination (ignored for the Stomp) |
+| `ability:used` | server → everyone in the world | `[id, ability, x, y, z, readyInMs, ox, oy, oz]`: where it happens, the user's cooldown, where the user was |
+| `ability:ready` | server → the sender | ms until the special is ready, after a refusal |
+| `player:ko` | server → everyone | in team modes two more numbers: the team totals `[…, aliens, zombies]` |
+| `world:init.teamScores` | server → joining page | `[aliens, zombies]`, team modes only |
+| `PlayerInfo.team`, `.special` | server → everyone | the team, and ms until the special is ready (team modes only) |
+| `RoomMemberView.team` | in `room:state` | the member's team, or `null` |
+| `RoundView.teams` | in `room:state` | `{ scores: { aliens, zombies }, winner: 'aliens' \| 'zombies' \| 'draw' }` with the results |
+| `standings[].team` | in `room:state` | each player's team in the results |
+| `auth.looks` | handshake | `[alienLook, zombieLook]`: the saved look of each species |
+
+New room errors: `empty-team` ("Both teams need at least one player.") and `no-teams`. A
+`room:join` during an Aliens vs. Zombies round is refused with `in-progress`, as the mode's
+`joinInProgress` is off. Free-for-All messages are unchanged: no team fields, and `player:ko`
+keeps five elements.
+
+### Sound
+
+Six new synthesized cues, made like the others (no audio files), on the effects bus:
+- `pulse` (electronic wub);
+- `swipe` (whoosh and a rubbery bonk);
+- `teleport-out` and `teleport-in` (vwoop, bloop);
+- `stomp` (a cartoon thump with a springy tail);
+- `special-ready` (a soft two-note chime).
+
+Other players' abilities play at their position, like the axe. They are pre-rendered with the
+other short sounds, so the first use is never silent.
+
+### Performance
+
+- **Effects (`src/fx/SpeciesFx.ts`):** one pool of **14 ring meshes** (three shared
+  geometries: full ring, 140° arc, thin ring) and **one `Points` system of 320 particles** with
+  a single canvas sprite. Particles fade by darkening their colours with additive blending, so
+  there is no per-particle material. At most 15 draw calls, all of them pooled, so nothing is
+  created during play.
+- **Per character:** the alien's orb (two meshes, shared geometry and materials) replaces the
+  axe, the zombie holds nothing, and every character in a team mode gets one ground ring (one
+  shared geometry, two shared materials).
+- **No dynamic lights,** no shadows from the effects, no textures loaded, no new dependency.
+  The sounds are generated.
+- **Measured** on the HD 5450 PC during a Stomp, with two headless Chromes and the server on the
+  same machine, from the zombie's page with four players:
+  - 154–166 draw calls;
+  - 95 k triangles on Low and 161 k on Medium;
+  - 27 FPS on Low and 11 FPS on Medium.
+
+  These are the conditions of the test run, not a benchmark, and no Free-for-All baseline was
+  measured the same way.
+- **Server:** one timer per Stomp in flight and the same rate limit; no per-tick work.
+- **Bundle:** 1,199.9 kB (354.1 kB gzipped), +36.3 kB (+10.3 kB gzipped) over Phase 3.15. CSS
+  48.2 kB (+6.1 kB). Vite's 900 kB warning, as before.
+
+### Tests
+
+`tools/tests/team-mode.mjs` is new, with 153 checks. It runs against a server with
+`SOLO_TESTING=1` (the short test round lengths) and has two parts:
+
+1. **Protocol, with raw clients:**
+   - the mode's rules;
+   - team selection, auto-assign, balancing and the start conditions;
+   - the species look per team, with the saved looks independent;
+   - primaries (reach, cone, no friendly tag, team totals);
+   - Teleport (distance, height, cooldown, refusal) and Stomp (radius, team mates, cooldown);
+   - cooldowns over a reconnect;
+   - round completion (a 3–2 win), a rematch and a draw, host transfer;
+   - room isolation and refused late joiners;
+   - Free-for-All unchanged (axe, five-element `player:ko`, no team fields, no special).
+2. **Two real pages:**
+   - the team lobby, the HUD and team identification;
+   - each ability's animation, effect and sound;
+   - the cooldown display, the grouped scoreboard and the equipment priority (snowballs over
+     the primary, then back);
+   - the team victory, the rematch and draw;
+   - back to Free-for-All: own looks, axe, no team HUD.
+
+`--shots DIR` saves the ten screenshots above. Running it is described in
+[tools/tests/README.md](tools/tests/README.md).
+
+Run on 2026-12-09, HD 5450 PC (i5-7400), headless Chrome:
+
+| Suite | Result |
+|---|---|
+| `team-mode.mjs` (new), production build, Low (`SOLO_TESTING=1`) | **153/153**, no page errors |
+| `team-mode.mjs`, production build, Medium, `--shots` | **153/153** (the screenshot run) |
+| `team-mode.mjs`, dev server, Low | **153/153**, 108 s |
+| `rounds.mjs`, production build (`SOLO_TESTING=1`, `ROOM_CLEANUP_MS=4000`) | **149/149** |
+| `lobby.mjs` (adapted, see below), production build, same settings | **182/182**, 89 s (the first run was 181/182 because of an error in the suite's adaptation, since fixed; see below) |
+| `species.mjs`, production build | **34/34** |
+| `audio.mjs`, production build, Medium (`MAX_POWERUPS=46`) | **69/69** |
+| `snowballs.mjs`, production build, Medium (`MAX_POWERUPS=46`, `POWERUP_KINDS=shield,flame`) | **47/48** in both runs: "E refills to 5", a race in the check that `57aa285` has too (see below) |
+| `npm run build` | passes (client and server type checks, Vite build) |
+
+`winter-mode.mjs`, `atmosphere.mjs`, `snowmen.mjs` and `movement.mjs` were not run again for
+Phase 3.16. Its changes don't touch Winter or Evening Mode, snowmen, movement or collision.
+
+**`lobby.mjs`.** Phase 3.16 makes Aliens vs. Zombies playable, which the suite used to check was
+not the case. Those checks now expect what the spec asks for; Infection is still checked as
+before (details in [tools/tests/README.md](tools/tests/README.md)). It has two more checks
+(182).
+
+The first run failed one check: "every room state a page gets is its own room". The cause was
+the adaptation, not the server. The new "Aliens vs. Zombies can be created" check had used the
+suite's main host client. That put a state from a second room code into its history, and the
+isolation check later reads that whole history. The check now runs on a separate short-lived
+client, so the isolation check is as strict as before, and the re-run passed 182/182.
+
+**`snowballs.mjs`: "E refills to 5" (47/48).** The check reads the HUD text as soon as the
+page's snowball count reaches 5. The HUD is redrawn by the next frame, so when the read comes
+first it still shows "0 / 5". This is a race in the check, not a game fault:
+- in instrumented runs (a temporary copy of the suite), the count reached 5 within 40–130 ms of
+  `E`, with exactly one `snowball:refill` sent, and all sounds were already rendered;
+- the next checks pass (the other player sees 5; "full: E sends nothing more, count stays 5");
+- the committed Phase 3.15 build `57aa285` fails the same way: 1 of 6 runs (one normal, five
+  instrumented), with the same signature.
+
+On the Phase 3.16 build it failed more often in these runs: 4 of 7 (two normal, five
+instrumented). It passed whenever a long task (270–460 ms) came right after the refill. **Why
+the frequency differs is not established.** The refill path and the HUD update code are
+unchanged since `57aa285`. The assertion was left as it is.
+
+### Phase 3.16 limitations
+
+- **No team spawn sides.** Both teams respawn at the usual spawn points across the town. The map
+  is unchanged.
+- **No joining a running team round.** A new player waits for the next round in the lobby. A
+  dropped player can return within 30 s.
+- **The Teleport destination is measured by the page.** The server checks its distance and
+  height from the last reported position, and the world bounds, but it has no map. A modified
+  client could hop through a thin wall within 8.6 m. As with movement, collision is trusted to
+  the page (Phases 2–3.3).
+- **The Flame Blaster in a team game** is covered by the server checks (no friendly flames), but
+  not by the UI tests. The snowball priority is UI-tested.
+- **Editing the team look in the game** also saves it as the welcome screen's "last species"
+  look in `localStorage`. The other species' look is unaffected.
+- **Teams are not balanced automatically** during a round: a team that loses players plays on
+  short-handed. If a team is empty before GO, the round is cancelled, as with too few players.
+- **Abilities are not yet tuned by play.** The values are first guesses, in one file for tuning.
+- Infection is still configuration only ("Coming soon"). The ability module and the team
+  rooms are ready for it.
+
 ## Known limitations
 
 - Colliders are one oriented box per mesh. L-shaped or open structures (porch
@@ -3828,11 +4183,13 @@ Two runs failed because of how they were run, not because of the game, and were 
   it (e.g. Firefox with resist-fingerprinting) are handled by frame times alone.
 - `town-optimized.glb` must be regenerated if `town.glb` changes; see
   [tools/texture-optimization/README.md](tools/texture-optimization/README.md).
-- Rooms live in the server's memory only: a server restart ends every room and game. Only
-  Free-for-All can be played; Aliens vs. Zombies and Infection are configured but marked
-  "Coming soon" (see Phases 3.13–3.14).
-- Timed rounds (Phase 3.15) exist for Free-for-All only; the round timer on screen follows the
-  server's timestamps without latency measurement (see Phase 3.15 limitations).
+- Rooms live in the server's memory only: a server restart ends every room and game.
+  Free-for-All and Aliens vs. Zombies can be played; Infection is configured but marked
+  "Coming soon" (see Phases 3.13–3.14 and 3.16).
+- The round timer on screen follows the server's timestamps without latency measurement (see
+  Phase 3.15 limitations).
+- Aliens vs. Zombies has no team spawn sides and no joining mid-round, and the Teleport
+  destination is measured by the page (see Phase 3.16 limitations).
 
 ## Debug / profiling hooks
 

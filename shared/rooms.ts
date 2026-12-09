@@ -16,7 +16,7 @@
  */
 
 import type { LookWire } from './cosmetics.ts';
-import { DEFAULT_MODE, isModeId, MODES, type ModeDefinition, type ModeId } from './modes.ts';
+import { DEFAULT_MODE, isModeId, MODES, type ModeDefinition, type ModeId, type TeamId } from './modes.ts';
 import { isRoundDuration, ROUND_DURATIONS, roundLabel, type RoundView } from './rounds.ts';
 
 // --- Room codes ---------------------------------------------------------------------------
@@ -136,6 +136,18 @@ export interface RoomMemberView {
   host: boolean;
   /** false while the player's page is reconnecting (their place is kept for a moment). */
   connected: boolean;
+  /**
+   * Team modes (Phase 3.16): the player's team, which decides their species (`species` and `look`
+   * are already their saved look of that species). null in Free-for-All.
+   */
+  team: TeamId | null;
+}
+
+/** What a player asks for in the team selection (Phase 3.16): a team, or the smaller one. */
+export type TeamChoice = TeamId | 'auto';
+
+export function isTeamChoice(value: unknown): value is TeamChoice {
+  return value === 'aliens' || value === 'zombies' || value === 'auto';
 }
 
 /** What one player knows about their room (sent to each member on every change). */
@@ -180,6 +192,8 @@ export type RoomErrorCode =
   | 'mode-unavailable'
   | 'not-enough-players'
   | 'not-ready'
+  | 'empty-team'
+  | 'no-teams'
   | 'solo-disabled'
   | 'solo-only-alone'
   | 'too-many-rooms'
@@ -224,6 +238,10 @@ export function roomErrorMessage(code: RoomErrorCode, detail?: string | number):
       return `At least ${detail ?? ROOM_PLAYERS_MIN} players are needed to start.`;
     case 'not-ready':
       return 'Everyone must be ready to start.';
+    case 'empty-team':
+      return 'Both teams need at least one player.';
+    case 'no-teams':
+      return 'This mode has no teams.';
     case 'solo-disabled':
       return 'Solo starts are a development option and are off on this server.';
     case 'solo-only-alone':
@@ -243,8 +261,10 @@ export function roomErrorMessage(code: RoomErrorCode, detail?: string | number):
 
 /**
  * Why the game can't start (null: it can), from the host's point of view. Normal starts need the
- * mode's minimum of connected players, all of them ready. A solo start (testing servers only) needs
- * the host alone in the room. The server checks this itself; the lobby uses it to explain the button.
+ * mode's minimum of connected players, all of them ready, and in team modes (Phase 3.16) at least
+ * one connected player on each team (`teams`: connected players per team). A solo start (testing
+ * servers only) needs the host alone in the room. The server checks this itself; the lobby uses it
+ * to explain the button.
  */
 export function startProblem(
   mode: ModeDefinition,
@@ -252,6 +272,7 @@ export function startProblem(
   ready: number,
   solo: boolean,
   soloTesting: boolean,
+  teams: Record<TeamId, number> | null = null,
 ): RoomError | null {
   if (!mode.available) return err('mode-unavailable', mode.name);
   if (solo) {
@@ -260,8 +281,17 @@ export function startProblem(
     return null;
   }
   if (connected < mode.players.min) return err('not-enough-players', mode.players.min);
+  if (mode.rules.teams === 'two-teams' && teams && (teams.aliens < 1 || teams.zombies < 1)) return err('empty-team');
   if (ready < connected) return err('not-ready');
   return null;
+}
+
+/**
+ * Balanced teams (Phase 3.16): which team a newcomer should join given the current sizes: the
+ * smaller one; equal sizes go to the aliens (deterministic).
+ */
+export function smallerTeam(sizes: Record<TeamId, number>): TeamId {
+  return sizes.zombies < sizes.aliens ? 'zombies' : 'aliens';
 }
 
 const err = (code: RoomErrorCode, detail?: string | number): RoomError => ({ code, message: roomErrorMessage(code, detail) });

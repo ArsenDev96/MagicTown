@@ -1,6 +1,6 @@
 import type { Socket } from 'socket.io-client';
 import type { ClientToServerEvents, ServerToClientEvents } from '../../shared/protocol';
-import { roomErrorMessage, type HostChange, type RoomError, type RoomMemberView, type RoomReply, type RoomSettings, type RoomView } from '../../shared/rooms.ts';
+import { roomErrorMessage, type HostChange, type RoomError, type RoomMemberView, type RoomReply, type RoomSettings, type RoomView, type TeamChoice } from '../../shared/rooms.ts';
 
 /** A room request gets no answer within this long: reported as a timeout (ms). */
 const REQUEST_TIMEOUT_MS = 8000;
@@ -69,6 +69,16 @@ export class RoomClient {
 
   updateSettings(settings: Partial<RoomSettings>): Promise<RoomReply> {
     return this.request((ack) => this.socket.emit('room:settings', settings, ack));
+  }
+
+  /** Team modes (Phase 3.16): join a team, or 'auto' (the smaller one). Waiting lobby only. */
+  setTeam(choice: TeamChoice): Promise<RoomReply> {
+    return this.request((ack) => this.socket.emit('room:team', choice, ack));
+  }
+
+  /** Host, team modes: even out the teams. */
+  balance(): Promise<RoomReply> {
+    return this.request((ack) => this.socket.emit('room:balance', ack));
   }
 
   start(solo = false): Promise<RoomReply> {
