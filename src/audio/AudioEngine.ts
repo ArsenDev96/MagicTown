@@ -132,13 +132,14 @@ export class AudioEngine {
       this.state = 'failed';
       return;
     }
-    // The first trusted gesture starts audio (browsers block it before that).
+    // The first trusted gesture starts audio (browsers block it before that). The listeners stay
+    // (Phase 3.16.2): iOS Safari can suspend or "interrupt" a running context (a call, the lock
+    // screen, another app's audio), and only another gesture can resume it then. Once running they
+    // only check the state.
     const unlock = (e: Event) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || this.state === 'failed') return;
+      if (this.ctx && this.ctx.state === 'running' && this.state === 'running') return;
       this.unlock();
-      if (this.state === 'running' || this.state === 'failed') {
-        for (const t of UNLOCK_EVENTS) window.removeEventListener(t, unlock, true);
-      }
     };
     for (const t of UNLOCK_EVENTS) window.addEventListener(t, unlock, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => this.setHidden(document.hidden));
@@ -153,6 +154,13 @@ export class AudioEngine {
         this.ctx = new Ctor({ latencyHint: 'interactive' });
         this.build(this.ctx);
         this.ctx.onstatechange = () => this.syncState();
+        // Older WebKit unlocks output only when something plays inside the gesture: one silent sample.
+        try {
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+          src.connect(this.ctx.destination);
+          src.start(0);
+        } catch { /* not needed elsewhere */ }
       }
       if (this.ctx.state !== 'running' && !this.hidden) {
         this.state = 'starting';

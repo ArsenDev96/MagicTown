@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Aliens vs. Zombies",
+  "short_name": "AvZ",
+  "description": "A multiplayer browser game in a small town: aliens and zombies, rounds with friends.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#2a2140",
+  "background_color": "#1f1934",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

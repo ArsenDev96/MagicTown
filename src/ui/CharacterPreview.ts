@@ -72,6 +72,11 @@ export class CharacterPreview {
    * the same camera and scale for every character, for comparison screenshots. null = fit.
    */
   framingTop: number | null = null;
+  /**
+   * The scrolling box the stage sits in (Phase 3.16.2: the waiting lobby scrolls on phones): the
+   * preview is drawn only where that box shows the stage, and re-measured as it scrolls.
+   */
+  clipTo: HTMLElement | null = null;
 
   private yaw = HOME_YAW;
   private spin = 0;
@@ -131,6 +136,7 @@ export class CharacterPreview {
     this.resizeObserver = new ResizeObserver(this.onResize);
     this.resizeObserver.observe(stage);
     window.addEventListener('resize', this.onResize);
+    document.addEventListener('scroll', this.onResize, { capture: true, passive: true });
     this.measure();
   }
 
@@ -154,6 +160,7 @@ export class CharacterPreview {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     window.removeEventListener('resize', this.onResize);
+    document.removeEventListener('scroll', this.onResize, { capture: true });
     for (const o of this.owned) o.dispose();
     this.owned = [];
     this.scene?.clear();
@@ -258,10 +265,15 @@ export class CharacterPreview {
     this.backdrop!.uniforms.size.value.set(r.w, r.h);
     renderer.getSize(this.size);
     const y = this.size.y - (r.y + r.h);
+    // Only the part its scrolling box shows (the whole stage when there is none).
+    const c = this.clip;
+    const sx = Math.max(r.x, c.x), sy = Math.max(r.y, c.y);
+    const sw = Math.min(r.x + r.w, c.x + c.w) - sx, sh = Math.min(r.y + r.h, c.y + c.h) - sy;
+    if (sw < 1 || sh < 1) return;
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
     renderer.setScissorTest(true);
-    renderer.setScissor(r.x, y, r.w, r.h);
+    renderer.setScissor(sx, this.size.y - (sy + sh), sw, sh);
     renderer.setViewport(r.x, y, r.w, r.h);
     renderer.clearDepth();
     if (this.bgScene) renderer.render(this.bgScene, camera);
@@ -271,10 +283,15 @@ export class CharacterPreview {
     renderer.autoClear = autoClear;
   }
 
+  /** The visible part of `clipTo` in CSS px (the whole window without one). */
+  private clip = { x: -1e5, y: -1e5, w: 2e5, h: 2e5 };
+
   private measure(): void {
     if (!this.stage) return;
     const b = this.stage.getBoundingClientRect();
     this.rect = { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) };
+    const c = this.clipTo?.getBoundingClientRect();
+    this.clip = c ? { x: Math.round(c.left), y: Math.round(c.top), w: Math.round(c.width), h: Math.round(c.height) } : { x: -1e5, y: -1e5, w: 2e5, h: 2e5 };
   }
 
   private readonly onDown = (e: PointerEvent) => {

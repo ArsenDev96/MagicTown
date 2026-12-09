@@ -20,9 +20,13 @@
 
 html, body {
   margin: 0;
+  width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #cfe6f7;
+  /* Phase 3.16.3: the game's dark purple (the app's theme and splash colour), not a light blue: any
+     strip the canvas doesn't cover — a browser that letterboxes the page into the safe area, an
+     overscroll — reads as a frame around the game instead of an empty margin. */
+  background: #1f1934;
 }
 
 #app {
@@ -34,7 +38,12 @@ html, body {
 }
 #app.dragging { cursor: grabbing; }
 
+/* The canvas always fills the game area (Phase 3.16.3: by CSS, not the renderer's inline pixel size,
+   so a late or missed resize can never leave an uncovered strip); RenderContext matches its drawing
+   buffer and the camera's aspect to this size, so the scene is never stretched. */
 .scene-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -861,6 +870,7 @@ kbd {
   z-index: 6;
   width: min(520px, 92vw);
   max-height: calc(100vh - 120px);
+  max-height: calc(100dvh - 120px);
   overflow-y: auto;
   padding: 10px 12px;
 }
@@ -1080,7 +1090,7 @@ kbd {
   .lb-card-desc { display: none; }
   .lb-split, .lb-room { grid-template-columns: minmax(0, 1fr); overflow-y: auto; align-content: start; }
   .lb-mode-summary { display: none; }
-  .lb-players { max-height: 46vh; }
+  .lb-players { max-height: 46vh; max-height: 46dvh; }
   .lb-head { flex-wrap: wrap; }
 }
 @media (max-width: 520px) {
@@ -1237,12 +1247,15 @@ kbd {
 .rs-score { font-weight: 900; font-size: 17px; font-variant-numeric: tabular-nums; }
 .rs-score small { font-size: 11px; font-weight: 700; opacity: 0.6; }
 .rs-out { font-size: 12px; font-weight: 600; opacity: 0.6; font-variant-numeric: tabular-nums; min-width: 3.6em; text-align: right; }
-.rs-meta { margin-top: 8px; font-size: 12.5px; font-weight: 600; opacity: 0.7; }
-.rs-actions { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 12px; flex-wrap: wrap; }
+.rs-meta { order: 1; margin-top: 8px; font-size: 12.5px; font-weight: 600; opacity: 0.7; }
+/* Phase 3.16.3: header and board wrappers. Their children are the card's own items here; the round
+   details (inside the header) still come after the leaderboard. */
+.rs-main, .rs-head { display: contents; }
+.rs-actions { order: 2; display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 12px; flex-wrap: wrap; }
 .rs-spacer { flex: 1; }
 .rs-actions .play { min-width: 140px; }
 .rs-actions button:disabled { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.4); }
-.rs-wait { margin-top: 6px; font-size: 13px; font-weight: 700; opacity: 0.75; }
+.rs-wait { order: 3; margin-top: 6px; font-size: 13px; font-weight: 700; opacity: 0.75; }
 .rs-wait:empty { display: none; }
 
 /* Confetti: a few DOM pieces, transform and opacity only, once. */
@@ -1385,3 +1398,599 @@ kbd {
   .kit-slot { min-width: 0; }
   .kit-name { display: none; }
 }
+
+/* --- Phases 3.16.1–3.16.2: mode-first entry, the room's character panel, settings, touch controls,
+   the mobile HUD and responsive menus. Safe-area insets keep everything clear of notches and
+   rounded corners (viewport-fit=cover in index.html). Still no backdrop blur anywhere. ------------ */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+}
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+#app { -webkit-touch-callout: none; -webkit-user-select: none; }
+button, select, label, input[type='range'] { touch-action: manipulation; }
+.welcome, .lobby { padding-left: max(16px, var(--sal)); padding-right: max(16px, var(--sar)); padding-top: max(16px, var(--sat)); }
+.results { padding: max(16px, var(--sat)) max(16px, var(--sar)) max(16px, var(--sab)) max(16px, var(--sal)); }
+
+/* Entry (Phase 3.16.1): one card, nickname, Play and Settings. */
+.welcome[data-step='entry'] .cz { display: flex; align-items: center; justify-content: center; height: auto; max-height: 100%; }
+.welcome[data-step='entry'] .cz-foot { display: none; }
+.cz-entry {
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 22px 18px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.6), 0 16px 44px rgba(40, 30, 70, 0.34);
+}
+.cz-entry-brand { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
+.cz-entry-brand .logo-dot { transform: scale(2.3); margin: 16px 0 14px; }
+.cz-entry-brand .cz-title { margin: 0; font-size: 28px; }
+.cz-entry-brand .welcome-sub { margin: 2px 0 0; }
+.cz-entry-name .cz-name { padding: 0; }
+.cz-entry-actions { display: flex; gap: 10px; align-items: stretch; }
+.cz-entry-actions .play { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 10px 18px; }
+.cz-entry-settings { flex: none; justify-content: center; }
+.play-main { display: block; font-size: 19px; }
+.play-sub { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; opacity: 0.92; }
+
+/* The room's lobby (Phase 3.16.1): players on the left; your character above the room's info. */
+.lb-room { grid-template-areas: 'players me' 'players info'; grid-template-rows: auto minmax(0, 1fr); }
+.lb-room > .lb-players { grid-area: players; }
+.lb-room > .lb-me { grid-area: me; }
+.lb-room > .lb-roominfo { grid-area: info; }
+.lb-me { display: grid; grid-template-columns: 150px minmax(0, 1fr); min-height: 172px; border-radius: 22px; box-shadow: 0 10px 30px rgba(40, 30, 70, 0.26); }
+/* Transparent: the 3D preview is drawn under it (CharacterPreview). */
+.lb-me-stage-wrap { position: relative; min-height: 0; border-radius: 22px 0 0 22px; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.85); }
+.lb-me-stage { position: absolute; inset: 0; border-radius: inherit; cursor: grab; touch-action: pan-y; }
+.lb-me-stage.dragging { cursor: grabbing; }
+.lb-me-hint { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 1px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.75); font-size: 10.5px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.lb-me-info { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; border-radius: 0 22px 22px 0; background: rgba(255, 255, 255, 0.96); }
+.lb-me-head { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.lb-me-label { font-size: 15px; font-weight: 800; }
+.lb-me[data-species='alien'] .lb-me-label { color: #6a33c2; }
+.lb-me[data-species='zombie'] .lb-me-label { color: #3f7d29; }
+.lb-me-species { display: flex; gap: 8px; }
+.lb-sp-btn { flex: 1; min-height: 44px; padding: 8px 10px; border: 2px solid transparent; border-radius: 12px; background: #f1edf8; color: var(--ink); font: 800 15px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
+.lb-sp-btn:hover:not(:disabled) { background: #e8e1f5; }
+.lb-sp-btn[aria-checked='true'][data-species='alien'] { border-color: var(--alien); background: rgba(138, 79, 224, 0.14); }
+.lb-sp-btn[aria-checked='true'][data-species='zombie'] { border-color: #5aa83c; background: rgba(124, 195, 90, 0.2); }
+.lb-sp-btn:disabled { cursor: not-allowed; }
+.lb-sp-btn:disabled:not([aria-checked='true']) { opacity: 0.55; }
+.lb-me-note { margin: 0; font-size: 12.5px; line-height: 1.35; opacity: 0.7; }
+.lb-me-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.lb-ready:disabled { border-color: #cfc8dc; color: rgba(42, 33, 64, 0.45); background: #f7f5fb; cursor: not-allowed; }
+.lb-alt { background: #f1ebfd; color: #5d2aa8; }
+.lb-alt:hover { background: #e7dcfb; }
+.lb-join-mode { margin: -2px 0 4px; }
+.lb-card.last .lb-card-art::after { content: 'Last played'; position: absolute; top: 10px; right: 12px; padding: 3px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.92); font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; box-shadow: 0 1px 4px rgba(40, 30, 70, 0.15); }
+
+/* Settings (Phase 3.16.2): a centred card; a full-screen sheet on phones. */
+.settings-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, var(--sat)) max(16px, var(--sar)) max(16px, var(--sab)) max(16px, var(--sal));
+  background: rgba(32, 24, 58, 0.45);
+  cursor: default;
+  user-select: none;
+}
+.st-card { width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; border-radius: 22px; background: #fff; box-shadow: 0 18px 50px rgba(20, 14, 36, 0.35); overflow: hidden; animation: welcome-in 0.25s ease-out; }
+.st-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 20px; border-bottom: 1px solid rgba(42, 33, 64, 0.08); }
+.st-title { margin: 0; font-size: 20px; font-weight: 900; }
+.st-close { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: #efeaf7; color: var(--ink); font: 800 18px/1 system-ui, sans-serif; cursor: pointer; }
+.st-close:hover { background: #e6dff3; }
+.st-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 18px; }
+.st-sec { padding: 12px 0; border-bottom: 1px solid rgba(42, 33, 64, 0.07); }
+.st-sec:last-child { border-bottom: 0; }
+.st-sec h3 { margin: 0 0 8px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; }
+.st-sec h3 small { font-weight: 600; letter-spacing: 0; text-transform: none; }
+.st-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.st-seg-btn { flex: 1 1 0; min-width: 76px; min-height: 44px; padding: 8px 10px; border: 2px solid transparent; border-radius: 12px; background: #f1edf8; color: var(--ink); font: 800 14px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
+.st-seg-btn:hover { background: #e8e1f5; }
+.st-seg-btn[aria-checked='true'] { border-color: var(--alien); background: rgba(138, 79, 224, 0.12); }
+.st-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.st-row .cz-btn { min-height: 44px; }
+.st-note { margin: 8px 2px 0; font-size: 12.5px; line-height: 1.4; opacity: 0.68; }
+.st-slider { display: grid; grid-template-columns: 150px minmax(0, 1fr) 56px; align-items: center; gap: 10px; margin-top: 10px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.st-slider input { width: 100%; height: 30px; margin: 0; accent-color: var(--alien); cursor: pointer; }
+.st-slider output { text-align: right; font-variant-numeric: tabular-nums; opacity: 0.75; }
+.st-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.st-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--alien); }
+.st-audio .audio-panel { width: 100%; }
+.st-audio .audio-row { grid-template-columns: 110px minmax(0, 1fr) 44px; min-height: 36px; }
+.st-sec button:focus-visible { outline: 3px solid rgba(123, 92, 240, 0.55); outline-offset: 2px; }
+
+/* Touch controls (Phase 3.16.2): above the scene and the name labels, under the HUD panels, so a
+   touch on a HUD control goes to that control. The left side drives the joystick, the right side
+   turns the camera; the buttons sit on the right within thumb reach. */
+.touch { position: absolute; inset: 0; z-index: 1; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
+.touch::before {
+  /* Where the joystick is: a faint ring until a thumb lands (it then appears under the thumb). */
+  content: '';
+  position: absolute;
+  left: calc(var(--sal) + 34px);
+  bottom: calc(var(--sab) + 34px);
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.5);
+  box-shadow: 0 0 0 1px rgba(20, 14, 36, 0.12);
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.touch:has(.tc-stick.on)::before { opacity: 0; }
+.tc-stick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--r, 56px) * 2);
+  height: calc(var(--r, 56px) * 2);
+  margin: calc(var(--r, 56px) * -1) 0 0 calc(var(--r, 56px) * -1);
+  border-radius: 50%;
+  background: radial-gradient(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6), 0 2px 12px rgba(20, 14, 36, 0.25);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.tc-stick.on { opacity: 1; }
+.tc-knob { position: absolute; left: 50%; top: 50%; width: 46%; height: 46%; margin: -23% 0 0 -23%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff, #e6e0f4); box-shadow: 0 2px 8px rgba(20, 14, 36, 0.35); }
+.tc-top { position: absolute; top: calc(var(--sat) + 8px); left: calc(var(--sal) + 8px); display: flex; gap: 8px; pointer-events: none; }
+.tc-actions { position: absolute; right: calc(var(--sar) + 14px); bottom: calc(var(--sab) + 14px); width: 236px; height: 236px; pointer-events: none; }
+.tc-btn {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--ink);
+  box-shadow: 0 3px 10px rgba(20, 14, 36, 0.3), inset 0 -3px 0 rgba(42, 33, 64, 0.12);
+  font: 800 10px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+}
+.tc-ico { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; position: relative; }
+.tc-ico svg { width: 100%; height: 100%; }
+.tc-ico .snowball-icon { width: 34px; height: 34px; }
+.tc-label { max-width: 92%; overflow: hidden; font-size: 9.5px; letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; position: relative; }
+.tc-btn.hit { animation: tc-hit 0.18s ease-out; }
+@keyframes tc-hit { 50% { transform: scale(0.9); } }
+.tc-top .tc-btn { position: relative; width: 46px; height: 46px; border-radius: 14px; }
+.tc-top .tc-label { display: none; }
+.tc-board[aria-pressed='true'] { background: #ffd95e; }
+.tc-primary { right: 0; bottom: 0; width: 92px; height: 92px; background: linear-gradient(#ffb28c, #f08a6e); color: #fff; box-shadow: 0 4px 12px rgba(20, 14, 36, 0.32), inset 0 -4px 0 rgba(150, 50, 40, 0.25); }
+.tc-primary .tc-ico { width: 40px; height: 40px; }
+.tc-primary .tc-label { font-size: 11px; }
+.tc-primary[data-kind='snowball'] { background: linear-gradient(#f4f9ff, #bcd3f1); color: var(--ink); }
+.tc-primary[data-kind='blaster'] { background: linear-gradient(#ffd36b, #ff8a3d); }
+.tc-badge { position: absolute; top: 0; right: 0; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: var(--ink); color: #fff; font: 900 15px/26px system-ui, sans-serif; text-align: center; }
+.tc-special { right: 104px; bottom: 6px; width: 70px; height: 70px; background: linear-gradient(#b07cff, #7b3fd6); color: #fff; overflow: hidden; }
+#app.has-kit .tc-special { background: linear-gradient(color-mix(in srgb, var(--kit-team, #8a4fe0) 70%, #fff), var(--kit-team, #7b3fd6)); }
+.tc-cd { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(30, 22, 48, 0.62) calc(var(--cd, 0) * 360deg), transparent 0); pointer-events: none; }
+.tc-secs { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font: 900 24px/1 system-ui, sans-serif; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); pointer-events: none; }
+.tc-special.cooling .tc-ico, .tc-special.cooling .tc-label { opacity: 0.3; }
+.tc-special.blocked { filter: grayscale(0.7); opacity: 0.7; }
+.tc-jump { right: 10px; bottom: 104px; width: 68px; height: 68px; }
+.tc-sprint { right: 96px; bottom: 88px; width: 56px; height: 56px; }
+.tc-sprint[aria-pressed='true'] { background: #ffd95e; box-shadow: 0 3px 10px rgba(20, 14, 36, 0.3), inset 0 0 0 3px #e0a800; }
+.tc-interact { right: 0; bottom: 186px; width: auto; height: 46px; flex-direction: row; gap: 6px; padding: 0 16px 0 10px; border-radius: 23px; background: #fff; }
+.tc-interact .tc-label { max-width: 180px; font-size: 13px; }
+.tc-interact.disabled { opacity: 0.6; }
+
+/* Portrait during the game: a suggestion to turn the device, never a block. */
+.rotate-hint {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: calc(var(--sat) + 62px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 5px 5px 5px 12px;
+  border-radius: 16px;
+  background: rgba(42, 33, 64, 0.84);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.rotate-ico { font-size: 20px; line-height: 1; }
+.rotate-x { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.16); color: #fff; font: 800 14px/1 system-ui, sans-serif; cursor: pointer; }
+
+/* The compact HUD while playing by touch: what desktop shows as panels and key hints moves onto the
+   buttons (attack, special with its cooldown, the snowball count) or into the pause menu. */
+#app.touch-ui .title,
+#app.touch-ui .help,
+#app.touch-ui .credits,
+#app.touch-ui .lock-hint,
+#app.touch-ui .refill-prompt,
+#app.touch-ui #customize-btn,
+#app.touch-ui #room-chip,
+#app.touch-ui .kit-slots { display: none !important; }
+#app.touch-ui .settings { top: calc(var(--sat) + 8px); right: calc(var(--sar) + 8px); gap: 8px; padding: 4px 9px; }
+#app.touch-ui .settings > label, #app.touch-ui .settings .net-you, #app.touch-ui .settings .mute-btn { display: none; }
+#app.touch-ui.in-round .settings { display: none; }
+#app.touch-ui .round-bar { top: calc(var(--sat) + 8px); bottom: auto; gap: 8px; padding: 3px 10px; max-width: calc(100% - 140px - var(--sal) - var(--sar)); font-size: 12.5px; }
+#app.touch-ui .round-bar > span + span { padding-left: 8px; }
+#app.touch-ui .rb-room { display: none !important; }
+#app.touch-ui .rb-time { font-size: 19px; }
+#app.touch-ui .feed { top: calc(var(--sat) + 52px); }
+#app.touch-ui .feed div { font-size: 12px; }
+#app.touch-ui .round-alert { top: calc(var(--sat) + 52px); }
+#app.touch-ui .abilities { top: calc(var(--sat) + 62px); left: calc(var(--sal) + 8px); padding: 4px 6px; }
+#app.touch-ui .ab { width: 150px; }
+#app.touch-ui .kit { top: calc(var(--sat) + 62px); right: calc(var(--sar) + 8px); bottom: auto; padding: 4px 9px 5px; border-top-width: 3px; }
+#app.touch-ui .snowballs { bottom: calc(var(--sab) + 10px); padding: 3px 10px 3px 6px; font-size: 13px; }
+#app.touch-ui .snow-toast { bottom: calc(var(--sab) + 48px); }
+#app.touch-ui .scoreboard { width: min(480px, calc(100% - 24px)); max-height: calc(100% - 120px); overflow-y: auto; }
+#app.touch-ui .notice { top: calc(var(--sat) + 60px); max-width: calc(100% - 24px); }
+#app.touch-ui .ko-count { font-size: 52px; }
+#app.touch-ui .esc-menu .cz-btn { min-height: 44px; }
+
+/* Larger touch targets wherever a finger is the main pointer; nothing relies on hover. */
+@media (pointer: coarse) {
+  .cz-chip { min-height: 40px; padding: 8px 14px 8px 10px; }
+  .cz-swatch { width: 44px; height: 44px; }
+  .cz-tab { min-height: 38px; padding: 8px 14px; }
+  .cz-btn, .lb-tool, .lb-seg-btn { min-height: 44px; }
+  .lb-step { width: 44px; height: 44px; }
+  .cz-round { width: 44px; height: 44px; line-height: 44px; }
+  .lb input[type='text'], .lb input[type='number'], .lb select { font-size: 16px; } /* no zoom on focus (iOS) */
+  .audio-row { min-height: 36px; }
+  .rs-actions button { min-height: 44px; }
+}
+@media (hover: none) {
+  .cz-card:hover, .lb-card:not(.soon):hover { transform: none; }
+}
+
+/* Phones and short landscape screens: full-bleed panels, the room lobby as one scrolling column
+   with its actions pinned to the bottom, compact customization. */
+@media (max-width: 900px), (max-height: 560px) {
+  .lb-room { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; }
+  .lb-room > .lb-roominfo { display: contents; }
+  .lb-room > .lb-roominfo > * { flex: none; padding: 12px 14px; border-radius: 18px; background: rgba(255, 255, 255, 0.97); box-shadow: 0 6px 20px rgba(40, 30, 70, 0.2); }
+  .lb-room > .lb-roominfo > [hidden] { display: none; }
+  .lb-room > .lb-players { order: 3; flex: none; max-height: none; }
+  .lb-room > .lb-me { order: 2; flex: none; grid-template-columns: 124px minmax(0, 1fr); min-height: 156px; }
+  .lb-room-top { order: 1; }
+  .lb-settings { order: 4; }
+  #lb-settings-msg { order: 5; }
+  .lb-room-foot { order: 6; position: sticky; bottom: 0; z-index: 2; margin-top: auto; box-shadow: 0 -6px 20px rgba(40, 30, 70, 0.22) !important; }
+  .lb-starting { order: 0; position: sticky; top: 0; inset: auto; z-index: 3; padding: 14px; font-size: 18px; border-radius: 18px; }
+  .lb-members, .lb-teams { overflow: visible; }
+  .lb-code { font-size: 22px; }
+}
+@media (max-width: 600px) {
+  .welcome, .lobby { padding: max(6px, var(--sat)) max(6px, var(--sar)) max(6px, var(--sab)) max(6px, var(--sal)); }
+  .lb { gap: 8px; }
+  #lb-winter, #lb-evening { display: none; } /* in Settings */
+  .lb-bar { padding: 6px 6px 6px 10px; gap: 6px; }
+  .lb-profile { margin-left: 0; padding-left: 8px; gap: 6px; }
+  .lb-avatar { width: 34px; height: 34px; }
+  .lb-who b { max-width: 96px; font-size: 13.5px; }
+  .lb-head { padding: 10px 12px; }
+  .lb-h { font-size: 20px; }
+  .lb-sub { font-size: 13px; }
+  .lb-panel { padding: 14px; }
+  .lb-me-info { padding: 10px 12px 12px; }
+  .lb-room-actions .lb-ready, .lb-room-actions .play { flex: 1 1 120px; min-width: 0; }
+  .welcome.editing .cz-foot .winter-btn, .welcome.editing .cz-foot .evening-btn, .welcome.editing #cz-audio { display: none; } /* in Settings */
+  .cz-entry { padding: 18px 16px 14px; border-radius: 20px; }
+  .st-slider { grid-template-columns: minmax(0, 1fr) 56px; }
+  .st-slider span { grid-column: 1 / -1; }
+  .esc-menu { width: calc(100% - 16px - var(--sal) - var(--sar)); max-height: calc(100% - 16px - var(--sat) - var(--sab)); overflow-y: auto; }
+}
+@media (max-width: 600px), (max-height: 520px) {
+  .settings-sheet { padding: 0; align-items: stretch; }
+  .st-card { width: 100%; max-height: none; height: 100%; border-radius: 0; padding: var(--sat) var(--sar) var(--sab) var(--sal); }
+}
+/* Landscape phones: the three mode cards side by side, compact; customization side by side. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .welcome, .lobby { padding-top: max(6px, var(--sat)); padding-bottom: max(6px, var(--sab)); }
+  .lb { gap: 8px; height: 100%; }
+  .lb-bar { padding-top: 4px; padding-bottom: 4px; }
+  .lb-avatar { width: 32px; height: 32px; }
+  .lb-head { padding: 8px 12px 8px 16px; }
+  .lb-head .lb-sub { display: none; }
+  .lb-h { font-size: 19px; }
+  .lb-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); overflow-y: auto; align-content: start; gap: 8px; }
+  .lb-card { flex-direction: column; min-height: 0; }
+  .lb-card-art { display: block; width: auto; height: 86px; aspect-ratio: auto; }
+  .lb-card-body { padding: 8px 12px 12px; gap: 3px; }
+  .lb-card-name { font-size: 17px; }
+  .lb-card-tag { font-size: 12.5px; }
+  .lb-card-desc { display: none; }
+  .lb-meta { padding-top: 2px; }
+  .lb-chip { padding: 2px 8px; font-size: 11.5px; }
+  .lb-card-btn { margin-top: 6px; padding: 10px; font-size: 14.5px; }
+  .lb-badge { top: 6px; left: 8px; font-size: 10.5px; }
+  .lb-card.last .lb-card-art::after { top: 6px; right: 8px; font-size: 10.5px; }
+  .lb-join-panel { padding: 14px 18px; gap: 8px; }
+  .lb-join-icon { display: none; }
+  .lb-room > .lb-me { min-height: 140px; }
+  .cz-entry { gap: 10px; padding: 14px 18px 12px; }
+  .cz-entry-brand { flex-direction: row; flex-wrap: wrap; justify-content: center; text-align: left; column-gap: 14px; }
+  .cz-entry-brand .logo-dot { transform: scale(1.7); margin: 6px 6px 0; }
+  .cz-entry-brand .cz-title { font-size: 22px; }
+  .cz-entry-brand .welcome-sub { flex-basis: 100%; text-align: center; font-size: 13px; }
+  .cz-entry .welcome-hint { display: none; }
+  .cz { --cz-gap: 8px; height: 100%; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: 'stage panel' 'foot foot'; }
+  .cz-stage-top { display: none; }
+  .cz-species-bar { top: 10px; left: 10px; }
+  .cz-edit-head { padding: 10px 16px 2px; }
+  .cz-edit-head .welcome-sub { display: none; }
+  .cz-h2 { font-size: 18px; }
+  .cz-collections { padding: 6px 14px; }
+  .cz-sections { padding: 2px 14px 12px; }
+  .cz-section { margin-top: 8px; }
+  .cz-foot { padding: 6px 8px; flex-wrap: nowrap; }
+  .cz-foot .cz-btn { padding: 8px 12px; }
+  .welcome.editing .cz-foot .winter-btn, .welcome.editing .cz-foot .evening-btn, .welcome.editing #cz-audio { display: none; }
+  .esc-menu { display: grid; grid-template-columns: 1fr 1fr; width: min(640px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 10px; gap: 6px; }
+  .esc-menu .esc-title, .esc-menu .esc-room, .esc-menu #esc-audio-panel, .esc-menu #esc-resume { grid-column: 1 / -1; }
+  .rs-card { width: min(640px, 100%); padding: 10px 14px 8px; }
+  .rs-title { font-size: 20px; }
+  .rs-you { margin: 2px 0 4px; padding: 4px 12px; font-size: 13.5px; }
+  .rs-team-score { font-size: 24px; }
+  .rs-actions { margin-top: 6px; }
+  .kit { bottom: 10px; }
+}
+/* Portrait phones: the customization preview above, options below. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .cz { grid-template-rows: minmax(150px, 32%) minmax(0, 1fr) auto; }
+  .cz-foot .cz-btn { padding: 9px 11px; }
+  .lb-cards .lb-card { min-height: 0; }
+  .lb-card-body { padding: 12px 14px 14px; }
+}
+/* Forms keep their actions in view: the fields scroll, the button row stays pinned to the bottom. */
+@media (max-width: 900px), (max-height: 560px) {
+  .lb-form > .lb-actions { position: sticky; bottom: -18px; z-index: 2; margin: auto -20px -18px; padding: 10px 20px 12px; background: rgba(255, 255, 255, 0.98); box-shadow: 0 -6px 14px rgba(40, 30, 70, 0.12); }
+}
+@media (max-width: 600px) {
+  .lb-form > .lb-actions { bottom: -14px; margin: auto -14px -14px; padding: 10px 14px 12px; }
+  .lb-form > .lb-actions .play { flex: 1 1 140px; }
+}
+/* Short landscape screens: the room's status and its buttons share one row. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .lb-room-foot { flex-direction: row; align-items: center; gap: 8px; padding: 8px 10px !important; }
+  .lb-room-foot .lb-status { flex: 1 1 0; min-width: 0; padding: 6px 10px; font-size: 12.5px; }
+  .lb-room-foot .lb-room-actions { flex: none; flex-wrap: nowrap; gap: 6px; padding-top: 0; }
+  .lb-room-foot .lb-room-actions .cz-btn, .lb-room-foot .lb-room-actions .play, .lb-room-foot .lb-ready { padding: 8px 12px; font-size: 14px; }
+  .lb-create-mode, .lb-mode-summary { display: none; }
+  .lb-form { padding: 12px 18px; gap: 8px; }
+  .lb-form > .lb-actions { bottom: -12px; margin-bottom: -12px; padding: 8px 18px 10px; }
+}
+/* Small screens use the whole height (no centred 760 px box). */
+@media (max-width: 900px), (max-height: 560px) {
+  .lb { height: 100%; }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .lobby, .welcome { padding-bottom: max(8px, var(--sab)); }
+  .cz-stage-top .cz-title, .cz-stage-top .logo-dot { display: none; }
+  .lb-room-foot { gap: 6px; padding: 8px 10px !important; }
+  .lb-room-foot .lb-status { padding: 6px 10px; font-size: 12.5px; }
+  .lb-room-foot .lb-room-actions { gap: 6px; padding-top: 0; }
+  .lb-room-foot .lb-room-actions .cz-btn, .lb-room-foot .lb-ready, .lb-room-foot .play { min-height: 44px; padding: 8px 12px; font-size: 14px; }
+  .lb-room-foot .lb-room-actions .cz-spacer { display: none; }
+  .lb-room-foot #lb-leave { order: 1; }
+  .lb-room-foot #lb-solo { order: 0; flex: 1 1 100%; min-height: 36px; padding: 5px 10px; }
+  .lb-room-foot #lb-ready, .lb-room-foot #lb-start { order: 2; flex: 1 1 0; }
+  /* The game in portrait: the round bar wraps beside the pause and scoreboard buttons. */
+  #app.touch-ui .round-bar { left: calc(var(--sal) + 116px); right: calc(var(--sar) + 8px); transform: none; max-width: none; flex-wrap: wrap; justify-content: center; row-gap: 2px; white-space: normal; }
+  #app.touch-ui .round-bar > span + span { padding-left: 0; border-left: 0; }
+  #app.touch-ui .kit { top: calc(var(--sat) + 72px); }
+  #app.touch-ui .abilities { top: calc(var(--sat) + 72px); }
+  .rotate-hint { top: calc(var(--sat) + 116px); }
+}
+@media (pointer: coarse) {
+  .cz-tab, .cz-chip { min-height: 44px; }
+}
+/* The round bar keeps clear of the pause and scoreboard buttons (top left) on every phone width; the
+   player count gives way first (it is in the scoreboard). */
+#app.touch-ui .round-bar { max-width: calc(100% - 248px - var(--sal) - var(--sar)); flex-wrap: wrap; justify-content: center; row-gap: 1px; }
+#app.touch-ui .rb-players, #app.touch-ui .rb-vs { display: none; }
+@media (max-width: 600px) and (orientation: portrait) {
+  #app.touch-ui .round-bar { max-width: none; }
+}
+/* Landscape phones (wide enough): the room's lobby in two columns, like desktop, so the players and
+   teams are visible next to your character without scrolling; the status and buttons run along the
+   bottom. Only the players list and the room settings scroll. */
+@media (max-height: 560px) and (orientation: landscape) and (min-width: 640px) {
+  .lb-room {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'players top' 'players me' 'players settings' 'foot foot';
+    gap: 8px;
+    overflow: hidden;
+  }
+  .lb-room > .lb-players { grid-area: players; min-height: 0; overflow-y: auto; padding: 10px 12px; gap: 8px; }
+  .lb-room > .lb-me { grid-area: me; min-height: 0; grid-template-columns: 92px minmax(0, 1fr); }
+  .lb-room > .lb-roominfo > * { margin: 0; }
+  .lb-room-top { grid-area: top; flex-wrap: nowrap; align-items: center; }
+  .lb-room-top .lb-h { font-size: 18px; }
+  .lb-room-top .lb-room-title { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .lb-room > .lb-roominfo > .lb-settings { grid-area: settings; min-height: 0; overflow-y: auto; padding: 10px 12px; }
+  #lb-settings-msg { grid-area: settings; align-self: end; z-index: 1; }
+  .lb-room-foot { grid-area: foot; position: static; box-shadow: 0 6px 20px rgba(40, 30, 70, 0.2) !important; }
+  .lb-room > .lb-roominfo > .lb-starting { grid-area: foot; position: relative; inset: auto; z-index: 3; padding: 10px; font-size: 16px; }
+  .lb-me-info { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; }
+  .lb-me-head { flex: 1 1 100%; }
+  .lb-me-note { display: none; }
+  .lb-me-species { flex: 1 1 150px; }
+  .lb-me-actions { margin-top: 0; }
+  .lb-me-actions .cz-btn { min-height: 44px; padding: 8px 12px; }
+  .lb-sp-btn { padding: 6px 8px; font-size: 14px; }
+  .lb-me-hint { display: none; }
+  .lb-code { font-size: 19px; }
+  .lb-copy, #lb-copy { min-height: 40px; }
+}
+/* Centred without left: 50% (that would limit its natural width to half the screen). */
+#app.touch-ui .round-bar { left: calc(var(--sal) + 124px); right: calc(var(--sar) + 124px); width: fit-content; max-width: none; margin: 0 auto; transform: none; }
+#app.touch-ui .rb-teams { padding-left: 0; border-left: 0; }
+@media (max-width: 600px) and (orientation: portrait) {
+  #app.touch-ui .round-bar { left: calc(var(--sal) + 116px); right: calc(var(--sar) + 8px); }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .lb-room-foot { flex-wrap: wrap; }
+  .lb-room-foot .lb-status { flex: 1 1 200px; }
+}
+@media (max-height: 560px) and (orientation: landscape) and (min-width: 640px) {
+  /* Content-sized rows (never squashed); when it is all taller than the screen the room scrolls,
+     the buttons stay pinned at the bottom. */
+  .lb-room { grid-template-rows: max-content max-content minmax(max-content, 1fr) max-content; overflow-y: auto; overscroll-behavior: contain; }
+  .lb-room > .lb-players, .lb-room > .lb-roominfo > .lb-settings { overflow: visible; }
+  .lb-room-foot { position: sticky; bottom: 0; z-index: 2; }
+  .lb-room > .lb-roominfo > .lb-starting { position: sticky; bottom: 0; }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .cz-collections { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .cz-collections > * { flex: none; }
+}
+
+/* --- Phase 3.16.3 / 3.16.4: the immersive display. The dynamic viewport, the Settings fullscreen
+   toggle's icon, and compact results on short landscape screens. (3.16.4 removed the game-start
+   offer, the Home Screen tip and guide and the display messages: the game opens and plays.) ---- */
+/* The game area follows the dynamic viewport (browser toolbars sliding in and out): #app is fixed
+   with inset: 0, which tracks it; the page under it uses the dynamic viewport height explicitly. */
+@supports (height: 100dvh) {
+  html, body { height: 100dvh; }
+}
+#app { width: 100%; overflow: hidden; overscroll-behavior: none; }
+
+.fs-svg { display: inline-flex; width: 1.15em; height: 1.15em; vertical-align: -0.2em; }
+.fs-svg svg { width: 100%; height: 100%; }
+.fs-ico { display: inline-flex; }
+
+/* Results on short landscape screens (a phone held sideways, the browser's bars included): the
+   result, the team scores and your line on the left, the leaderboard scrolling on its own on the
+   right, the buttons always along the bottom. Nothing has to scroll the whole card. */
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 560px) {
+  .results { padding: max(8px, var(--sat)) max(10px, var(--sar)) max(8px, var(--sab)) max(10px, var(--sal)); }
+  .rs-card { width: min(920px, 100%); padding: 10px 14px 8px; align-items: stretch; }
+  .rs-main { display: flex; gap: 14px; flex: 1 1 auto; min-height: 0; width: 100%; }
+  /* Centred when there is room (auto margins), top-aligned when not (centring would push the top out
+     of reach). */
+  .rs-head { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 0 1 42%; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .rs-head > :first-child { margin-top: auto; }
+  .rs-head > :last-child { margin-bottom: auto; }
+  .rs-kicker { font-size: 11.5px; }
+  .rs-title { font-size: 20px; }
+  .rs-sub { font-size: 12.5px; }
+  .rs-art { display: none !important; }
+  .rs-teams { flex-direction: column; gap: 4px; margin: 4px 0 2px; }
+  .rs-team { grid-template-columns: 26px 1fr auto; padding: 4px 10px; border-radius: 12px; }
+  .rs-team-icon { width: 26px; height: 26px; }
+  .rs-team-name { font-size: 13px; }
+  .rs-team-tag { font-size: 11px; }
+  .rs-team-score { font-size: 22px; }
+  .rs-you { margin: 4px 0 0; padding: 4px 12px; font-size: 13px; }
+  .rs-meta { max-width: 100%; margin-top: 4px; overflow: hidden; font-size: 11.5px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+  /* The leaderboard: the whole right column, scrolling on its own; whole rows snap into view. */
+  .rs-board { flex: 1 1 0; min-width: 0; min-height: 0; max-height: none; align-self: stretch; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y proximity; padding: 2px 2px 4px; }
+  .rs-row { scroll-snap-align: start; padding: 3px 8px; }
+  .rs-av { width: 30px; height: 30px; }
+  .rs-actions { margin-top: 6px; flex-wrap: nowrap; }
+  .rs-actions button { min-height: 44px; }
+  .rs-actions .cz-btn, .rs-actions .play { padding-top: 8px; padding-bottom: 8px; }
+  .rs-actions .play { min-width: 0; flex: 0 1 180px; }
+  .rs-wait { margin-top: 2px; font-size: 12px; }
+}
+/* An iPhone SE class phone with the browser's bars: tighter still. */
+@media (max-height: 360px) and (orientation: landscape) and (min-width: 560px) {
+  .rs-card { padding: 8px 12px 6px; }
+  .rs-main { gap: 10px; }
+  .rs-head { flex-basis: 44%; }
+  .rs-title { font-size: 18px; }
+  .rs-teams { margin: 2px 0 0; gap: 3px; }
+  .rs-team { padding: 2px 8px; }
+  .rs-team-icon { width: 22px; height: 22px; }
+  .rs-team-score { font-size: 19px; }
+  .rs-you { margin-top: 3px; padding: 3px 10px; font-size: 12px; }
+  .rs-actions { margin-top: 4px; }
+}
+
+/* --- Phase 3.16.4: the game with the browser's bars showing. Phones in a browser tab keep their
+   toolbars (iPhone Safari always can), so the HUD adapts to the height that is actually left. ----- */
+/* The scoreboard on touch screens: compact rows, so a room of 8 fits without scrolling (it can't be
+   scrolled: touches on it still drive the game); never over the action buttons. */
+#app.touch-ui .scoreboard { padding: 7px 10px 8px; }
+#app.touch-ui .scoreboard .sb-title { margin-bottom: 2px; font-size: 14px; }
+#app.touch-ui .scoreboard table { font-size: 12px; line-height: 1.25; }
+#app.touch-ui .scoreboard th, #app.touch-ui .scoreboard td { padding: 2px 6px; }
+#app.touch-ui .scoreboard .sb-team th { padding-top: 4px; }
+#app.touch-ui .scoreboard .team-badge, #app.touch-ui .scoreboard .sb-team-score { font-size: 12px; }
+/* Landscape: between the joystick side and the action buttons, under the round bar. */
+@media (orientation: landscape) {
+  #app.touch-ui .scoreboard {
+    left: calc(var(--sal) + 8px);
+    right: calc(var(--sar) + 262px);
+    top: calc(var(--sat) + 62px);
+    width: auto;
+    min-width: 0;
+    max-width: 480px;
+    max-height: calc(100% - var(--sat) - var(--sab) - 70px);
+    margin: 0 auto;
+    transform: none;
+  }
+}
+/* Portrait: right under the round bar (over the team tag and the turn-sideways hint while it is
+   open) and above the action buttons, which span most of the width. Short portraits (the bars
+   showing) drop the title. */
+@media (orientation: portrait) {
+  #app.touch-ui .scoreboard {
+    left: calc(var(--sal) + 8px);
+    right: calc(var(--sar) + 8px);
+    top: calc(var(--sat) + 70px);
+    z-index: 4;
+    width: auto;
+    min-width: 0;
+    max-width: 480px;
+    max-height: calc(100% - var(--sat) - var(--sab) - 332px);
+    margin: 0 auto;
+    transform: none;
+  }
+}
+@media (orientation: portrait) and (max-height: 700px) {
+  #app.touch-ui .scoreboard .sb-title { display: none; }
+}
+/* Short landscape (an iPhone with Safari's bars: about 320–350 px): the context button (Interact) sits
+   at the top of the action cluster, where the team tag would be. The team is already in the round bar
+   ("Aliens (you)"), so the tag gives way; the special button keeps the team colour and the cooldown.
+   The scoreboard drops its title (the pressed trophy button says what it is). */
+@media (orientation: landscape) and (max-height: 350px) {
+  #app.touch-ui .kit { display: none !important; }
+  #app.touch-ui .scoreboard .sb-title { display: none; }
+}
+/* Very short landscape (under 300 px, the smallest iPhones with the bars): Interact moves left of
+   Jump, above Sprint, so it stays below the round bar; the buttons keep their size. */
+@media (orientation: landscape) and (max-height: 300px) {
+  .tc-interact { right: 96px; bottom: 150px; }
+  #app.touch-ui .scoreboard { right: calc(var(--sar) + 300px); }
+}
+/* Portrait: the action cluster spans most of the width, so the snowball count and its hints move to
+   the joystick side, above the joystick ring. */
+@media (orientation: portrait) {
+  #app.touch-ui .snowballs { left: calc(var(--sal) + 86px); bottom: calc(var(--sab) + 150px); }
+  #app.touch-ui .snow-toast { left: calc(var(--sal) + 12px); bottom: calc(var(--sab) + 190px); max-width: calc(100% - 24px - var(--sal) - var(--sar)); transform: none; }
+}
+/* The turn-sideways hint gives way while the scoreboard is open over it (portrait). */
+#app:has(#scoreboard:not([hidden])) .rotate-hint { visibility: hidden; }

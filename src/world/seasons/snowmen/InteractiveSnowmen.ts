@@ -256,6 +256,21 @@ export class InteractiveSnowmen {
     return best;
   }
 
+  /**
+   * The nearest standing snowman within `reach` m of `from` (horizontal), or -1 (Phase 3.16.2: the
+   * touch controls' contextual button offers to knock it over).
+   */
+  nearestStanding(from: { x: number; z: number }, reach: number, now = performance.now()): number {
+    let best = -1, bestD = reach;
+    for (const it of this.items) {
+      const d = Math.hypot(it.mesh.position.x - from.x, it.mesh.position.z - from.z);
+      if (d > bestD || !this.isStanding(it.id, now)) continue;
+      best = it.id;
+      bestD = d;
+    }
+    return best;
+  }
+
   /** World position of snowman `id` (tests, debug). */
   position(id: number): Vector3 | null {
     return this.items[id]?.mesh.position.clone() ?? null;

@@ -9,8 +9,11 @@ import { PRIMARIES, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } fr
 import type { UsedMessage } from '../shared/protocol';
 import { PlayerController } from './character/PlayerController';
 import { createPlayerState, NO_SWING, serializePlayerState } from './character/PlayerState';
-import { KeyboardInput } from './controls/KeyboardInput';
-import { MouseInput } from './controls/MouseInput';
+import { InputManager } from './controls/InputManager';
+import { TouchSettingsStore, type TouchSettings } from './controls/touchSettings';
+import type { TouchAction } from './controls/TouchControls';
+import { detectDevice } from './core/device';
+import { DisplayUi } from './ui/DisplayUi';
 import { AdaptiveQuality, type AdaptiveConfig } from './core/AdaptiveQuality';
 import { PerfMonitor } from './core/PerfMonitor';
 import {
@@ -44,7 +47,11 @@ import { Hud, isolate } from './ui/Hud';
 import { Lobby } from './ui/Lobby';
 import { PortraitStudio } from './ui/Portraits';
 import { RoundUi } from './ui/RoundUi';
-import { loadLook, loadLooks, loadNickname, Welcome } from './ui/Welcome';
+import { SettingsSheet } from './ui/SettingsSheet';
+import { characterPolicy } from './ui/characterPolicy';
+import { ABILITY_ICON } from './ui/teamIcons';
+import { iconSvg } from './fx/powerupArt';
+import { loadLook, loadLooks, loadNickname, saveLooks, Welcome } from './ui/Welcome';
 import { Environment } from './world/Environment';
 import { ChristmasTown } from './world/seasons/ChristmasTown';
 import {
@@ -80,6 +87,11 @@ function mapUrls(): string[] {
 async function start(): Promise<void> {
   const app = document.getElementById('app')!;
   const hud = new Hud();
+  // Phones and tablets (Phase 3.16.2): detected from capabilities, not the user-agent string.
+  const device = detectDevice();
+  document.documentElement.classList.toggle('handheld', device.handheld);
+  // iOS Safari: no pinch zoom of the page (the game is the whole page).
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
 
   let mode: QualityMode = initialQuality();
   hud.setQuality(mode);
@@ -102,7 +114,8 @@ async function start(): Promise<void> {
   const software = ctx.isSoftwareRenderer;
   console.info('[Aliens vs. Zombies] GPU:', gpu, software ? '(software rendering)' : '');
   // Weak path decided before loading: switching MSAA off now is free (no textures uploaded yet).
-  if (mode === 'auto' && software) {
+  // Phones and tablets (Phase 3.16.2) start there too: Auto's conservative start on mobile.
+  if (mode === 'auto' && (software || device.handheld)) {
     features = 'low';
     ctx.applyQuality(QUALITY_PRESETS.low);
   }
@@ -144,6 +157,34 @@ async function start(): Promise<void> {
     new AudioSettingsPanel(document.getElementById('cz-audio-panel')!, document.getElementById('cz-audio') as HTMLButtonElement, audioStore),
     new AudioSettingsPanel(document.getElementById('esc-audio-panel')!, document.getElementById('esc-audio') as HTMLButtonElement, audioStore),
   ];
+  // The display (Phases 3.16.3–3.16.4): automatic fullscreen on phones that have it, the Settings
+  // toggle, no install suggestions.
+  const display = new DisplayUi(device);
+  document.documentElement.classList.toggle('standalone', device.standalone);
+  // Settings screen (Phase 3.16.2): graphics, town look, touch controls, display, audio in one place.
+  const touchStore = new TouchSettingsStore();
+  const settingsSheet = new SettingsSheet(app, {
+    quality: () => ({
+      mode,
+      detail:
+        mode === 'auto'
+          ? `Auto: ${QUALITY_PRESETS[features].label} effects at ${ctx.renderScale.toFixed(2)}× resolution, adjusted all the time to keep the game smooth.${device.handheld ? ' Phones and tablets start on Low effects.' : ''}`
+          : `${QUALITY_PRESETS[features].label}: fixed effects and resolution.`,
+    }),
+    setQuality: (q) => {
+      hud.setQuality(q);
+      hud.hideNotice();
+      saveQuality(q);
+      setMode(q);
+    },
+    fps: () => hud.fpsVisible,
+    toggleFps: () => hud.toggleFps(),
+  }, touchStore, audioStore, device, display);
+  const openSettings = () => {
+    if (mouse.locked) document.exitPointerLock();
+    settingsSheet.open();
+  };
+  document.getElementById('esc-settings')!.addEventListener('click', openSettings);
 
   // Seasonal environment (Phase 3.9): Christmas Town is a local, reversible visual layer over the
   // same town (same geometry, collisions and multiplayer state). Switched live, never reloads.
@@ -159,8 +200,8 @@ async function start(): Promise<void> {
   // changes how they're drawn (snow piles or supply crates).
   const supplies = new SnowballSupplies(town.heightfield);
   scene.add(supplies.object);
-  const winterToggle = new SettingToggle('winter-toggle', ['esc-winter', 'cz-winter', 'lb-winter']);
-  const eveningToggle = new SettingToggle('evening-toggle', ['esc-evening', 'cz-evening', 'lb-evening']);
+  const winterToggle = new SettingToggle('winter-toggle', ['esc-winter', 'cz-winter', 'lb-winter', 'st-winter']);
+  const eveningToggle = new SettingToggle('evening-toggle', ['esc-evening', 'cz-evening', 'lb-evening', 'st-evening']);
   let environment: EnvironmentId = initialEnvironment();
   let eveningOn = initialEvening();
   const setEnvironment = (next: EnvironmentId, save: boolean, instant = false) => {
@@ -221,20 +262,27 @@ async function start(): Promise<void> {
   const follow = new ThirdPersonCamera(camera);
   follow.placeBehind(state.yaw);
 
-  // Input.
-  const keyboard = new KeyboardInput();
-  const mouse = new MouseInput(app);
+  // Input (Phase 3.16.2: one layer for keyboard, mouse and the touch controls; see InputManager).
+  const input = new InputManager(app, device, touchStore);
+  // Fullscreen in or out (automatic, Settings, Esc, Android's back gesture): a finger held through the
+  // change may never report its release, so every touch ends; the canvas follows the new size.
+  display.onChange = () => {
+    input.touch.reset();
+    ctx.resize();
+  };
+  const keyboard = input.keyboard;
+  const mouse = input.mouse;
   keyboard.onPress('KeyF', () => hud.toggleFps());
   keyboard.onPress('KeyH', () => hud.toggleHelp());
   keyboard.onPress('KeyM', () => audioStore.toggleMuted());
-  // Primary action, left click (cursor captured): the Flame Blaster while it lasts, else a snowball
-  // throw while any are carried (Phase 3.10), else the primary ability: the axe swing, or in Aliens vs.
-  // Zombies the team's Energy Pulse or Zombie Swipe (Phase 3.16). The controller applies the
-  // primary's cooldown; requestThrow the throw's.
-  mouse.onClick = () => {
+  // Primary action, left click (cursor captured) or the touch primary button: the Flame Blaster
+  // while it lasts, else a snowball throw while any are carried (Phase 3.10), else the primary
+  // ability: the axe swing, or in Aliens vs. Zombies the team's Energy Pulse or Zombie Swipe
+  // (Phase 3.16). The controller applies the primary's cooldown; requestThrow the throw's.
+  input.on('primary', () => {
     if (net.abilityLeft(3) <= 0 && net.snow > 0) requestThrow();
     else controller.requestSwing();
-  };
+  });
   // Snowmen (Phase 3.9.5): a click on a standing snowman nearby knocks it over, for everyone (the
   // server decides; while offline it just plays here). Only in Christmas Town; no score.
   const pickRay = new Raycaster();
@@ -250,11 +298,25 @@ async function start(): Promise<void> {
     return id;
   };
   mouse.onPress = (x, y) => void clickSnowman(x, y);
-  // Jump: one per Space press (key repeat is ignored, so holding Space doesn't bunny-hop).
-  keyboard.onPress('Space', () => controller.requestJump());
-  // "Click to play" hint whenever the cursor is free on a desktop pointer (once in the game).
-  const lockHint = mouse.lockSupported && matchMedia('(pointer: fine)').matches;
-  mouse.onLockChange = (locked) => hud.setLockHint(lockHint && !locked && !roundUi.resultsShown);
+  // Touch: a short tap on the world does the same (the attack has its own button).
+  input.touch.onTap = (x, y) => void clickSnowman(x, y);
+  // Jump: one per Space press (key repeat is ignored, so holding Space doesn't bunny-hop), or the
+  // touch jump button.
+  input.on('jump', () => controller.requestJump());
+  // "Click to play" hint whenever the cursor is free on a desktop pointer (once in the game). Not
+  // while the touch controls are the way of playing (Phase 3.16.2: a touchscreen laptop).
+  const lockHintBase = mouse.lockSupported && matchMedia('(pointer: fine)').matches;
+  const lockHintOn = () => lockHintBase && !input.touchUi;
+  /** Captures the mouse (desktop), not while playing by touch. */
+  const capture = () => {
+    if (!input.touchUi) mouse.capture();
+  };
+  mouse.onLockChange = (locked) => hud.setLockHint(lockHintOn() && !locked && !roundUi.resultsShown);
+  input.onTouchUiChange = (on) => {
+    app.classList.toggle('touch-ui', on);
+    hud.setLockHint(lockHintOn() && playing && !mouse.locked && !roundUi.resultsShown);
+  };
+  app.classList.toggle('touch-ui', input.touchUi);
 
   // Welcome screen (Phase 3.4): no movement, swings or network until Play with a valid nickname.
   // Phase 3.8: also the character customization screen, before entering and during the game.
@@ -263,6 +325,9 @@ async function start(): Promise<void> {
   const welcome = new Welcome();
   const quickplay = new URLSearchParams(location.search).get('quickplay');
   if (quickplay !== null) welcome.playLabel = 'Enter Town';
+  // Phase 3.16.1: the mode-first entry (nickname, Play, Settings). Quick play has no lobby to choose
+  // the species in, so it keeps the species step first.
+  welcome.entryFlow = quickplay === null;
   /** In a game: a room's running game, or exploring the town offline. */
   let playing = false;
   /** Exploring alone because the server can't be reached (no room). */
@@ -277,20 +342,29 @@ async function start(): Promise<void> {
     if (!playing || welcome.visible) return;
     if (mouse.locked) document.exitPointerLock();
     hud.setLockHint(false);
-    // Team modes (Phase 3.16): the look shown is the team species' one; that is what gets edited.
-    welcome.edit(net.team ? character.appearance : look);
+    // Team modes (Phase 3.16): the look shown is the team species' one; that is what gets edited
+    // (Phase 3.16.1: the team decides the species, so it can't be switched here).
+    welcome.edit(net.team ? character.appearance : look, net.team ? 'locked' : 'free');
   };
   keyboard.onPress('KeyC', openCustomize);
   document.getElementById('customize-btn')!.addEventListener('click', openCustomize);
   document.getElementById('esc-customize')!.addEventListener('click', openCustomize);
   document.getElementById('esc-resume')!.addEventListener('click', () => {
     menuForced = false;
-    mouse.capture();
+    capture();
   });
   welcome.onApply = (next) => {
     // Team modes (Phase 3.16): editing the team species' look changes only that look; the look the
-    // player chose for Free-for-All stays (unless it is the same species).
-    const team = teamNow();
+    // player chose for Free-for-All stays (unless it is the same species). Phase 3.16.1: also from
+    // a team mode's waiting lobby.
+    const team = teamNow() ?? (lobby.policy === 'team' ? rooms.me?.team ?? null : null);
+    // Server-assigned species (Phase 3.16.1, prepared for Infection): both looks were edited; send
+    // the other one too (the server keeps one per species).
+    if (welcome.describe().speciesEdit === 'both') {
+      const both = welcome.savedLooks.looks;
+      const other = next.species === 'alien' ? both.zombie : both.alien;
+      net.setLook(other);
+    }
     if (!team || next.species === look.species) look = next;
     syncSavedLooks();
     if (team) {
@@ -298,14 +372,15 @@ async function start(): Promise<void> {
     } else character.setAppearance(look); // only the changed accessories are swapped
     net.setLook(next); // everyone else sees it at once, no reconnect (the server keeps one per species)
     lobby.setProfile(nickname, team && next.species === TEAM_SPECIES[team] ? next : look);
-    if (playing) mouse.capture(); // back to the game (still inside the Apply click)
+    if (playing) capture(); // back to the game (still inside the Apply click)
     else lobby.open(); // customized from a room's lobby
   };
   welcome.onCancel = () => {
     // Nothing was applied: the character never changed.
-    if (playing) mouse.capture();
+    if (playing) capture();
     else lobby.open();
   };
+  welcome.onSettings = openSettings;
 
   // Snowballs in the air and their puffs (Phase 3.10; the throw and refill logic is further down).
   /** Height of whatever is under (x, z) at or below y: ground, a prop's top or a roof. */
@@ -363,13 +438,17 @@ async function start(): Promise<void> {
     }
     const dpr = window.devicePixelRatio || 1;
     const base = Math.min(dpr, 1);
+    // Phones and tablets (Phase 3.16.2): Low effects (no MSAA, no shadows) and a little under one
+    // pixel per CSS pixel to start, never more than 1.25 (their 2–3× screens would quadruple the
+    // work); the dynamic resolution then raises or lowers it as usual.
+    const handheld = device.handheld;
     const cfg: AdaptiveConfig = {
-      maxScale: Math.min(dpr, 1.5),
-      qualityFloor: 0.75 * base,
+      maxScale: Math.min(dpr, handheld ? 1.25 : 1.5),
+      qualityFloor: (handheld ? 0.7 : 0.75) * base,
       minScale: 0.5 * base,
       // Software rasterisers: start small; the controller raises it if there is headroom.
-      startScale: software ? 0.6 * base : base,
-      startFeatures: software ? 'low' : 'medium',
+      startScale: software ? 0.6 * base : handheld ? 0.85 * base : base,
+      startFeatures: software || handheld ? 'low' : 'medium',
     };
     const controller: AdaptiveQuality = new AdaptiveQuality(cfg, {
       setScale: (s) => ctx.setRenderScale(s),
@@ -489,7 +568,19 @@ async function start(): Promise<void> {
   keyboard.onPress('KeyE', () => void tryRefill());
   hud.onRefillClick(() => {
     tryRefill();
-    if (lockHint) mouse.capture(); // back to the game after a click on the prompt
+    if (lockHintOn()) mouse.capture(); // back to the game after a click on the prompt
+  });
+  /**
+   * The touch controls' contextual button (Phase 3.16.2): refill at a snow pile in reach, or knock
+   * over a standing snowman nearby (a click on it does that with a mouse). Only one is offered.
+   */
+  let nearSnowman = -1;
+  input.on('interact', () => {
+    if (nearSupply >= 0) void tryRefill();
+    else if (nearSnowman >= 0 && playing && !net.game.down && !frozen()) {
+      if (!net.hitSnowman(nearSnowman)) christmas.snowmen.knock(nearSnowman, 0);
+      nearSnowman = -1;
+    }
   });
   const releaseIn = (elapsedMs: number) => SNOWBALLS.releaseMs / 1000 - elapsedMs / 1000;
   const nameOf = (id: number) => isolate(net.roster.get(id)?.name ?? 'Someone');
@@ -647,8 +738,9 @@ async function start(): Promise<void> {
     menuForced = false;
     lobby.hide();
     if (welcome.visible) welcome.hide(); // e.g. still customizing when the host started
+    settingsSheet.close();
     audioPanels[0].setOpen(false);
-    hud.setLockHint(lockHint && !mouse.locked);
+    hud.setLockHint(lockHintOn() && !mouse.locked);
     updateRoomUi();
   };
   /** Back from the game to the lobby: the room's lobby, or the mode cards if we are in no room. */
@@ -733,6 +825,12 @@ async function start(): Promise<void> {
     if (mouse.locked) document.exitPointerLock();
     menuForced = true;
   });
+  // The touch controls' pause button (Phase 3.16.2): the same pause menu.
+  input.on('pause', () => {
+    if (!playing || welcome.visible) return;
+    if (mouse.locked) document.exitPointerLock();
+    menuForced = true;
+  });
   lobby.onEditCharacter = () => {
     // Change nickname, species or look: back to the welcome screen (we are in no room here).
     net.disconnect();
@@ -740,12 +838,35 @@ async function start(): Promise<void> {
     lobby.hide();
     welcome.show(nickname, look);
   };
-  lobby.onCustomize = () => {
+  lobby.onCustomize = (species) => {
+    // Choosing again (Phase 3.16.1): Ready is withdrawn until the player is back, so the host can't
+    // start while someone is still customizing.
+    void lobby.unready();
     lobby.hide();
-    // Team modes (Phase 3.16): customize the team species' look (the room shows that one).
     const me = rooms.me;
-    welcome.edit(me?.team ? sanitizeLook(me.look) : look);
+    const policy = lobby.policy;
+    if (policy === 'assigned') {
+      // The server will assign the species: either look can be prepared.
+      welcome.edit(loadLooks().looks[species ?? look.species], 'both');
+    } else if (policy === 'team' && me?.team) {
+      // Team modes (Phase 3.16): customize the team species' look (the room shows that one).
+      welcome.edit(sanitizeLook(me.look), 'locked');
+    } else welcome.edit(look, 'free');
   };
+  // Free-for-All (Phase 3.16.1): the species choice in the room's character panel. The species'
+  // own saved look comes back (each species keeps its look); everyone sees it at once.
+  lobby.onSpecies = (species) => {
+    const saved = loadLooks();
+    saved.looks[look.species] = look;
+    saved.species = species;
+    saveLooks(saved);
+    look = { ...saved.looks[species] };
+    character.setAppearance(look);
+    net.setLook(look);
+    syncSavedLooks();
+    lobby.setProfile(nickname, look);
+  };
+  lobby.onSettings = openSettings;
   lobby.onRetry = () => {
     syncSavedLooks();
     net.connect(nickname, look);
@@ -756,10 +877,13 @@ async function start(): Promise<void> {
     rooms.reset();
     offlineExplore = true;
     enterGame();
-    mouse.capture(); // still inside the click
+    capture(); // still inside the click
   };
 
   welcome.onPlay = (name, chosen) => {
+    // The entry card's Play is the first step towards play: on a phone with the Fullscreen API this
+    // same tap also goes fullscreen (once; silent if refused). Only a valid nickname gets here.
+    display.autoFullscreen();
     nickname = name;
     look = chosen;
     character.setAppearance(look);
@@ -769,8 +893,8 @@ async function start(): Promise<void> {
     if (quickplay !== null) {
       // Development and tests: straight into the quick-play room's running game.
       playing = true;
-      mouse.capture(); // still inside the Play click / Enter press
-      hud.setLockHint(lockHint && !mouse.locked);
+      capture(); // still inside the Play click / Enter press
+      hud.setLockHint(lockHintOn() && !mouse.locked);
       syncSavedLooks();
       net.connect(name, look, quickplay);
       return;
@@ -869,7 +993,7 @@ async function start(): Promise<void> {
     }
     return net.sendSpecial(state.position.x, state.position.y, state.position.z);
   };
-  keyboard.onPress('KeyQ', () => void useSpecial());
+  input.on('special', () => void useSpecial());
   /** Someone used a special (the server said so): effects, sound, and our own move or animation. */
   const onSpecialUsed = (m: UsedMessage, mine: boolean) => {
     const [id, kind, x, y, z, , ox, oy, oz] = m;
@@ -980,6 +1104,22 @@ async function start(): Promise<void> {
   let roundScores: number[] = [];
   let resultsShown = false;
   const customizeBtn = { el: document.getElementById('customize-btn')!, shown: false };
+  // Phones (Phase 3.16.2): a gentle suggestion to turn the device sideways during the game; never a
+  // block, and gone for the session once dismissed.
+  const rotateHint = { el: document.getElementById('rotate-hint')!, shown: false, dismissed: false };
+  document.getElementById('rotate-dismiss')!.addEventListener('click', () => {
+    rotateHint.dismissed = true;
+  });
+  // Orientation changes and mobile toolbars resize the page without a reload: the canvas follows
+  // (RenderContext already does on `resize`; iOS reports the new size a moment later).
+  const relayout = () => {
+    ctx.resize();
+    window.setTimeout(() => ctx.resize(), 300);
+  };
+  window.addEventListener('orientationchange', relayout);
+  window.visualViewport?.addEventListener('resize', () => ctx.resize());
+  // Touch buttons' icons (static strings).
+  const BLASTER_ICON = iconSvg('flame').outerHTML;
   const timer = new Timer();
   timer.connect(document);
   const frame = () => {
@@ -989,7 +1129,7 @@ async function start(): Promise<void> {
     const rawDt = timer.getDelta();
     const dt = Math.min(rawDt, 0.1); // avoid huge steps after tab switches
 
-    const m = mouse.consume();
+    const m = input.look(); // mouse movement and touch drags
     if (!playing) {
       follow.rotate(dt * 12, 0); // welcome screen: a slow look around the town (~3°/s)
     } else {
@@ -1021,7 +1161,7 @@ async function start(): Promise<void> {
     controller.speedMultiplier = abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1;
     controller.jumpHeight = abilityLeft[1] > 0 ? POWERUPS.jump.jumpHeight : 0;
 
-    controller.update(dt, keyboard.moveIntent(), follow.yaw);
+    controller.update(dt, input.moveIntent(), follow.yaw); // keys and the touch joystick
     net.update();
     // Touching a collectible asks the server for it (it decides; the effect plays on its answer).
     if (playing && !game.down && !waiting) {
@@ -1081,6 +1221,7 @@ async function start(): Promise<void> {
     if (studio.pending) studio.process(ctx.renderer);
     ctx.renderer.render(scene, camera);
     welcome.renderPreview(ctx.renderer, dt); // customization preview, only while that screen is open
+    lobby.renderPreview(ctx.renderer, dt); // the room lobby's character (Phase 3.16.1)
     remotes.updateLabels(camera, dt);
     auto?.sample(rawDt);
 
@@ -1116,12 +1257,15 @@ async function start(): Promise<void> {
     if (results !== resultsShown) {
       resultsShown = results;
       if (results && mouse.locked) document.exitPointerLock();
-      hud.setLockHint(lockHint && playing && !results && !mouse.locked);
+      // The results take over from a pause menu opened to end the round (touch pause button, room
+      // chip): Play Again must not reopen it over the new round (Phase 3.16.4 fix).
+      if (results) menuForced = false;
+      hud.setLockHint(lockHintOn() && playing && !results && !mouse.locked);
     }
-    // Pause menu while the cursor is free (desktop) or opened from the room button, and the
-    // Customize button, during the game.
+    // Pause menu while the cursor is free (desktop) or opened from the room button (or the touch
+    // pause button), and the Customize button, during the game.
     if (mouse.locked) menuForced = false;
-    const menu = playing && !welcome.visible && !resultsShown && ((lockHint && !mouse.locked) || menuForced);
+    const menu = playing && !welcome.visible && !resultsShown && ((lockHintOn() && !mouse.locked) || menuForced);
     if (menu !== escMenu.shown) {
       escMenu.shown = menu;
       escMenu.el.hidden = !menu;
@@ -1133,7 +1277,39 @@ async function start(): Promise<void> {
       customizeBtn.shown = canCustomize;
       customizeBtn.el.hidden = !canCustomize;
     }
-    const showBoard = playing && !welcome.visible && keyboard.held('Tab');
+    // Touch controls (Phase 3.16.2): up during the game when touch is the way of playing, away
+    // under menus, the customization screen and the results (hiding them ends every touch).
+    const touchOn = input.touchUi && playing && !welcome.visible && !menu && !resultsShown && !settingsSheet.visible;
+    input.touch.setActive(touchOn);
+    if (touchOn) {
+      // The buttons show what they do now; their DOM changes only when that changes.
+      const blaster = abilityLeft[3] > 0;
+      input.touch.setPrimary(
+        blaster ? { kind: 'blaster', icon: BLASTER_ICON, label: 'Flame Blaster', badge: null }
+          : net.snow > 0 ? { kind: 'snowball', icon: '', label: 'Throw', badge: String(net.snow) }
+            : { kind: 'ability', icon: ABILITY_ICON[kit.primary], label: PRIMARIES[kit.primary].name, badge: null },
+      );
+      input.touch.setSpecial(myTeam && kit.special ? {
+        icon: ABILITY_ICON[kit.special],
+        label: SPECIALS[kit.special].name,
+        cd: Math.min(1, specialLeft / (SPECIALS[kit.special].cooldownMs / 1000)),
+        secs: Math.ceil(specialLeft),
+        blocked: game.down || waiting,
+      } : null);
+      // The contextual interaction: a snow pile in reach, else a standing snowman nearby (Winter).
+      nearSnowman = nearSupply < 0 && christmas.isEnabled && !game.down && !waiting ? christmas.snowmen.nearestStanding(state.position, 3.2) : -1;
+      input.touch.setInteract(
+        nearSupply >= 0 ? (net.snow >= SNOWBALLS.capacity ? 'Snowballs full' : 'Refill snowballs') : nearSnowman >= 0 ? 'Knock over snowman' : null,
+        nearSupply >= 0 && net.snow >= SNOWBALLS.capacity,
+      );
+    } else nearSnowman = -1;
+    // Portrait on a phone during the game: suggest turning it sideways (dismissable).
+    const rotate = input.touchUi && playing && !rotateHint.dismissed && !welcome.visible && innerHeight > innerWidth * 1.05;
+    if (rotate !== rotateHint.shown) {
+      rotateHint.shown = rotate;
+      rotateHint.el.hidden = !rotate;
+    }
+    const showBoard = playing && !welcome.visible && input.scoreboardHeld;
     if (showBoard !== scoreboardShown) {
       scoreboardShown = showBoard;
       hud.setScoreboardVisible(showBoard);
@@ -1217,7 +1393,45 @@ async function start(): Promise<void> {
     special: () => useSpecial(),
     /** Where a Teleport would go now (null: no room). */
     teleportTarget: () => teleportTarget(),
-    welcome: () => ({ visible: welcome.visible, editing: welcome.editing, playing, nickname }),
+    welcome: () => ({ visible: welcome.visible, editing: welcome.editing, playing, nickname, step: welcome.describe().step }),
+    /**
+     * Input (Phase 3.16.2): the device, whether touch is the way of playing, the touch controls (stick,
+     * sprint, buttons and labels), the movement intent the controller gets, the camera's target
+     * angles, and the rotate hint.
+     */
+    input: () => ({
+      device,
+      touchUi: input.touchUi,
+      ...input.touch.describe(),
+      intent: { ...input.moveIntent() },
+      camera: { yaw: follow.yaw, pitch: follow.pitch },
+      rotateHint: rotateHint.shown,
+      lockHint: !document.getElementById('lock-hint')!.hidden,
+      scoreboard: !document.getElementById('scoreboard')!.hidden,
+      settings: settingsSheet.visible,
+    }),
+    /** Presses a touch button as a finger would (tests). */
+    touchPress: (action: TouchAction) => input.touch.press(action),
+    touchSettings: () => ({ ...touchStore.settings }),
+    setTouchSettings: (patch: Partial<TouchSettings>) => touchStore.update(patch),
+    openSettings: () => openSettings(),
+    /**
+     * Display (Phases 3.16.3–3.16.4): fullscreen (automatic and manual), standalone, and the viewport:
+     * the canvas, its drawing buffer and the camera aspect, the page's scroll extents, the safe areas.
+     */
+    display: () => {
+      const root = document.documentElement;
+      const css = getComputedStyle(root);
+      return {
+        ...display.describe(),
+        render: ctx.describe(),
+        viewport: { w: innerWidth, h: innerHeight, vv: window.visualViewport ? { w: visualViewport!.width, h: visualViewport!.height } : null },
+        scroll: { x: scrollX, y: scrollY, w: root.scrollWidth, h: root.scrollHeight, cw: root.clientWidth, ch: root.clientHeight, bodyW: document.body.scrollWidth, bodyH: document.body.scrollHeight },
+        safe: { top: css.getPropertyValue('--sat').trim(), right: css.getPropertyValue('--sar').trim(), bottom: css.getPropertyValue('--sab').trim(), left: css.getPropertyValue('--sal').trim() },
+      };
+    },
+    /** The character policy (Phase 3.16.1) of a mode: choose / team / assigned. */
+    characterPolicy: (id: keyof typeof MODES) => characterPolicy(MODES[id]),
     /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
     lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),
     /** Rounds (Phase 3.15): the round as shown (bar, countdown, alerts, results, cues) and whether the player waits. */

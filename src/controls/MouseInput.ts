@@ -35,6 +35,11 @@ export class MouseInput {
   onPress: ((x: number | null, y: number | null) => void) | null = null;
   /** Called when the cursor is captured or released. */
   onLockChange: ((locked: boolean) => void) | null = null;
+  /**
+   * Touch presses are left to the on-screen touch controls (Phase 3.16.2, set while they are the way
+   * of playing): no drag-to-look and no tap-to-swing from a finger here, so nothing happens twice.
+   */
+  ignoreTouch = false;
 
   private dragging = false;
   private pointerId = -1;
@@ -71,7 +76,8 @@ export class MouseInput {
         }
         return;
       }
-      if (this.dragging || (e.target as HTMLElement).closest('.hud, .loader, .welcome, .lobby, .results')) return;
+      if (this.ignoreTouch && e.pointerType === 'touch') return;
+      if (this.dragging || (e.target as HTMLElement).closest('.hud, .loader, .welcome, .lobby, .results, .touch, .settings-sheet')) return;
       // Release focus from UI controls (e.g. the quality <select>) so keys reach the game.
       (document.activeElement as HTMLElement | null)?.blur?.();
       const capture = e.pointerType === 'mouse' && this.lockSupported;
@@ -116,7 +122,7 @@ export class MouseInput {
       'wheel',
       (e) => {
         // Scrolling lists in overlays (the customization screen, Phase 3.8; the lobby, Phase 3.14) scroll as usual.
-        if ((e.target as HTMLElement).closest?.('.welcome, .lobby, .results')) return;
+        if ((e.target as HTMLElement).closest?.('.welcome, .lobby, .results, .settings-sheet')) return;
         e.preventDefault();
         // Normalise line/page modes to pixels.
         const scale = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;

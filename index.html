@@ -2,7 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Phase 3.16.2: phones. Full screen under notches (safe-area insets are padded in CSS), no
+         double-tap zoom on the game; the page itself never scrolls.
+         Phase 3.16.3: viewport-fit=cover is what lets the game fill an iPhone held sideways; without
+         it Safari letterboxes the page into the safe area and paints the side strips with the page
+         background. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#2a2140" />
+    <!-- Optional browser capabilities (Phase 3.16.3; 3.16.4: never advertised in the game): a manifest
+         (name, icons, colours) and the iOS metadata, used only if a player adds the page to their Home
+         Screen on their own. No service worker: the game needs its server anyway. -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="application-name" content="Aliens vs. Zombies" />
+    <meta name="apple-mobile-web-app-title" content="AvZ" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
     <title>Aliens vs. Zombies</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M9 9 Q5 4 8 1' stroke='%23ff8a1f' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3Cpath d='M23 9 Q27 4 24 1' stroke='%23ff8a1f' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3Cellipse cx='16' cy='19' rx='12' ry='12' fill='%238a4fe0'/%3E%3Ccircle cx='16' cy='16' r='6' fill='white'/%3E%3Ccircle cx='16.5' cy='16.5' r='3' fill='%232a2140'/%3E%3Cpath d='M10 25 Q16 29 22 25' stroke='%232a2140' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
   </head>
@@ -79,6 +96,11 @@
       <div id="notice" class="hud notice" hidden></div>
 
       <div id="lock-hint" class="lock-hint" hidden>Click to play · <kbd>Esc</kbd> frees the mouse</div>
+      <!-- Phase 3.16.2: portrait on a touch device during the game. A suggestion, never a block. -->
+      <div id="rotate-hint" class="rotate-hint" role="status" hidden>
+        <span class="rotate-ico" aria-hidden="true">⟳</span><span>Turn your device sideways for a wider view</span>
+        <button type="button" id="rotate-dismiss" class="rotate-x" aria-label="Dismiss">✕</button>
+      </div>
       <div id="feed" class="feed" aria-live="polite"></div>
 
       <div id="ko" class="ko" hidden>
@@ -121,6 +143,20 @@
              live previews), step 2 customizes it (3D preview and cosmetics). Also the in-game
              "Customize character" screen (edit mode: no nickname, Apply / Cancel). -->
         <form id="welcome-form" class="cz" novalidate autocomplete="off">
+          <!-- Entry (Phase 3.16.1): nickname, Play and Settings. The species is chosen in the room,
+               where the game mode decides what can be chosen. -->
+          <section id="cz-entry-step" class="cz-entry" aria-labelledby="cz-entry-title" hidden>
+            <div class="cz-entry-brand">
+              <span class="logo-dot" aria-hidden="true"></span>
+              <h2 id="cz-entry-title" class="cz-title">Aliens vs. Zombies</h2>
+              <p class="welcome-sub">Pick a nickname and play. You choose your game mode, then your species and look in the room.</p>
+            </div>
+            <div id="cz-entry-name" class="cz-entry-name"></div>
+            <div id="cz-entry-actions" class="cz-entry-actions">
+              <button type="button" id="welcome-settings" class="cz-btn cz-entry-settings"><span aria-hidden="true">⚙</span> Settings</button>
+            </div>
+          </section>
+
           <section id="cz-species-step" class="cz-species" aria-labelledby="cz-species-title">
             <div class="cz-species-head">
               <span class="logo-dot" aria-hidden="true"></span>
@@ -196,17 +232,18 @@
             <button type="button" id="lb-winter" class="lb-tool winter-btn" aria-pressed="true" title="Winter Mode (only on this computer)"><span aria-hidden="true">❄</span><span class="lb-tool-label"> Winter</span></button>
             <button type="button" id="lb-evening" class="lb-tool evening-btn" aria-pressed="false" title="Evening Mode (only on this computer)"><span aria-hidden="true">🌙</span><span class="lb-tool-label"> Evening</span></button>
             <button type="button" id="lb-mute" class="lb-tool" aria-pressed="false">🔊</button>
+            <button type="button" id="lb-settings-btn" class="lb-tool" title="Settings: graphics, controls, audio" aria-label="Settings"><span aria-hidden="true">⚙</span><span class="lb-tool-label"> Settings</span></button>
             <div class="lb-profile">
               <img id="lb-avatar" class="lb-avatar" alt="" width="40" height="40" />
               <div class="lb-who"><b id="lb-name" class="nick"></b><span id="lb-species"></span></div>
-              <button type="button" id="lb-edit" class="cz-btn lb-edit" title="Change your nickname, species or look"><span aria-hidden="true">✏️</span><span class="lb-tool-label"> Edit character</span></button>
+              <button type="button" id="lb-edit" class="cz-btn lb-edit" title="Change your nickname" aria-label="Change your nickname"><span aria-hidden="true">✏️</span><span class="lb-tool-label"> Nickname</span></button>
             </div>
           </header>
 
           <div id="lb-offline" class="lb-offline" hidden>
             <span id="lb-offline-text">Can’t reach the multiplayer server.</span>
             <button type="button" id="lb-retry" class="cz-btn">Retry</button>
-            <button type="button" id="lb-explore" class="cz-btn">Explore the town offline</button>
+            <button type="button" id="lb-explore" class="cz-btn" data-play-entry>Explore the town offline</button>
           </div>
 
           <!-- 1. Game modes -->
@@ -230,8 +267,9 @@
               <div id="lb-create-msg" class="welcome-msg" role="alert" hidden></div>
               <div class="lb-actions">
                 <button type="button" id="lb-create-back" class="cz-btn">‹ Back</button>
+                <button type="button" id="lb-create-join" class="cz-btn lb-alt" title="Join friends' room with its code: you play that room's own mode"><span aria-hidden="true">🔑</span> Join with a code</button>
                 <span class="cz-spacer"></span>
-                <button type="submit" id="lb-create-go" class="play">Create room</button>
+                <button type="submit" id="lb-create-go" class="play" data-play-entry>Create room</button>
               </div>
             </form>
           </section>
@@ -242,13 +280,14 @@
               <div class="lb-join-icon" aria-hidden="true">🔑</div>
               <h2 id="lb-join-title" class="lb-h">Join a room</h2>
               <p class="lb-sub">Ask the host for the 5-character room code.</p>
+              <p class="lb-note lb-join-mode">No need to pick a mode: you play the room’s own game mode.</p>
               <input id="lb-code" class="lb-code-input" type="text" maxlength="12" spellcheck="false" autocapitalize="characters"
                 enterkeyhint="go" placeholder="K7QX2" aria-label="Room code" aria-describedby="lb-join-msg" />
               <div id="lb-join-msg" class="welcome-msg" role="alert" hidden></div>
               <div class="lb-actions">
                 <button type="button" id="lb-join-back" class="cz-btn">‹ Back</button>
                 <span class="cz-spacer"></span>
-                <button type="submit" id="lb-join-go" class="play">Join room</button>
+                <button type="submit" id="lb-join-go" class="play" data-play-entry>Join room</button>
               </div>
             </form>
           </section>
@@ -269,6 +308,24 @@
               </div>
               <div id="lb-teams" class="lb-teams" hidden></div>
             </div>
+            <!-- Your character (Phase 3.16.1): live preview (drag to turn it), what the mode lets you
+                 choose (species in Free-for-All; the team decides in Aliens vs. Zombies; both looks
+                 for server-assigned roles) and Customize. The stage stays transparent: the 3D
+                 preview is drawn under it. -->
+            <section id="lb-me" class="lb-me" aria-labelledby="lb-me-title">
+              <div class="lb-me-stage-wrap">
+                <div id="lb-me-stage" class="lb-me-stage" role="img" aria-label="Your character. Drag to turn it around."></div>
+                <span class="lb-me-hint" aria-hidden="true">Drag to rotate</span>
+              </div>
+              <div class="lb-me-info">
+                <div class="lb-me-head"><h3 id="lb-me-title" class="lb-h3">Your character</h3><span id="lb-me-label" class="lb-me-label"></span></div>
+                <div id="lb-me-species" class="lb-me-species" role="radiogroup" aria-label="Species"></div>
+                <p id="lb-me-note" class="lb-me-note"></p>
+                <div id="lb-me-actions" class="lb-me-actions">
+                  <button type="button" id="lb-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize</button>
+                </div>
+              </div>
+            </section>
             <div class="lb-panel lb-roominfo">
               <div class="lb-room-top">
                 <div class="lb-room-title">
@@ -290,11 +347,10 @@
                 <div id="lb-status" class="lb-status" role="status"></div>
                 <div class="lb-actions lb-room-actions">
                   <button type="button" id="lb-leave" class="cz-btn"><span aria-hidden="true">🚪</span> Leave room</button>
-                  <button type="button" id="lb-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize</button>
                   <span class="cz-spacer"></span>
-                  <button type="button" id="lb-solo" class="cz-btn lb-solo" hidden title="Development option: start alone (the server allows it for testing)">Start solo (testing)</button>
-                  <button type="button" id="lb-ready" class="lb-ready" aria-pressed="false">Ready</button>
-                  <button type="button" id="lb-start" class="play" hidden>Start game</button>
+                  <button type="button" id="lb-solo" class="cz-btn lb-solo" hidden title="Development option: start alone (the server allows it for testing)" data-play-entry>Start solo (testing)</button>
+                  <button type="button" id="lb-ready" class="lb-ready" aria-pressed="false" data-play-entry>Ready</button>
+                  <button type="button" id="lb-start" class="play" hidden data-play-entry>Start game</button>
                 </div>
               </div>
               <div id="lb-starting" class="lb-starting" hidden><span class="lb-spinner" aria-hidden="true"></span> Starting…</div>
@@ -315,6 +371,8 @@
         <button type="button" id="esc-evening" class="cz-btn evening-btn" aria-pressed="false"><span aria-hidden="true">🌙</span> Evening Mode: <b class="toggle-state">Off</b></button>
         <button type="button" id="esc-audio" class="cz-btn" aria-expanded="false" aria-controls="esc-audio-panel"><span aria-hidden="true">🔊</span> Audio settings</button>
         <div id="esc-audio-panel" role="group" aria-label="Audio settings" hidden></div>
+        <!-- Phase 3.16.2: graphics, touch controls, fullscreen and everything else in one screen. -->
+        <button type="button" id="esc-settings" class="cz-btn"><span aria-hidden="true">⚙</span> All settings</button>
         <!-- Rooms (Phase 3.14): the host can send everyone back to the room's lobby; anyone can leave.
              Rounds (Phase 3.15): the host can also end the round now, with results. -->
         <button type="button" id="esc-end-round" class="cz-btn" hidden><span aria-hidden="true">🏁</span> End round now: show the results</button>
@@ -326,19 +384,25 @@
       <div id="results" class="results" hidden>
         <div id="rs-confetti" class="rs-confetti" aria-hidden="true"></div>
         <section class="rs-card" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+          <!-- Phase 3.16.3: on short landscape screens the header (title, team scores, your result)
+               and the leaderboard sit side by side; elsewhere these wrappers are display: contents. -->
+          <div class="rs-main">
+          <div class="rs-head">
           <div id="rs-kicker" class="rs-kicker"></div>
           <h2 id="rs-title" class="rs-title"></h2>
           <div id="rs-sub" class="rs-sub"></div>
           <img id="rs-art" class="rs-art" alt="" hidden />
           <div id="rs-teams" class="rs-teams" hidden></div>
           <p id="rs-you" class="rs-you"></p>
-          <ol id="rs-board" class="rs-board" aria-label="Final leaderboard"></ol>
           <div id="rs-meta" class="rs-meta"></div>
+          </div>
+          <ol id="rs-board" class="rs-board" aria-label="Final leaderboard"></ol>
+          </div>
           <div class="rs-actions">
             <button type="button" id="rs-leave" class="cz-btn"><span aria-hidden="true">🚪</span> Leave room</button>
             <span class="rs-spacer"></span>
             <button type="button" id="rs-lobby" class="cz-btn">Return to lobby</button>
-            <button type="button" id="rs-again" class="play rs-again">Play again</button>
+            <button type="button" id="rs-again" class="play rs-again" data-play-entry>Play again</button>
           </div>
           <div id="rs-wait" class="rs-wait" role="status"></div>
         </section>

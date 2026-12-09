@@ -1,12 +1,14 @@
 # Browser regression tests
 
 End-to-end tests that drive the real game in headless Google Chrome through `playwright-core`.
-They were written during Phases 3.9–3.16 and preserved here, apart from making them portable (no
+They were written during Phases 3.9–3.16.4 and preserved here, apart from making them portable (no
 machine-specific paths) and the harness changes described under "Rooms and quick play",
 "Rounds" and "Aliens vs. Zombies" below. No assertion was removed or weakened. They are not part of the app build.
 
 | Script | Covers | Checks | RTX 4060 (Phase 3.9.5 build) | Latest: HD 5450 (Phase 3.15 build; Phase 3.16 where noted) |
 |---|---|---|---|---|
+| `display.mjs` | Phases 3.16.3–3.16.4: the mobile display. Open and play: no install tip, guide or banner, no fullscreen offer, message or button outside Settings; the optional metadata still served (viewport, manifest, icon sizes, iOS tags, no service worker). Automatic fullscreen in the Play tap (once, not for an invalid nickname, never again after leaving it or after a refusal, a reload included; none on iPhone, in Home Screen apps or on desktop); the Settings toggle (room and game kept, touch reset, silent refusal); the canvas filling the viewport with buffer and aspect matching; emulated notch safe areas; the HUD and the scoreboard of 8 at eight sizes from 568×270 to portrait; compact landscape results with a full room; the pause menu not reopening over a rematch | 133 | — (added in Phase 3.16.3; rewritten in 3.16.4, 115 → 133) | **133/133** (RTX 4060 PC: dev server, and production with `--shots`) |
+| `mobile.mjs` | Phases 3.16.1–3.16.2: the mode-first entry flow (entry, modes, create, join by code with the room's mode, the species per mode, team looks, Ready gating, persistence) and mobile play in Chrome's device emulation (device detection, joystick, camera drag, multi-touch, buttons, contextual interact, cancellation, responsive menus, orientation, HUD, audio unlock, phone and desktop in one room, reconnect, frame-rate independence); desktop controls unchanged | 144 | — (added in Phase 3.16.2) | **144/144** (RTX 4060 PC: dev server, and production with `--shots`) |
 | `team-mode.mjs` | Phase 3.16: Aliens vs. Zombies and the species abilities. Mode rules, team selection, auto-assign, balancing, the empty-team start refusal, the species look per team with independent saved looks, primaries (reach, cone, no friendly tag), Teleport and Stomp (limits, cooldowns, refusals), cooldowns over a reconnect, team scoring, round completion, rematch and draw, host transfer, room isolation, refused late joiners, Free-for-All unchanged; protocol (raw clients) and UI (team lobby, ability bar, effects, sounds, scoreboard, equipment priority, team results) | 153 | — (added in Phase 3.16) | **153/153** (Phase 3.16 build: production Low and Medium, dev server Low) |
 | `rounds.mjs` | Phase 3.15: timed Free-for-All rounds. Round lengths, host-only settings, synchronized countdown, no scoring before GO or after the end, server timer accuracy, automatic completion, rankings, shared first place, Unlimited, early ending by the host, rematch reset, return to the lobby, reconnecting during the countdown, the round and the results, host transfer mid-round, independent timers in several rooms, no stale events, slow loaders, timer and resource cleanup (in-process); protocol (raw clients) and UI | 149 | — (added in Phase 3.15) | **149/149** (production build and dev server; Phase 3.16 build: production 149/149) |
 | `lobby.mjs` | Phases 3.13–3.14 (adapted to 3.15 rounds and 3.16 Aliens vs. Zombies, see below): game modes, room creation and validation, unique codes, joining, invalid codes, capacity, ready sync, host-only actions, minimum players, starting Free-for-All, leaving, back to the lobby, host transfer, empty-room cleanup, reconnection, simultaneous rooms, isolation of state and scores, customization persistence; protocol (raw clients) and UI | 182 | — (added in Phase 3.14) | **180/180** at Phase 3.15 (dev server, and production build with solo testing off); Phase 3.16 build: **182/182** (production, solo testing on) |
@@ -133,6 +135,47 @@ before.
 - The click on a Coming-soon card now uses the Infection card.
 
 So the suite has two more checks (182). Nothing else in it changed.
+
+### Entry flow and mobile (Phases 3.16.1–3.16.2)
+
+No existing check was changed. They still hold for these reasons:
+- The welcome without `?quickplay` now shows only the nickname, Play and Settings.
+  - `lobby.mjs`'s first check ("its button leads to the game modes") holds as before.
+  - Its customization checks use `#lb-customize`, now in the room's **Your character** panel,
+    and `#lb-edit`, now labelled **Nickname**.
+- `?quickplay` (used by `species.mjs`, `snowballs.mjs`, `snowmen.mjs`, `audio.mjs`,
+  `atmosphere.mjs`, `winter-mode.mjs` and `movement.mjs`) keeps the species-first welcome, so
+  their species steps are unchanged.
+- `lobby.mjs`, `rounds.mjs` and `team-mode.mjs` go through the new entry flow.
+  `koreez.chooseSpecies(…, false)` still sets the species before **Play**, as before.
+- The desktop controls are unchanged: `E` is still only the refill key, and `C` opens
+  customization.
+
+`mobile.mjs` is new. See "Mobile suite" below.
+
+### Immersive display (Phase 3.16.3)
+
+No existing check was changed. They still hold for these reasons:
+- The entry card can now show the Home Screen tip on touch pages, below Play and Settings.
+  `mobile.mjs`'s entry checks (fits, 44 px targets) still pass with it.
+- The results markup gained two wrappers (`display: contents` except on short landscape
+  screens). Every script reaches results elements by id, so nothing changed for them.
+- RenderContext now sizes the canvas by CSS and skips unchanged sizes. The suites that read
+  `koreez.perf()` see the same frame loop.
+
+`display.mjs` is new. See "Display suite" below.
+
+### Seamless mobile browser (Phase 3.16.4)
+
+- **`display.mjs` was rewritten** for the open-and-play flow (115 → 133 checks). Its checks on
+  the install tip, the guide, the game-start offer, the refusal message and the fullscreen
+  buttons outside Settings tested UI that this phase removed. They are replaced by checks that
+  none of it exists, plus checks of automatic fullscreen (in the Play tap, once, silent when
+  refused, never again after the player leaves it), the HUD at the heights the browser's bars
+  leave, and the scoreboard of 8. Its metadata, viewport, safe-area, rotation and
+  compact-results checks are kept as they were.
+- **`mobile.mjs` is unchanged.** Its phone page now goes fullscreen with its Play tap, as an
+  Android phone would, and its checks still hold.
 
 ## Running
 
@@ -320,6 +363,196 @@ node tools/tests/team-mode.mjs http://localhost:3310/ --shots docs/screenshots/p
   constants directly (Node strips their types), so its expectations follow the balance values.
 - It prints the draw calls, triangles and FPS on the zombie's page during the Stomp.
 - Duration on the HD 5450 PC: about 2 minutes on Low (108 s on the dev server); longer with `--shots` (Medium).
+
+### Mobile suite (Phases 3.16.1–3.16.2)
+
+`mobile.mjs` checks the mode-first entry flow and mobile play beside desktop play. It uses
+**Chrome's device emulation, not a phone.** The emulation provides:
+- touch events and a coarse pointer;
+- mobile viewports and device pixel ratios;
+- `isMobile` layout;
+- real multi-touch sequences, sent through the DevTools protocol (`Input.dispatchTouchEvent`):
+  Chrome turns them into touch and pointer events as a phone would.
+
+That covers layout, input routing, the protocol and the graphics defaults. It does not cover a
+phone's GPU, Safari, safe areas, the on-screen keyboard or real fingers: those need the
+[physical-device checklist](#physical-device-checklist) below.
+
+Pages: a phone (390×844 / 844×390 at 3×, also resized to 915×412 and 667×375), a desktop
+(1366×768) in the same rooms, a tablet (1180×820 at 2×), and a touchscreen laptop. Chrome's touch
+emulation makes every pointer coarse, so the laptop's media queries are set by an init script to
+report its fine pointer.
+
+It checks:
+1. **Device detection and audio.**
+   - Handheld devices are detected by capability, not by the user agent; the desktop gets no
+     touch UI.
+   - Auto starts on Low on the phone, with the render scale capped at 1.25 on a 3× screen.
+   - The audio stays silent until the first tap.
+2. **Entry flow.**
+   - The welcome is just the entry step: nickname, Play, Settings.
+   - Settings opens and closes.
+   - The three modes, with Infection Coming soon.
+3. **Create and join.**
+   - The Create button stays in view in landscape.
+   - The desktop joins by code from the AvZ create screen; the room's FFA mode wins, and a
+     notice names it.
+4. **Free-for-All.**
+   - The `choose` policy and the room preview.
+   - Species buttons that update the server.
+   - Customize un-readies the player.
+   - The preview turns by touch drag.
+   - Apply returns to the same room, and both species' looks are saved independently.
+5. **Aliens vs. Zombies.**
+   - Infection's `assigned` policy.
+   - The `team` policy: an auto-assigned team decides the species, and switching team switches
+     species and loads that species' saved look (and back).
+   - The species is locked in team customization.
+   - Portrait and landscape team lobbies.
+6. **Cross-platform room and touch layout.**
+   - Both pages see the same members (same fields, no platform flag) and balanced teams.
+   - Ready gating and the start; both play and see each other; only the phone shows touch
+     controls.
+   - The buttons: at least 44 px, on screen, not overlapping. The HUD stays clear of the buttons
+     and the joystick corner and is readable (timer ≥ 16 px).
+   - Round time, score and team scores are in the bar.
+7. **Joystick.**
+   - A dead-zone nudge does nothing.
+   - Full forward gives intent length 1. A diagonal gives length 1 too, with the same speed
+     (±5 %) and a 45° heading (camera-relative).
+   - Releasing stops the player.
+   - Sprint toggles with two fingers, is faster, and ends with the stick.
+8. **Camera and buttons.**
+   - A right-side drag turns the camera, and 2× sensitivity turns about twice as far.
+   - A drag that starts on a button doesn't turn it.
+   - Three fingers at once: move, turn and jump.
+   - `touchcancel` and blur end every touch.
+   - Primary attacks; the special shows its cooldown, and the server agrees.
+   - The scoreboard toggles. No page scroll or zoom.
+9. **Contextual interact.**
+   - **Refill snowballs** at a pile, then **Snowballs full**.
+   - Primary shows **Throw** with the count and throws.
+   - **Knock over snowman**, then it falls and the button goes.
+10. **Desktop unchanged.** W, W+D (length 1), Space, Q; `E` does not knock over a snowman; no
+    touch controls.
+11. **Pause, Settings, orientation, reconnect.**
+    - The pause menu fits and its buttons are ≥ 44 px; All settings opens from it; resume.
+    - Portrait shows the rotate suggestion while the game runs, and the rotation ends the touch.
+    - The portrait HUD fits, and the suggestion can be dismissed.
+    - After two rotations: the same room, look and player, and no reload.
+    - A dropped connection rejoins the same room, still playing.
+12. **Other phones:** 915×412 and 667×375 button layouts; the pause menu at 667×375.
+13. **Performance.**
+    - DOM writes per second while idle (< 25).
+    - FPS, frame time, CPU time, draw calls and triangles from the same spot on both pages.
+    - The same metres per second at 4× CPU throttling.
+    - A hidden page pauses the audio.
+14. **Results on the phone.**
+    - Desktop and phone side by side.
+    - The host ends the round; the results hide the controls and fit in landscape and portrait
+      (≥ 44 px buttons).
+    - Back to the same room.
+15. **FFA in landscape and the returning player.**
+    - The host switches the room to FFA (species buttons appear) and plays a solo round: no
+      special button.
+    - After a reload: the nickname is kept, the last mode is marked, the AvZ create form is
+      restored (10 players, 3 min), and the saved look is back.
+16. **Tablet and hybrid.**
+    - The tablet shows touch controls and its modes fit.
+    - On the laptop: mouse first; a touch switches to touch controls, mouse movement switches
+      back; **Always on** and **Off** win.
+
+Finally, no page errors.
+
+```powershell
+# dev server (SOLO_TESTING is on: the FFA part starts a round alone)
+npm run dev                                                   # terminal 1
+node tools/tests/mobile.mjs                                   # terminal 2
+
+# production build: needs SOLO_TESTING=1 (the solo start)
+npm run build
+$env:PORT=3320; $env:SOLO_TESTING=1; npm start                # terminal 1
+node tools/tests/mobile.mjs http://localhost:3320/ --shots docs/screenshots/phase3/mobile   # terminal 2
+```
+
+- The pages run on their own Auto graphics (no `?quality`), so the mobile defaults are what is
+  tested.
+- It prints the GPU, and FPS, frame and CPU times, draw calls and triangles for the phone and
+  the desktop. Headless Chrome caps at 60 FPS, so the CPU time and draw calls say more. These
+  are not phone frame rates.
+- `--shots` saves 19 screenshots (about 3.6 MB) at CSS pixel size.
+
+### Display suite (Phases 3.16.3–3.16.4)
+
+`display.mjs` checks the mobile display:
+- open and play: no install tip, guide or banner, no fullscreen offer, message or extra button;
+  the manifest and icons still served;
+- automatic fullscreen: inside the entry card's Play tap (not with an invalid nickname), once;
+  never again after the player leaves it (Ready, Start and Play again ask for nothing); a
+  refusal is silent, and stays off after a reload in the same tab; none without the API (iPhone),
+  in a Home Screen app or on desktop;
+- the Settings toggle: in and out with the room and game kept, touch reset, a silent refusal;
+- the landscape viewport (canvas, buffer and aspect, safe areas, rotation, toolbars);
+- the HUD at eight sizes from 568×270 to portrait (every touch button on screen, ≥ 44 px and
+  under no panel, the context button shown for the measurement) and the scoreboard of 8;
+- the compact landscape results.
+
+The harness:
+- **Pages:** a phone page (844×390 at 3×, touch, an Android user agent) does most of it. An
+  iPhone-like page (an iPhone user agent, and `fullscreenEnabled` forced to false, as iPhone
+  Safari has no page fullscreen), two Home Screen app pages (`navigator.standalone`, and
+  `display-mode: standalone` through `matchMedia`) and a desktop page do the rest.
+- **Safe areas:** Chrome's `Emulation.setSafeAreaInsetsOverride` adds a notch: 47 / 47 / 21 px
+  in landscape, 47 / 34 px in portrait. The page sees it through `env()`, and the suite checks
+  that it does. If a Chrome lacks the method, the notch checks drop to a zero inset and say so.
+- **A full room:** seven Socket.IO lobby clients (no browser) join an Aliens vs. Zombies room of
+  8 and ready up, so the results have eight rows. They report their world as loaded, as a page
+  does, so the countdown begins.
+- **Real input:** taps and fingers are real touches through `Input.dispatchTouchEvent`, so the
+  fullscreen requests carry a real user gesture. A refused request is simulated by replacing
+  `Element.prototype.requestFullscreen` with one that rejects (a whole page that refuses, from
+  an init script, for the automatic request; a temporary stub for the Settings toggle).
+- **Measurements:** `koreez.display()` gives the canvas's CSS size, drawing buffer, camera
+  aspect, resize count, scroll extents and the display state.
+
+```powershell
+# dev server (SOLO_TESTING is on; the game server is on 127.0.0.1:3001)
+npm run dev                                                   # terminal 1
+node tools/tests/display.mjs                                  # terminal 2
+
+# production build (the lobby clients use the same origin)
+npm run build
+$env:PORT=3100; $env:SOLO_TESTING=1; npm start                # terminal 1
+node tools/tests/display.mjs http://localhost:3100/ --shots docs/screenshots/phase3/mobile   # terminal 2
+```
+
+- `--shots` saves 9 screenshots (`12-…` to `17-…`, about 1.4 MB).
+- `node tools/make-icons.mjs` regenerates the app icons from the logo (Chrome renders the SVG).
+
+### Physical-device checklist
+
+Emulation can't replace these. Run them on at least one Android phone (Chrome, and Samsung
+Internet if available) and one iPhone (Safari) before calling mobile support done. Open the
+game at the PC's LAN address (`npm start`, see the main README, "Playing together on a local
+network"), with a desktop player in the same room.
+
+| Area | Check |
+|---|---|
+| Entry | Nickname with the on-screen keyboard: the field stays visible, Enter or Play goes on, nothing zooms |
+| Lobby | Portrait and landscape: Ready, Start and Leave always visible; the preview turns by drag while the page still scrolls |
+| Joystick | Thumb feel: the dead zone, walking versus running, diagonals, no drift after letting go |
+| Camera | Drag sensitivity; no page scroll or pull-to-refresh; the tap on a snowman |
+| Buttons | Move, turn and attack at once; jump while running; the special's cooldown readable; Refill and Knock over appear in reach |
+| Interruptions | An incoming call or notification, the app switcher, locking the screen: nothing stays pressed, the game and room survive, the audio resumes after a tap |
+| Orientation | Rotating during a round: no reload, the same room and character; the portrait suggestion |
+| Safe areas | Notch or punch-hole and rounded corners clear of the HUD and buttons, in both landscape directions |
+| Fullscreen (3.16.4) | Android: the entry card's **Play** tap goes fullscreen with nothing else to tap; leave with the back gesture, then Create, Ready, Start and Play again don't ask again (not after a reload either); Settings → Fullscreen in and out; the joystick and camera right after each change. iPhone: no fullscreen anywhere, nothing said about it |
+| Landscape viewport (3.16.3) | iPhone Safari held sideways: no light strips at the sides, the game behind the notch, the controls clear of it, in both landscape directions; rotating with Safari's bars shown and collapsed |
+| No suggestions (3.16.4) | From the link to the game: no install tip, banner or guide, no fullscreen offer or message, in Safari and Chrome. Over HTTPS, Chrome shows no install banner (its menu may still offer Install) |
+| Bars showing (3.16.4) | iPhone Safari in landscape with its bars: the joystick, the buttons, the special's cooldown, the round timer and the scoreboard of a full room all in view and comfortable; then with the bars collapsed and expanded again during play |
+| Results (3.16.3) | Landscape with the browser's bars: title, team scores and the three buttons visible; the leaderboard scrolls by itself |
+| Performance | Auto settles (press `F` on desktop, or tick **FPS counter** in Settings), with no sustained stutter; heat and battery over 10 minutes |
+| Cross-platform | A phone and a desktop in one Aliens vs. Zombies round: tags, abilities and scores both ways |
 
 ### Snowball suite (production build)
 

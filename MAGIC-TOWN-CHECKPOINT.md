@@ -1,4 +1,4 @@
-# MagicTown (Aliens vs. Zombies) — development checkpoint after Phase 3.16
+# MagicTown (Aliens vs. Zombies) — development checkpoint after Phases 3.16.1–3.16.4
 
 **Checkpoint date:** 2026-12-09. **Branch:** `feature/aliens-vs-zombies` (experimental, **not
 merged into `main`**), remote `https://github.com/ArsenDev96/MagicTown.git` (repository name
@@ -16,17 +16,57 @@ what's built, how it fits together, how to set up a machine, how to test, and wh
 playable species and their visual refinement); commit `d2a216a` on `feature/aliens-vs-zombies`
 (Phases 3.13–3.14: the shared game-mode architecture and the multiplayer lobby with isolated
 rooms, pushed); commit `57aa285` on `feature/aliens-vs-zombies` (Phase 3.15: Free-for-All timed
-rounds, pushed). **This checkpoint:** Phase 3.16, the Aliens vs. Zombies team mode and the
-species abilities, in the working tree of `feature/aliens-vs-zombies` on top of `57aa285`. **Not
-committed yet**: waiting for gameplay and visual review.
+rounds, pushed); commit `64e4702` on `feature/aliens-vs-zombies` (Phase 3.16: the Aliens vs.
+Zombies team mode and the species abilities). **This checkpoint:** Phases 3.16.1–3.16.4, the
+mode-first player entry flow, mobile support, the immersive mobile display, and the open-and-play
+mobile browser experience, in the working tree of `feature/aliens-vs-zombies` on top of `64e4702`. **Not
+committed yet**: waiting for review on a physical phone.
 
 > **The rebranded version is experimental.** It has not been merged into `main` and no pull
 > request exists. `main` is still the Koreez Town game of Phase 3.11. Merge only after the
 > visual approval and the weak-GPU check below.
 
 **Status:**
-- Phase 3.16 is **implemented, tested and documented** (`README.md`, "Phase 3.16"). It is **not
-  committed: waiting for gameplay and visual review**. It covers:
+- Phase 3.16.4 is **implemented, tested in emulation and documented** (`README.md`, "Phase
+  3.16.4"). It is **not committed: waiting for a physical phone review**. It covers:
+  - **Open and play.** No install tip, guide or Settings entry, no fullscreen offer, no refusal
+    message, no fullscreen buttons outside Settings. Chrome's install banner is suppressed; the
+    manifest and icons stay as optional browser capabilities.
+  - **Automatic fullscreen** on phones and tablets that have the API: inside the existing tap
+    towards play (the entry card's Play, or Create / Join / Ready / Start / Play again if that came
+    first). Once per page; silent if refused; never again in the tab after the player leaves it.
+    Settings keeps the manual toggle.
+  - **The HUD with the browser's bars** (iPhone Safari keeps them): checked from 568×270 to
+    915×360 and in portrait. The scoreboard fits a room of 8 between the joystick side and the
+    buttons; the context button never meets the team tag or the round bar; the snowball count
+    moves to the joystick side in portrait.
+  - **A fix:** the pause menu used to end a round no longer reopens over the rematch.
+- Phase 3.16.3 is **implemented, tested in emulation and documented** (`README.md`, "Phase
+  3.16.3"). It is **not committed: waiting for a physical phone review**. It covers:
+  - **The landscape viewport.** The light-blue side strips on the iPhone were Safari's safe-area
+    letterbox, painted with the page's light-blue background (the last commit had no
+    `viewport-fit=cover`). Now the canvas is sized by CSS and kept in step by a
+    `ResizeObserver`, and the page background is dark. It uses `dvh` and safe-area insets.
+  - **Fullscreen.** Buttons appear wherever the API works, and a one-tap offer comes at game start.
+    A refused request is reported, and touches end on every change. (3.16.4 replaced the buttons,
+    offer and message with automatic fullscreen and the Settings toggle.)
+  - **The Home Screen web app.** A manifest, 192/512/maskable/Apple icons, the iOS tags, an Add to
+    Home Screen tip and guide, and standalone detection. There is no service worker. (3.16.4
+    removed the tip and guide; the manifest, icons and detection stay.)
+  - **Compact landscape results.** Two columns, with the leaderboard scrolling on its own.
+- Phases 3.16.1–3.16.2 are **implemented, tested in emulation and documented** (`README.md`,
+  "Phase 3.16.1–3.16.2"). They are **not committed: waiting for review**. They cover:
+  - the mode-first entry: a nickname, then the game mode, then create or join, then the species
+    and look in the room as the mode allows (Free-for-All: choose; Aliens vs. Zombies: the team
+    decides; Infection: prepared for server-assigned roles);
+  - the room's **Your character** panel with a live preview, and Ready gating while customizing;
+  - mobile play: one input layer for keyboard, mouse and touch; the joystick, camera drag and
+    action buttons; responsive menus in portrait and landscape; the rotate suggestion; the
+    compact HUD with safe areas; conservative Auto graphics on phones; the Settings sheet.
+  - **Physical-device testing is pending.** Everything was checked in Chrome's device emulation
+    only (`tools/tests/README.md`, "Physical-device checklist").
+- Phase 3.16 is **implemented, tested, documented and committed** (`64e4702`). Gameplay and
+  visual review of the team mode are still pending. It covers:
   - Aliens vs. Zombies: two teams, team selection and balancing, team scoring, no friendly
     tagging, team results and draws;
   - the species abilities: Energy Pulse and Teleport for the aliens, Zombie Swipe and Zombie
@@ -52,7 +92,7 @@ committed yet**: waiting for gameplay and visual review.
   (section 13).
 - **The sound has not been reviewed by ear.** That review is still pending (open the game with
   `?soundboard`).
-- **Nothing after Phase 3.16 has been started.** Everything in section 18 under "Planned"
+- **Nothing after Phase 3.16.4 has been started.** Everything in section 18 under "Planned"
   is **planned, not implemented**.
 
 ---
@@ -84,7 +124,10 @@ committed yet**: waiting for gameplay and visual review.
 | **3.13** | **Shared game-mode architecture: Free-for-All (playable), Aliens vs. Zombies and Infection (configured, "Coming soon")** | ✅ **done (commit `d2a216a`, feature branch)** |
 | **3.14** | **Multiplayer lobby: isolated rooms with codes, create/join, ready, host management, lifecycle, reconnect, cleanup** | ✅ **done (commit `d2a216a`, feature branch)** |
 | **3.15** | **Free-for-All timed rounds: lengths (1–15 min, Unlimited), synchronized countdown, server timer, round bar and warnings, results with shared first places, rematch, early ending, round sounds** | ✅ **done (commit `57aa285`, feature branch)** |
-| **3.16** | **Aliens vs. Zombies team mode: team selection and balancing, team scoring, no friendly tagging, team results and draws; species abilities (Energy Pulse, Teleport, Zombie Swipe, Zombie Stomp) with cooldowns; team HUD and identification** | ✅ **done (working tree, not committed); gameplay and visual review pending** |
+| **3.16** | **Aliens vs. Zombies team mode: team selection and balancing, team scoring, no friendly tagging, team results and draws; species abilities (Energy Pulse, Teleport, Zombie Swipe, Zombie Stomp) with cooldowns; team HUD and identification** | ✅ **done (commit `64e4702`, feature branch); gameplay and visual review pending** |
+| **3.16.1–3.16.2** | **Player entry flow (nickname → mode → create/join → species and look in the room, per mode) and mobile support (touch controls, responsive menus, orientation, compact HUD, mobile graphics defaults)** | ✅ **done (working tree, not committed); review and physical-device testing pending** |
+| **3.16.3** | **Immersive mobile display: canvas filling the landscape viewport (safe areas, dvh, ResizeObserver), fullscreen buttons and game-start offer, Home Screen web app (manifest, icons, iOS tags, install guide), compact landscape results** | ✅ **done (working tree, not committed); physical phone review pending** |
+| **3.16.4** | **Seamless mobile browser experience: open and play, no install or fullscreen suggestions; automatic fullscreen inside the first tap towards play (once, silent, never after the player leaves it), Settings toggle; HUD and scoreboard fitted to the height the browser bars leave** | ✅ **done (working tree, not committed); physical phone review pending** |
 
 ---
 
@@ -143,6 +186,32 @@ docs/screenshots/     review screenshots per phase
   sound is generated in the browser, and nothing about sound goes over the network (see
   section 9).
 
+- **Input** (Phase 3.16.2, `src/controls/`).
+  - `InputManager` merges the keyboard, the mouse and `TouchControls` into one movement intent,
+    one camera delta and one handler per action, for the one `PlayerController`.
+  - `src/core/device.ts` detects touch from capabilities (touch points, pointer media
+    queries), not from the user agent. A phone or tablet shows the touch controls from the start;
+    a touchscreen laptop switches on the first touch and back on mouse use.
+- **Entry and lobby** (Phase 3.16.1).
+  - The welcome asks for the nickname only.
+  - `src/ui/characterPolicy.ts` derives from a mode's rules how the species is decided:
+    `choose`, `team` or `assigned`.
+  - The room's lobby has a **Your character** panel with a `CharacterPreview` on the game
+    canvas, clipped to its panel.
+  - `src/ui/SettingsSheet.ts` gathers graphics, touch, display and audio settings.
+- **Display** (Phases 3.16.3–3.16.4).
+  - `src/ui/DisplayUi.ts` handles fullscreen. Automatic: a capture-phase click listener on the
+    `data-play-entry` buttons (and the entry card's `onPlay`, after the nickname is valid) asks
+    once per page, inside the tap's user gesture, on phones and tablets with the API; refusals are
+    silent; leaving fullscreen turns it off for the tab (`sessionStorage` `avz.autoFullscreen.v1`).
+    Manual: the Settings toggle. Touches end on every change. It also cancels Chrome's install
+    banner (`beforeinstallprompt`).
+  - `device.ts` reports `standalone` (no automatic fullscreen there) and real fullscreen
+    availability.
+  - `RenderContext` follows `#app` with a `ResizeObserver`. The canvas is sized by CSS, and
+    the buffer and camera aspect change together.
+  - `public/manifest.json` and `public/icons/` come from `tools/make-icons.mjs`.
+
 ### Multiplayer server
 
 - **Development:** `npm run dev` runs Vite on 5173 (LAN-exposed) and the multiplayer server
@@ -192,6 +261,14 @@ looks: Classic or Christmas, each by day or evening.
 | Nickname / appearance | — | `koreez-town.nickname` / `koreez-town.look` | — |
 | Sound volumes and mute | master 80 %, effects 75 %, music 30 %, ambience 40 %, not muted (`AUDIO_DEFAULTS` in `src/audio/audioSettings.ts`) | `koreez-town.audio` | — |
 | Review soundboard | hidden | — | `?soundboard` |
+| Touch controls (Phase 3.16.2) | Auto (shown on phones and tablets, or after a touch), camera sensitivity 1.0×, joystick dead zone 14 % | `avz.touch.v1` | — |
+| Last mode and its create settings (Phase 3.16.1) | — | `avz.create.v1` | — |
+| Automatic fullscreen off for this tab (Phase 3.16.4; **sessionStorage**) | on: phones and tablets with the API go fullscreen with their first tap towards play; set to `off` once the player leaves fullscreen or the browser refuses | `avz.autoFullscreen.v1` | — |
+
+**Phones and tablets (Phase 3.16.2).**
+- Auto starts on **Low** effects at 0.85× resolution and never goes above 1.25×, even on 3×
+  screens. Its floor is 0.7×.
+- The dynamic resolution then adjusts as usual. A manual choice in Settings wins.
 
 **Controls** (full table in `README.md`, "Controls"):
 
@@ -205,6 +282,8 @@ looks: Classic or Christmas, each by day or evening.
 | `M` / 🔊 (top bar) | mute / unmute all sound |
 | **Audio** (welcome) / **Audio settings** (pause menu) | volume sliders, Mute all, Restore defaults |
 | Hold `Tab`; `F`; `H`; mouse wheel | scoreboard; FPS stats; controls help; zoom |
+| Touch (Phase 3.16.2) | left: joystick; right: drag the camera, tap a snowman; buttons: attack, special (cooldown), jump, sprint, contextual Refill / Knock over, pause, scoreboard |
+| Fullscreen (Phases 3.16.3–3.16.4) | automatic on phones and tablets that have it (the first tap towards play, once); the **Fullscreen** toggle in Settings wherever the browser has it (not iPhone Safari) |
 
 ---
 
@@ -704,6 +783,61 @@ The benchmark also needs `playwright-core`.
 
 ## 13. Test results at this checkpoint
 
+**Phase 3.16.4 results** (2026-12-09, the RTX 4060 PC, headless Chrome; **device emulation, not
+physical devices**):
+
+| Suite | Result |
+|---|---|
+| `display.mjs` (rewritten: 133 checks), dev server (three runs) and production build (`SOLO_TESTING=1`, twice with `--shots`) | **133/133** each, no page errors |
+| `mobile.mjs`, production with `--shots` (twice) | **144/144** (01–11 retaken) |
+| `mobile.mjs`, dev server | **144/144** in 5 of 7 runs. Two runs each failed one timing-sensitive check, a different one each time: a jump pressed while still falling from the previous check, and the room code scrolled out by the test's own taps. Three reruns in a row passed |
+| `lobby.mjs`, `rounds.mjs`, `species.mjs`, `team-mode.mjs`, dev server | **182/182**, **149/149**, **34/34**, **153/153** |
+| `audio.mjs`, production (`MAX_POWERUPS=46`) | **69/69** on two reruns. The first run failed "sprinting: faster and louder footsteps" (4 vs 7 steps in one-second windows) |
+| `snowballs.mjs`, production | **48/48** ("E refills to 5" passed) |
+| `npm run build` | **passes**; 1,232.3 kB JS (364.5 kB gzipped), 6.4 kB smaller than 3.16.3; the existing chunk-size warning only |
+
+No existing assertion in the other suites was changed; `display.mjs` was rewritten for the removed
+UI (`tools/tests/README.md`, "Seamless mobile browser"). Performance is unchanged: the phone at
+844×390 3× on Auto/Low, scale 1.25, 67 draw calls, 51,571 triangles, 1.2 ms CPU; the desktop on
+Auto/Medium, 86 draw calls, 117,653 triangles, 1.22 ms CPU.
+
+**Phase 3.16.3 results** (2026-12-09, the RTX 4060 PC, headless Chrome; **device emulation with
+Chrome's safe-area override, not physical devices**):
+
+| Suite | Result |
+|---|---|
+| `display.mjs` (new), dev server (`--shots`) and production build (`SOLO_TESTING=1`) | **115/115** each, no page errors |
+| `mobile.mjs`, dev server; production with `--shots` | **144/144** each (the 3.16.2 screenshots retaken: dark page, the Home Screen tip) |
+| `lobby.mjs`, `species.mjs`, `team-mode.mjs`, dev server | **182/182**, **34/34**, **153/153** |
+| `rounds.mjs`, dev server | **149/149**. A first run, straight after `lobby.mjs`, couldn't connect its first client; it passed when run again |
+| `audio.mjs`, production (`MAX_POWERUPS=46`) | **69/69** |
+| `snowballs.mjs`, production | **48/48** ("E refills to 5" passed; unchanged and still racy on slow GPUs) |
+| `npm run build` | **passes**; 1,238.7 kB JS (366.6 kB gzipped), +11.1 kB over 3.16.2; the existing chunk-size warning only |
+
+No existing assertion was changed. Performance is unchanged:
+- phone 844×390 at 3× on Auto/Low, scale 1.24: 67 draw calls, 55,883 triangles, 1.3 ms CPU;
+- desktop on Auto/Medium: 88 draw calls, 122,001 triangles;
+- both at the 60 fps cap.
+
+**Phases 3.16.1–3.16.2 results** (2026-12-09, a PC with an RTX 4060 (not the HD 5450 PC), headless Chrome; **device emulation,
+not physical devices**):
+
+| Suite | Result |
+|---|---|
+| `mobile.mjs` (new), dev server | **144/144**, no page errors |
+| `mobile.mjs`, production build (`SOLO_TESTING=1`), `--shots` | **144/144** (the screenshot run) |
+| `lobby.mjs`, dev server | **182/182** (unchanged suite) |
+| `rounds.mjs`, dev server | **149/149** (unchanged suite) |
+| `species.mjs`, dev server | **34/34** (unchanged suite) |
+| `team-mode.mjs`, dev server | **153/153** (unchanged suite) |
+| `audio.mjs`, production build, Medium (`MAX_POWERUPS=46`) | **69/69** |
+| `snowballs.mjs`, production build, Medium (`MAX_POWERUPS=46`, `POWERUP_KINDS=shield,flame`) | **48/48**: "E refills to 5" passed on this GPU (reported separately; the check is unchanged and still races on slow GPUs) |
+| `npm run build` | **passes**; 1,227.6 kB JS (362.9 kB gzipped), +27.7 kB over Phase 3.16; the existing chunk-size warning only |
+
+No existing assertion was changed. `winter-mode.mjs`, `atmosphere.mjs`, `snowmen.mjs` and `movement.mjs` were not run again: the phases don't touch the looks, snowman rules, movement or collision. The snowman knock-over gained only a touch button that calls the existing hit.
+
+**Performance in emulation** (same spot and camera, headless Chrome on the RTX 4060). The phone page (844×390 at 3×, Auto) ran Low effects at render scale 1.24: 72 draw calls, 57,099 triangles. The desktop page (1366×768, Auto) ran Medium at 1.0: 91 draw calls, 123,141 triangles. Both were at the 60 FPS cap with 0.83 ms of CPU per frame. At 4× CPU throttling the phone covered the same metres per second (±15 % check). While idle the phone page made fewer than 25 DOM writes a second. These are **not phone measurements**.
+
 **Phase 3.16 results** (2026-12-09, HD 5450 PC, i5-7400, headless Chrome):
 
 | Suite | Result |
@@ -1006,6 +1140,8 @@ All are in `docs/screenshots/`:
 | `phase3/audio/` | Phase 3.11: sound settings on the welcome screen and in the pause menu, the HUD mute button (on / muted), the review soundboard |
 | `phase3/species/refinement/` | Phase 3.12.1: before/after sheets (`ALIEN-`, `ZOMBIE-`, `FACES-`, `CUSTOMIZATION-BEFORE-AFTER.png`) and both species together in town (`TOGETHER.png`); `node tools/refine-shots.mjs`. The raw `frames/` are not committed |
 | `phase3/species/review/` | Phase 3.12 review sheets (alien, zombie, customization, gameplay, UI); `node tools/review-sheets.mjs`. The raw `frames/` are not committed |
+| `phase3/mobile/` (`12-…`–`17-…`) | Phases 3.16.3–3.16.4 (emulated): the entry card with nothing to install, the room with a notch, the game at 844×390 and 667×320, the scoreboard of 8 at 667×320 and in portrait with the bars, the compact results (844×340 and 667×320), an iPhone-like page playing at 844×340 (`node tools/tests/display.mjs URL --shots DIR`) |
+| `phase3/mobile/` | Phases 3.16.1–3.16.2 (emulated phone, tablet and desktop): the welcome, the game modes (portrait, landscape, tablet), Create, customization, the team lobby (portrait, landscape), FFA and AvZ in landscape, AvZ in portrait with the rotate suggestion, the controls and HUD, the scoreboard, the pause menu, Settings (portrait, landscape), the results (portrait, landscape), desktop and phone side by side (`node tools/tests/mobile.mjs URL --shots DIR`) |
 | `phase3/team-mode/` | Phase 3.16: the team selection lobby (host), a guest's view of the teams, Energy Pulse, Teleport, Zombie Swipe, Zombie Stomp, the team scoreboard, the cooldown on the ability bar, a team victory, a draw (`node tools/tests/team-mode.mjs URL --shots DIR`) |
 | `phase3/rounds/` | Phase 3.15: the round length in the room lobby, the countdown, the round bar during play, the 10-second warning, the winner's results, a guest's leaderboard, shared first place, a rematch countdown, an Unlimited round (`node tools/tests/rounds.mjs --shots DIR`) |
 | `phase3/lobby/` | Phases 3.13–3.14: welcome screen, the three mode cards, Create room, Join with a code, the host's and a guest's view of a waiting room (host badge, ready states), a Free-for-All in a room, its pause menu, two rooms playing at once (`node tools/tests/lobby.mjs --shots DIR`) |
@@ -1014,6 +1150,38 @@ All are in `docs/screenshots/`:
 ## 16. Known limitations
 
 These are recorded and accepted for now. Nothing here is being fixed in this checkpoint.
+
+- **The mobile display is verified in emulation only** (Phases 3.16.3–3.16.4). A real iPhone and
+  Android phone are needed for:
+  - Safari's letterbox and bars, and the HUD with the bars showing;
+  - the notch;
+  - automatic fullscreen on Android Chrome (and Samsung Internet, iPad Safari), leaving it with
+    the back gesture, and that it isn't asked for again.
+
+  See the tables in `README.md`, "Phase 3.16.3" and "Phase 3.16.4", and the checklist in
+  `tools/tests/README.md`.
+- **iPhone Safari has no page fullscreen, so its bars stay** (Phase 3.16.4). The game fits the
+  height they leave; nothing suggests workarounds.
+- **One automatic fullscreen try per tab** (Phase 3.16.4). After a refusal, the Settings toggle
+  is the way in.
+- **Below 300 px tall** a room of 8 doesn't fit the touch scoreboard; the top rows show.
+
+- **Mobile support is verified in emulation only** (Phases 3.16.1–3.16.2). Chrome's device
+  emulation on a desktop checked the layout, touch input (real multi-touch through the DevTools
+  protocol), orientation, protocol compatibility and the mobile graphics defaults. A phone is
+  still needed for:
+  - GPU frame rates and heat;
+  - iOS Safari and Samsung Internet;
+  - notches and safe-area insets (the emulator reports zero insets);
+  - the on-screen keyboard;
+  - joystick feel;
+  - audio after an interruption.
+- **Touch tuning is a first guess.** The dead zone (14 %) and camera sensitivity (1.0×) defaults
+  are adjustable in Settings but untested on real hands. The joystick zone is the left 42 %
+  of the screen; there is no left-handed swap. There are no haptics.
+- **Fullscreen** is offered only where the browser has it (not iPhone Safari).
+- **A dropped phone loses host.** As on desktop, the host moves to another player when the host
+  disconnects; the phone rejoins the same room as a guest.
 
 - **No collision for decorations.** Players walk through the tree, the sleigh, the gifts and
   the snowmen. This is by design, so movement is identical in both modes.
@@ -1150,9 +1318,19 @@ These aren't bugs in the game, but they're worth knowing:
 - **Older suites and weak GPUs.** Since Phase 3.14 every suite starts one Chrome per page, so
   they no longer stall on an HD 5450. Their timing checks still assume a fast GPU (including
   `snowmen.mjs`'s late joiner, which must load before a snowman rebuilds).
+- **Physical phone review pending for Phases 3.16.3–3.16.4** (the iPhone's side strips, the bars,
+  the HUD and results with the bars, and Android's automatic fullscreen). It is not committed.
+- **Occasional timing failures in emulation** (Phase 3.16.4 runs): `mobile.mjs` failed one
+  timing-sensitive check in two of seven dev runs (a different one each time), and `audio.mjs`'s
+  sprint-footsteps window once. Reruns passed.
+- **The dev game server's watcher** restarted it four times during a build (no server file had
+  changed) and it didn't come back up; restarting `npm run dev` fixed it.
+- **Review pending for Phases 3.16.1–3.16.2**, and a **physical-device pass** on Chrome Android,
+  iOS Safari and Samsung Internet (`tools/tests/README.md`, "Physical-device checklist"). The
+  work is not committed.
 - **Review pending for Phase 3.16.** Gameplay (ability balance, feel) and visuals (effects,
-  HUD, team identification; `docs/screenshots/phase3/team-mode/`) await review; the work is not
-  committed.
+  HUD, team identification; `docs/screenshots/phase3/team-mode/`) await review. It is
+  committed (`64e4702`).
 - **`playwright-core` is a manual install** (`--no-save`). `npm install` or `npm ci` removes
   it.
 - **The movement check is timing-based** (keys held for wall-clock time), so it's compared by
@@ -1176,17 +1354,28 @@ These aren't bugs in the game, but they're worth knowing:
 - **Phases 3.13–3.14:** shared game-mode architecture and the multiplayer lobby (commit
   `d2a216a` on `feature/aliens-vs-zombies`).
 - **Phase 3.15:** Free-for-All timed rounds (commit `57aa285` on `feature/aliens-vs-zombies`).
-- **Phase 3.16:** Aliens vs. Zombies team mode and species abilities (this checkpoint, working
-  tree on `feature/aliens-vs-zombies`; not committed; gameplay and visual review pending).
+- **Phase 3.16:** Aliens vs. Zombies team mode and species abilities (commit `64e4702` on
+  `feature/aliens-vs-zombies`; gameplay and visual review pending).
+- **Phases 3.16.1–3.16.2:** player entry flow and mobile support (this checkpoint, working tree
+  on `feature/aliens-vs-zombies`; not committed; review and physical-device testing pending).
+- **Phase 3.16.3:** immersive mobile display and the Home Screen web app (this checkpoint,
+  working tree; not committed; physical phone review pending).
+- **Phase 3.16.4:** seamless mobile browser experience: open and play, automatic fullscreen,
+  the HUD with the browser's bars (this checkpoint, working tree; not committed; physical phone
+  review pending).
 
 **Next steps on the feature branch** (before any merge into `main`):
 
-1. Review Phase 3.16 (play a team round, tune `shared/abilities.ts`, check the screenshots);
-   commit it to the feature branch once approved.
-2. Visual approval of the refinement sheets; fix anything the review asks for.
-3. Measure Low and Medium on the HD 5450 with several costumed players.
-4. Run the older suites on a fast GPU and settle the six failing checks.
-5. Then decide whether to merge into `main`.
+1. Review Phases 3.16.1–3.16.4 on real phones: iPhone Safari in landscape (the side strips, the
+   HUD and scoreboard with the bars), Android's automatic fullscreen on the Play tap, and the
+   compact results. Then review the entry
+   flow and the screenshots in `docs/screenshots/phase3/mobile/`, and play through the
+   physical-device checklist. Commit to the feature branch once approved.
+2. Review Phase 3.16 (play a team round, tune `shared/abilities.ts`, check the screenshots).
+3. Visual approval of the refinement sheets; fix anything the review asks for.
+4. Measure Low and Medium on the HD 5450 with several costumed players.
+5. Run the older suites on a fast GPU and settle the six failing checks.
+6. Then decide whether to merge into `main`.
 
 **Planned** (none of this exists in the code yet; phase numbers to be decided, since 3.13–3.16
 became the modes, lobby, rounds and team mode):
@@ -1220,6 +1409,64 @@ became the modes, lobby, rounds and team mode):
 ---
 
 ## 19. Checkpoint verification
+
+**Phase 3.16.4** (checked in the working tree, on top of `64e4702` and the 3.16.1–3.16.3 changes):
+
+- **Build and type checks.** `npm run build` passes; only the existing chunk-size warning
+  (1,232.3 kB).
+- **No server, protocol, gameplay, character or map change, no new dependency.** `git diff
+  64e4702 -- server shared package.json package-lock.json` is empty.
+- **Changed:** `src/ui/DisplayUi.ts` (rewritten), `src/core/device.ts`, `src/ui/SettingsSheet.ts`,
+  `src/controls/TouchControls.ts`, `src/main.ts`, `index.html`, `src/style.css`,
+  `tools/tests/display.mjs` (rewritten), the three documents.
+- **Screenshots:** 3.16.3's `12-install-tip`, `14-fullscreen-offer`, `15-fullscreen-refused` and
+  `17-install-guide-*` deleted; nine `12-…` to `17-…` written by `display.mjs`; `01`–`11`
+  retaken by `mobile.mjs`.
+- **Kept:** `public/manifest.json`, `public/icons/`, `tools/make-icons.mjs`, the iOS tags.
+- **Not committed, not pushed; `main` untouched.**
+
+**Phase 3.16.3** (checked in the working tree, on top of `64e4702` and the 3.16.1–3.16.2 changes):
+
+- **Build and type checks.** `npm run build` passes; only the existing chunk-size warning
+  (1,238.7 kB).
+- **No server, protocol, gameplay, character or map change.** `git diff 64e4702 -- server shared
+  package.json package-lock.json` is empty. `public/` only gains `manifest.json` and `icons/`;
+  the map files are untouched.
+- **New:**
+  - `src/ui/DisplayUi.ts`;
+  - `public/manifest.json` and `public/icons/` (4 PNGs, 283 kB);
+  - `tools/make-icons.mjs`;
+  - `tools/tests/display.mjs`;
+  - eight screenshots `12-…` to `17-…` in `docs/screenshots/phase3/mobile/` (1.3 MB).
+- **Changed:**
+  - `index.html`;
+  - `src/style.css`;
+  - `src/main.ts`;
+  - `src/core/device.ts` and `RenderContext.ts`;
+  - `src/controls/TouchControls.ts`;
+  - `src/ui/SettingsSheet.ts`.
+- **No service worker, no offline caching, no new dependency.**
+- **Not committed, not pushed, not merged.** `main` is untouched.
+
+**Phases 3.16.1–3.16.2** (checked in the working tree, on top of `64e4702`):
+
+- **Build and type checks.** `npm run build` passes; only the existing chunk-size warning (1,227.6 kB).
+- **No server, protocol or map change.** `git diff 64e4702 -- server shared public package.json package-lock.json` is empty. Phones and desktops use the same rooms and messages.
+- **Changed:**
+  - `index.html`;
+  - `src/style.css`;
+  - `src/main.ts`;
+  - `src/ui/Welcome.ts`, `Lobby.ts` and `CharacterPreview.ts`;
+  - `src/controls/MouseInput.ts`;
+  - `src/audio/AudioEngine.ts` (the unlock stays armed for iOS interruptions);
+  - `src/world/seasons/snowmen/InteractiveSnowmen.ts` (`nearestStanding`, read-only).
+- **New:**
+  - `src/controls/InputManager.ts`, `TouchControls.ts` and `touchSettings.ts`;
+  - `src/core/device.ts`;
+  - `src/ui/SettingsSheet.ts` and `characterPolicy.ts`;
+  - `tools/tests/mobile.mjs`;
+  - `docs/screenshots/phase3/mobile/` (19 PNGs, about 3.6 MB).
+- **Not committed, not pushed, not merged.** `main` is untouched.
 
 **Phase 3.16** (checked in the working tree, on top of `57aa285`):
 

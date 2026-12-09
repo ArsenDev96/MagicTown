@@ -18,6 +18,8 @@ import { bodySwatch } from '../character/cosmetics/bodyColors';
 import { TEAM_ICON, TEAM_NAME } from './teamIcons';
 import type { RoomClient } from '../net/RoomClient';
 import { avatarKey, avatarSpec, type Figure, type PortraitStudio } from './Portraits';
+import { CharacterPreview } from './CharacterPreview';
+import { characterPolicy, lobbySpecies, policyText, selectionProblem, type CharacterPolicy } from './characterPolicy';
 
 type Screen = 'modes' | 'create' | 'join' | 'room';
 export type LobbyLink = 'connecting' | 'connected' | 'offline';
@@ -65,6 +67,25 @@ const speciesLabel = (s: SpeciesId) => {
   const info = SPECIES.find((x) => x.id === s)!;
   return `${info.icon} ${info.name}`;
 };
+
+/** The create form's last choices per mode (Phase 3.16.1: returning players start from them). */
+const CREATE_KEY = 'avz.create.v1';
+function loadCreatePrefs(): { last: ModeId | null; settings: Partial<Record<ModeId, Pick<RoomSettings, 'maxPlayers' | 'roundSeconds'>>> } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CREATE_KEY) ?? 'null') as Record<string, unknown> | null;
+    if (!raw || typeof raw !== 'object') return { last: null, settings: {} };
+    const last = MODE_LIST.find((m) => m.id === raw.last && m.available)?.id ?? null;
+    const settings: Partial<Record<ModeId, Pick<RoomSettings, 'maxPlayers' | 'roundSeconds'>>> = {};
+    const saved = raw.settings && typeof raw.settings === 'object' ? (raw.settings as Record<string, unknown>) : {};
+    for (const m of MODE_LIST) {
+      const r = parseRoomSettings(saved[m.id] ?? {}, defaultRoomSettings(m.id), 0);
+      if (r.ok) settings[m.id] = { maxPlayers: r.settings.maxPlayers, roundSeconds: r.settings.roundSeconds };
+    }
+    return { last, settings };
+  } catch {
+    return { last: null, settings: {} };
+  }
+}
 
 /** Room settings fields (mode, capacity, round length, name), used by the create form and the room lobby. */
 class SettingsFields {
@@ -244,10 +265,21 @@ class SettingsFields {
  * leaving the game is up to main.ts, which follows the room's phase.
  */
 export class Lobby {
-  /** "Edit character": back to the welcome screen. */
+  /** "Nickname": back to the welcome screen. */
   onEditCharacter: (() => void) | null = null;
-  /** "Customize" in a room's lobby (the welcome screen's edit mode). */
-  onCustomize: (() => void) | null = null;
+  /**
+   * "Customize" in a room's lobby (the welcome screen's edit mode). `species`: which look to edit
+   * where the server assigns the species (both are prepared); otherwise the one played.
+   */
+  onCustomize: ((species?: SpeciesId) => void) | null = null;
+  /** Free-for-All (Phase 3.16.1): the player picked a species in the room's character panel. */
+  onSpecies: ((species: SpeciesId) => void) | null = null;
+  /** The Settings button in the top bar. */
+  onSettings: (() => void) | null = null;
+  /** The character preview in the room's lobby (Phase 3.16.1). */
+  readonly preview = new CharacterPreview();
+  /** The look the preview shows (its avatar key), to update it only on a change. */
+  private previewKey = '';
   /** No server: explore the town alone. */
   onExplore: (() => void) | null = null;
   onRetry: (() => void) | null = null;
@@ -268,6 +300,8 @@ export class Lobby {
   private readonly avatars = new Map<string, string>();
   private toastTimer = 0;
   private busy = false;
+  /** A join just succeeded before its room state arrived: name the room's mode when it does. */
+  private joinToast = false;
   /** The last room code copied (tests). */
   copied = '';
 
@@ -293,9 +327,11 @@ export class Lobby {
     this.roomFields.onChange = (patch) => void this.changeSettings(patch);
 
     $('lb-edit').addEventListener('click', () => this.onEditCharacter?.());
+    $('lb-settings-btn').addEventListener('click', () => this.onSettings?.());
     $('lb-retry').addEventListener('click', () => this.onRetry?.());
     $('lb-explore').addEventListener('click', () => this.onExplore?.());
     $('lb-to-join').addEventListener('click', () => this.show('join'));
+    $('lb-create-join').addEventListener('click', () => this.show('join'));
     $('lb-create-back').addEventListener('click', () => this.show('modes'));
     $('lb-join-back').addEventListener('click', () => this.show('modes'));
     $<HTMLFormElement>('lb-create-form').addEventListener('submit', (e) => {
@@ -315,6 +351,28 @@ export class Lobby {
     $('lb-copy').addEventListener('click', () => void this.copyCode());
     $('lb-leave').addEventListener('click', () => void this.leave());
     $('lb-customize').addEventListener('click', () => this.onCustomize?.());
+    // Species buttons (Free-for-All) and the two looks (server-assigned species), made once.
+    for (const s of SPECIES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lb-sp-btn';
+      b.dataset.species = s.id;
+      b.setAttribute('role', 'radio');
+      b.innerHTML = `<span aria-hidden="true">${s.icon}</span> ${s.name}`;
+      b.addEventListener('click', () => {
+        if (b.getAttribute('aria-checked') !== 'true') this.onSpecies?.(s.id);
+      });
+      $('lb-me-species').append(b);
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'cz-btn lb-customize-sp';
+      c.dataset.species = s.id;
+      c.innerHTML = `<span aria-hidden="true">${s.icon}</span> Customize ${s.name.toLowerCase()}`;
+      c.hidden = true;
+      c.addEventListener('click', () => this.onCustomize?.(s.id));
+      $('lb-me-actions').append(c);
+    }
+    this.preview.clipTo = $('lb-room');
     $('lb-ready').addEventListener('click', () => void this.toggleReady());
     $('lb-start').addEventListener('click', () => void this.start(false));
     $('lb-solo').addEventListener('click', () => void this.start(true));
@@ -337,6 +395,17 @@ export class Lobby {
   hide(): void {
     this.root.hidden = true;
     this.app.classList.remove('lobby-open');
+    this.closePreview();
+  }
+
+  /** Draws the character preview (room lobby only; once per frame, after the town). */
+  renderPreview(...args: Parameters<CharacterPreview['render']>): void {
+    this.preview.render(...args);
+  }
+
+  private closePreview(): void {
+    this.preview.close();
+    this.previewKey = '';
   }
 
   /** The player's name and look, shown in the top bar (and as their avatar in rooms). */
@@ -361,6 +430,8 @@ export class Lobby {
 
   /** The room changed (or we are in none). */
   update(room: RoomView | null): void {
+    if (room && this.joinToast) this.toast(`Joined ${room.name}: ${MODES[room.mode].name}`);
+    if (room) this.joinToast = false;
     if (room) {
       if (this.screen !== 'room') this.show('room');
       else this.renderRoom(room);
@@ -379,6 +450,7 @@ export class Lobby {
     this.screen = screen;
     for (const s of ['modes', 'create', 'join', 'room'] as const) $(`lb-${s}`).hidden = s !== screen;
     this.root.dataset.screen = screen;
+    if (screen !== 'room') this.closePreview();
     if (screen === 'modes') this.renderCards();
     if (screen === 'create') {
       this.message('lb-create-msg', '');
@@ -440,7 +512,8 @@ export class Lobby {
       button.addEventListener('click', () => {
         if (!MODES[m.id].available) return;
         this.mode = m.id;
-        this.createSettings = { ...defaultRoomSettings(m.id), name: this.createSettings.name };
+        // A returning player starts from the capacity and round length they used last for this mode.
+        this.createSettings = { ...defaultRoomSettings(m.id), ...loadCreatePrefs().settings[m.id], name: this.createSettings.name };
         this.show('create');
       });
       body.append(h, tag, desc, meta, button);
@@ -467,8 +540,10 @@ export class Lobby {
   }
 
   private renderCards(): void {
+    const last = loadCreatePrefs().last;
     for (const [id, c] of this.cards) {
       const m = MODES[id];
+      c.el.classList.toggle('last', id === last);
       c.button.disabled = !m.available || this.link !== 'connected';
       c.button.title = !m.available ? `${m.name} is coming soon` : this.link !== 'connected' ? 'Connecting to the server…' : `Create a ${m.name} room`;
     }
@@ -504,7 +579,16 @@ export class Lobby {
     const settings = { ...this.createSettings, ...this.create.read() };
     const check = parseRoomSettings(settings, defaultRoomSettings(settings.mode), 0);
     if (!check.ok) return this.message('lb-create-msg', check.message);
-    await this.request('lb-create-go', 'lb-create-msg', () => this.rooms.create(check.settings));
+    const ok = await this.request('lb-create-go', 'lb-create-msg', () => this.rooms.create(check.settings));
+    if (ok) {
+      // Remembered for next time: this mode first, with these settings.
+      const prefs = loadCreatePrefs();
+      prefs.last = check.settings.mode;
+      prefs.settings[check.settings.mode] = { maxPlayers: check.settings.maxPlayers, roundSeconds: check.settings.roundSeconds };
+      try {
+        localStorage.setItem(CREATE_KEY, JSON.stringify(prefs));
+      } catch { /* not remembered */ }
+    }
   }
 
   // --- Join ---------------------------------------------------------------------------------------
@@ -516,7 +600,13 @@ export class Lobby {
     if (!code) {
       return this.message('lb-join-msg', raw.trim() === '' ? 'Enter the room code.' : `Room codes have ${ROOM_CODE_LENGTH} letters and numbers (no I, L, O, 0 or 1).`);
     }
-    await this.request('lb-join-go', 'lb-join-msg', () => this.rooms.join(code));
+    const ok = await this.request('lb-join-go', 'lb-join-msg', () => this.rooms.join(code));
+    // The room's own mode is used: say which one it is (now, or when its state arrives: it follows
+    // the reply).
+    if (!ok) return;
+    const room = this.rooms.room;
+    if (room) this.toast(`Joined ${room.name}: ${MODES[room.mode].name}`);
+    else this.joinToast = true;
   }
 
   // --- The room's lobby -----------------------------------------------------------------------------
@@ -555,7 +645,48 @@ export class Lobby {
       rows.push(li);
     }
     list.replaceChildren(...rows);
+    this.renderMe(room, me, waiting);
     this.renderRoomRest(room, mode, me, host, waiting, connected, ready);
+  }
+
+  /**
+   * Your character (Phase 3.16.1): what this mode lets you choose (characterPolicy), the live
+   * preview of the look the room shows for you, and Customize.
+   */
+  private renderMe(room: RoomView, me: RoomMemberView | undefined, waiting: boolean): void {
+    const policy = characterPolicy(MODES[room.mode]);
+    const species = lobbySpecies(policy, me?.team ?? null, me?.species ?? this.profile.look.species);
+    const box = $('lb-me');
+    box.dataset.policy = policy;
+    box.dataset.species = species ?? '';
+    const label = $('lb-me-label');
+    label.textContent = species
+      ? `${speciesLabel(species)}${policy === 'team' && me?.team ? ` · Team ${TEAM_NAME[me.team]}` : ''}`
+      : '👽 🧟 Assigned at the start';
+    for (const b of $('lb-me-species').querySelectorAll<HTMLButtonElement>('.lb-sp-btn')) {
+      b.setAttribute('aria-checked', String(b.dataset.species === species));
+      b.disabled = !waiting || this.busy;
+    }
+    $('lb-me-species').hidden = policy !== 'choose';
+    $('lb-me-note').textContent = policyText(policy);
+    $('lb-customize').hidden = policy === 'assigned';
+    for (const b of $('lb-me-actions').querySelectorAll<HTMLButtonElement>('.lb-customize-sp')) {
+      b.hidden = policy !== 'assigned';
+      b.disabled = !waiting;
+    }
+    // The preview: the look the room shows for us (the team species' saved look in team modes).
+    const look = me ? sanitizeLook(me.look) : this.profile.look;
+    if (!this.preview.isOpen && this.visible) this.preview.open($('lb-me-stage'), look);
+    const key = avatarKey(look);
+    if (key !== this.previewKey) {
+      this.previewKey = key;
+      this.preview.setLook(look);
+    }
+  }
+
+  /** Who decides our species in this room (null: in no room). */
+  get policy(): CharacterPolicy | null {
+    return this.rooms.room ? characterPolicy(MODES[this.rooms.room.mode]) : null;
   }
 
   /** One player in the room's list: portrait, nickname, species, host and ready state. */
@@ -691,13 +822,17 @@ export class Lobby {
     } else {
       status = !me?.ready ? 'Press Ready when you are set.' : `Waiting for the host to start (${ready} of ${connected.length} ready).`;
     }
+    // Phase 3.16.1: Ready only once this mode's character choices are made (a team in team modes).
+    const missing = waiting && !me?.ready ? selectionProblem(characterPolicy(mode), me?.team ?? null, false) : null;
+    if (missing) status = `${missing} Then press Ready.`;
     $('lb-status').textContent = status;
     $('lb-status').classList.toggle('good', host && waiting && !problem);
     const readyBtn = $<HTMLButtonElement>('lb-ready');
     readyBtn.hidden = !waiting;
+    readyBtn.disabled = !!missing;
     readyBtn.setAttribute('aria-pressed', String(!!me?.ready));
     readyBtn.textContent = me?.ready ? '✓ Ready' : 'Ready';
-    readyBtn.title = me?.ready ? 'Click if you are not ready after all' : 'Tell everyone you are ready to play';
+    readyBtn.title = missing ?? (me?.ready ? 'Click if you are not ready after all' : 'Tell everyone you are ready to play');
     const start = $<HTMLButtonElement>('lb-start');
     start.hidden = !host || !waiting;
     start.disabled = !!problem;
@@ -705,6 +840,11 @@ export class Lobby {
     $('lb-solo').hidden = !(host && waiting && room.soloTesting && connected.length === 1);
     $('lb-starting').hidden = room.phase !== 'starting';
     $<HTMLButtonElement>('lb-customize').disabled = !waiting;
+  }
+
+  /** Withdraws our Ready (opening the customization screen: we are choosing again). */
+  async unready(): Promise<void> {
+    if (this.rooms.me?.ready) await this.rooms.setReady(false);
   }
 
   private async changeSettings(patch: Partial<RoomSettings>): Promise<void> {
@@ -768,8 +908,8 @@ export class Lobby {
 
   // --- Helpers --------------------------------------------------------------------------------------
 
-  /** Sends a request with its button disabled meanwhile; a refusal is shown in `msgId`. */
-  private async request(buttonId: string, msgId: string, send: () => Promise<RoomReply>): Promise<void> {
+  /** Sends a request with its button disabled meanwhile; a refusal is shown in `msgId`. True if accepted. */
+  private async request(buttonId: string, msgId: string, send: () => Promise<RoomReply>): Promise<boolean> {
     const button = $<HTMLButtonElement>(buttonId);
     this.busy = true;
     button.disabled = true;
@@ -777,6 +917,7 @@ export class Lobby {
     try {
       const reply = await send();
       if (!reply.ok) this.message(msgId, reply.message);
+      return reply.ok;
     } finally {
       this.busy = false;
       button.disabled = false;
@@ -828,9 +969,10 @@ export class Lobby {
     messages: Record<string, string>;
     status: string;
     start: { shown: boolean; enabled: boolean };
-    ready: { shown: boolean; pressed: boolean };
+    ready: { shown: boolean; pressed: boolean; enabled: boolean };
     solo: boolean;
     portraits: number;
+    me: { policy: string; species: string; label: string; note: string; speciesButtons: { species: string; checked: boolean; enabled: boolean }[]; customize: string[]; preview: boolean };
     teams: { shown: boolean; columns: { team: string; count: number; names: string[]; join: string; joinEnabled: boolean; mine: boolean }[]; hint: string; balance: { shown: boolean; enabled: boolean }; auto: boolean } ;
   } {
     const msg = (id: string) => ($(id).hidden ? '' : $(id).textContent ?? '');
@@ -845,9 +987,18 @@ export class Lobby {
       messages: { create: msg('lb-create-msg'), join: msg('lb-join-msg'), settings: msg('lb-settings-msg'), toast: msg('lb-toast') },
       status: $('lb-status').textContent ?? '',
       start: { shown: !start.hidden, enabled: !start.disabled },
-      ready: { shown: !ready.hidden, pressed: ready.getAttribute('aria-pressed') === 'true' },
+      ready: { shown: !ready.hidden, pressed: ready.getAttribute('aria-pressed') === 'true', enabled: !ready.disabled },
       solo: !$('lb-solo').hidden,
       portraits: this.studio.rendered,
+      me: {
+        policy: $('lb-me').dataset.policy ?? '',
+        species: $('lb-me').dataset.species ?? '',
+        label: $('lb-me-label').textContent ?? '',
+        note: $('lb-me-note').textContent ?? '',
+        speciesButtons: $('lb-me-species').hidden ? [] : [...$('lb-me-species').querySelectorAll<HTMLButtonElement>('.lb-sp-btn')].map((b) => ({ species: b.dataset.species ?? '', checked: b.getAttribute('aria-checked') === 'true', enabled: !b.disabled })),
+        customize: [...$('lb-me-actions').querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.hidden).map((b) => b.textContent?.trim() ?? ''),
+        preview: this.preview.isOpen,
+      },
       teams: {
         shown: !$('lb-teams').hidden,
         columns: [...$('lb-teams').querySelectorAll<HTMLElement>('.lb-team')].map((c) => {

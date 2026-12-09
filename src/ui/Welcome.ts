@@ -115,7 +115,13 @@ export function saveLooks(saved: SavedLooks): void {
 }
 
 type Mode = 'welcome' | 'edit';
-type Step = 'species' | 'customize';
+type Step = 'entry' | 'species' | 'customize';
+/**
+ * What the customization screen may do with the species (Phase 3.16.1, from the room's mode):
+ * `free` switch species (Free-for-All, and outside rooms), `locked` keep the one the team decides,
+ * `both` edit either look without choosing one (modes where the server assigns the species).
+ */
+export type SpeciesEdit = 'free' | 'locked' | 'both';
 type Filter = 'all' | CollectionId;
 
 interface ItemButton {
@@ -139,7 +145,15 @@ interface SpeciesCard {
 
 /**
  * Welcome screen and character customization (Phase 3.4, redesigned in Phase 3.8; species in
- * Phase 3.12).
+ * Phase 3.12; mode-first entry in Phase 3.16.1).
+ *
+ * - Entry (Phase 3.16.1, the normal start): a small card with the nickname, Play (to the game
+ *   modes) and Settings. No species choice here: the player chooses it in the room, where the
+ *   mode decides what can be chosen (src/ui/characterPolicy.ts). The saved nickname and looks are
+ *   restored, so a returning player just presses Play.
+ *
+ * Quick play (`?quickplay`, development and tests) has no lobby, so its welcome keeps the species
+ * step below as the first screen.
  *
  * - Step 1, species: two cards, Alien and Zombie, each with its own live 3D preview (drag to turn
  *   it). Choosing one opens step 2. The nickname and the continue button ("Choose game mode", to
@@ -162,6 +176,13 @@ export class Welcome {
   /** Edit mode: Apply (the look is already saved) or Cancel. */
   onApply: ((look: Look) => void) | null = null;
   onCancel: (() => void) | null = null;
+  /** The entry card's Settings button. */
+  onSettings: (() => void) | null = null;
+  /**
+   * Mode-first entry (Phase 3.16.1): welcome mode opens the nickname card. False for quick play,
+   * which has no lobby to choose the species in: the species step comes first there.
+   */
+  entryFlow = true;
   readonly preview = new CharacterPreview();
 
   private readonly root = document.getElementById('welcome')!;
@@ -177,6 +198,7 @@ export class Welcome {
   private live = false;
   private mode: Mode = 'welcome';
   private step: Step = 'species';
+  private speciesEdit: SpeciesEdit = 'free';
   private saved: SavedLooks = loadLooks();
   private filter: Filter = 'all';
   private readonly items: ItemButton[] = [];
@@ -220,7 +242,7 @@ export class Welcome {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.editing) {
         e.preventDefault();
-        if (this.step === 'species') this.setStep('customize');
+        if (this.step === 'species' && this.speciesEdit !== 'locked') this.setStep('customize');
         else this.cancelEdit();
       }
     });
@@ -229,6 +251,7 @@ export class Welcome {
     document.getElementById('cz-reset-view')!.addEventListener('click', () => this.preview.resetRotation());
     document.getElementById('cz-change-species')!.addEventListener('click', () => this.setStep('species'));
     document.getElementById('cz-to-customize')!.addEventListener('click', () => this.setStep('customize'));
+    document.getElementById('welcome-settings')!.addEventListener('click', () => this.onSettings?.());
   }
 
   get visible(): boolean {
@@ -253,9 +276,14 @@ export class Welcome {
     return { ...this.look };
   }
 
+  /** Both species' looks as edited on the screen (copies). */
+  get savedLooks(): SavedLooks {
+    return { species: this.saved.species, looks: { alien: { ...this.saved.looks.alien }, zombie: { ...this.saved.looks.zombie } } };
+  }
+
   /** The screen's step and the card previews (tests and screenshots). */
-  describe(): { step: Step; species: SpeciesId; cards: ReturnType<CharacterPreview['describe']>[] } {
-    return { step: this.step, species: this.species, cards: this.cards.map((c) => c.preview.describe()) };
+  describe(): { step: Step; species: SpeciesId; speciesEdit: SpeciesEdit; cards: ReturnType<CharacterPreview['describe']>[] } {
+    return { step: this.step, species: this.species, speciesEdit: this.speciesEdit, cards: this.cards.map((c) => c.preview.describe()) };
   }
 
   /** Card preview of a species (screenshots). */
@@ -265,11 +293,12 @@ export class Welcome {
 
   /** Welcome mode: nickname pre-filled (editable), the given appearance, an optional message. */
   show(nickname: string, look: Look, message = ''): void {
+    this.speciesEdit = 'free';
     this.setMode('welcome');
     this.input.value = nickname;
     this.live = message !== '';
     this.setMessage(message);
-    this.open(look, 'species');
+    this.open(look, this.entryFlow ? 'entry' : 'species');
     // Keyboard focus on desktop; on touch screens wait for a tap (no keyboard popping up).
     if (matchMedia('(pointer: fine)').matches) {
       this.input.focus();
@@ -277,8 +306,12 @@ export class Welcome {
     }
   }
 
-  /** Edit mode (in-game): starts from the appearance the player has now. */
-  edit(look: Look): void {
+  /**
+   * Edit mode (in the game, or from a room's lobby): starts from the appearance the player has now.
+   * `species` says what may happen to the species (Phase 3.16.1: from the room's mode).
+   */
+  edit(look: Look, species: SpeciesEdit = 'free'): void {
+    this.speciesEdit = species;
     this.setMode('edit');
     this.open(look, 'customize');
     this.submit.focus({ preventScroll: true });
@@ -339,23 +372,31 @@ export class Welcome {
     for (const c of this.cards) c.preview.close();
   }
 
-  /** Shows one of the two steps (and opens only its previews). */
+  /** Shows one of the steps (and opens only its previews). */
   private setStep(step: Step): void {
+    if (step === 'species' && this.speciesEdit === 'locked') step = 'customize';
     this.step = step;
     this.root.dataset.step = step;
+    document.getElementById('cz-entry-step')!.hidden = step !== 'entry';
     document.getElementById('cz-species-step')!.hidden = step !== 'species';
     document.getElementById('cz-customize-step')!.hidden = step !== 'customize';
     // The nickname belongs to whichever step is shown (welcome mode only).
-    const host = document.getElementById(step === 'species' ? 'cz-species-name' : 'cz-panel-name')!;
+    const host = document.getElementById(step === 'entry' ? 'cz-entry-name' : step === 'species' ? 'cz-species-name' : 'cz-panel-name')!;
     if (this.nameBlock.parentElement !== host) host.append(this.nameBlock);
     this.nameBlock.hidden = this.mode === 'edit';
+    // Play sits on the entry card, otherwise in the footer (after Cancel, before the audio popover).
+    if (step === 'entry') {
+      const entry = document.getElementById('cz-entry-actions')!;
+      if (this.submit.parentElement !== entry) entry.append(this.submit);
+    } else if (this.submit.previousElementSibling !== this.cancel) this.cancel.after(this.submit);
     document.getElementById('cz-edit-head')!.hidden = this.mode !== 'edit' || step !== 'customize';
-    for (const id of ['cz-random', 'cz-reset']) document.getElementById(id)!.hidden = step === 'species';
+    for (const id of ['cz-random', 'cz-reset']) document.getElementById(id)!.hidden = step !== 'customize';
+    document.getElementById('cz-change-species')!.hidden = this.speciesEdit === 'locked';
     this.closePreviews();
     if (!this.visible) return;
     if (step === 'species') {
       for (const c of this.cards) c.preview.open(c.stage, this.saved.looks[c.id]);
-    } else {
+    } else if (step === 'customize') {
       this.preview.open(this.stage, this.look);
     }
   }
@@ -372,11 +413,18 @@ export class Welcome {
     document.getElementById('cz-edit-head')!.hidden = mode !== 'edit';
     document.getElementById('cz-title')!.textContent = mode === 'edit' ? 'Customize character' : GAME_NAME;
     document.getElementById('cz-species-sub')!.textContent =
-      mode === 'edit'
-        ? 'Switch species: each one keeps its own look. Everyone sees the change when you press Apply.'
-        : 'Choose your species and a nickname, then pick a game mode.';
+      mode !== 'edit'
+        ? 'Choose your species and a nickname, then pick a game mode.'
+        : this.speciesEdit === 'both'
+          ? 'Prepare both looks: the server decides which species you play when the round starts.'
+          : 'Switch species: each one keeps its own look. Everyone sees the change when you press Apply.';
+    document.getElementById('cz-change-species')!.lastChild!.textContent = this.speciesEdit === 'both' ? ' Other species' : ' Change species';
     this.cancel.hidden = mode !== 'edit';
-    this.submit.textContent = mode === 'edit' ? 'Apply' : this.playLabel;
+    if (mode === 'edit') this.submit.textContent = 'Apply';
+    else if (this.entryFlow) {
+      // "Play", with where it leads underneath.
+      this.submit.innerHTML = '<span class="play-main">Play <span aria-hidden="true">›</span></span><span class="play-sub">Choose a game mode</span>';
+    } else this.submit.textContent = this.playLabel;
   }
 
   private setMessage(text: string): void {

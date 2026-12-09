@@ -16,6 +16,10 @@ export class RenderContext {
   private antialias: boolean | null = null;
   private preset: QualityPreset;
   private scaleOverride: number | null = null;
+  /** Size (CSS px) the drawing buffer and camera were last set for. */
+  private size = { w: 0, h: 0 };
+  /** Times the buffer was resized (tests). */
+  resizes = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -25,6 +29,10 @@ export class RenderContext {
     this.preset = preset;
     this.createRenderer(preset.antialias);
     window.addEventListener('resize', () => this.resize());
+    // Phase 3.16.3: follow the container's real size whatever changed it — a rotation (iOS reports
+    // the new size late), a mobile toolbar sliding in or out, fullscreen, a split screen. The
+    // observer runs after layout, so the size it reads is the settled one.
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.resize()).observe(container);
   }
 
   private createRenderer(antialias: boolean): void {
@@ -47,6 +55,7 @@ export class RenderContext {
     this.container.prepend(renderer.domElement);
     this.renderer = renderer;
     this.antialias = antialias;
+    this.size = { w: 0, h: 0 }; // a new canvas: size it whatever the last one was
     this.resize();
   }
 
@@ -95,13 +104,36 @@ export class RenderContext {
     return this.scaleOverride ?? Math.min(window.devicePixelRatio || 1, this.preset.maxPixelRatio);
   }
 
+  /**
+   * Matches the drawing buffer and the camera to the container. The canvas itself is sized by CSS
+   * (it always fills the container: no strip of page can show beside it, even for the moment before
+   * this runs); the buffer and the aspect change together, so the scene is never stretched.
+   */
   resize(): void {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const scale = this.renderScale;
-    if (this.renderer.getPixelRatio() !== scale) this.renderer.setPixelRatio(scale);
-    this.renderer.setSize(w, h);
+    const scaleChanged = this.renderer.getPixelRatio() !== scale;
+    if (!scaleChanged && w === this.size.w && h === this.size.h) return;
+    if (scaleChanged) this.renderer.setPixelRatio(scale);
+    this.renderer.setSize(w, h, false);
+    this.size = { w, h };
+    this.resizes++;
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
+  }
+
+  /** The canvas, its drawing buffer and the camera (tests: they must agree, nothing stretched). */
+  describe(): { css: { w: number; h: number }; buffer: { w: number; h: number }; container: { w: number; h: number }; aspect: number; scale: number; resizes: number } {
+    const c = this.renderer.domElement;
+    const r = c.getBoundingClientRect();
+    return {
+      css: { w: r.width, h: r.height },
+      buffer: { w: c.width, h: c.height },
+      container: { w: this.container.clientWidth, h: this.container.clientHeight },
+      aspect: this.camera.aspect,
+      scale: this.renderScale,
+      resizes: this.resizes,
+    };
   }
 }

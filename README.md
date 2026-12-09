@@ -1,4 +1,4 @@
-# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds, 3.16 Aliens vs. Zombies team mode and species abilities)
+# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds, 3.16 Aliens vs. Zombies team mode and species abilities, 3.16.1–3.16.2 player entry flow and mobile support, 3.16.3 immersive mobile display, 3.16.4 seamless mobile browser experience)
 
 A lightweight 3D browser experience: play as a one-eyed alien or a friendly zombie in an existing
 low-poly town with a third-person camera. Players meet in rooms: one creates a room in the
@@ -16,8 +16,10 @@ preferences and tools keep working (see Phase 3.12).
 > `feature/aliens-vs-zombies` branch and **has not been merged into `main`**. `main` stays at
 > commit `d1c562d` (Phase 3.11, Koreez Town). The visual approval of the refined characters and
 > a weak-GPU check are still pending (see Phase 3.12.1). Phases 3.13–3.15 are committed on the
-> branch (`d2a216a`, `57aa285`). Phase 3.16 (Aliens vs. Zombies team mode) is **not committed**:
-> it is waiting for gameplay and visual review.
+> branch (`d2a216a`, `57aa285`), and so is Phase 3.16, the team mode (`64e4702`). Phases
+> 3.16.1–3.16.4 (the mode-first entry flow, mobile support, the immersive display, and the
+> open-and-play browser experience) are **not committed**: they are waiting for review on a
+> physical phone.
 
 Stack: **Vite + TypeScript + Three.js + plain HTML/CSS** in the browser, and a minimal
 **Node.js + Socket.IO** server (in-memory only). No frameworks, physics engines,
@@ -73,6 +75,10 @@ Allow only that port on private networks instead of disabling the firewall:
 
 The dev multiplayer port (3001) listens only on `127.0.0.1` and needs no rule.
 
+**Phones:** open the LAN address in the phone's browser and play; there is nothing to install.
+The game, touch controls and Android's automatic fullscreen all work over plain HTTP (see Phase
+3.16.4).
+
 Maps: the app loads `public/models/town-optimized.glb` (KTX2 textures, 5.7 MiB) and
 falls back to the untouched original `public/models/town.glb` (16 MiB) if the optimized
 file is missing or cannot be decoded. `?map=original` / `?map=optimized` forces one.
@@ -82,10 +88,11 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 
 | Input | Action |
 |---|---|
-| Welcome screen | Choose a species (Alien or Zombie; drag a preview to rotate it), dress it (costumes, colours, items), type a nickname, then `Enter` or **Choose game mode ›** (all remembered) |
-| Lobby: game modes | **Create room ›** on the Free-for-All or Aliens vs. Zombies card, or **Join with a code**; **Edit character** goes back to the welcome screen |
-| Lobby: a room | **Copy** (the code), **Ready**, **Customize**, **Leave room**; the host also changes the settings and presses **Start game** |
-| Lobby: Aliens vs. Zombies | **Join Aliens** / **Join Zombies**, **Auto-assign** (the smaller team); the host also has **Balance teams** |
+| Welcome screen (Phase 3.16.1) | Type a nickname, then `Enter` or **Play ›** (the game modes); **⚙ Settings** (graphics, touch controls, display, audio). Species and look are chosen later, in the room |
+| Lobby: game modes | **Create room ›** on the Free-for-All or Aliens vs. Zombies card (the last mode played is marked, its settings are restored), or **Join with a code** (the room's own mode is used); **Nickname** goes back to the welcome screen |
+| Lobby: a room | **Copy** (the code), **Ready**, **Leave room**; the host also changes the settings and presses **Start game**. **Your character** panel: the 3D preview (drag to turn it) and **Customize** |
+| Lobby: Free-for-All | **👽 Alien** / **🧟 Zombie** in the Your character panel, then **Customize** (each species keeps its own look) |
+| Lobby: Aliens vs. Zombies | **Join Aliens** / **Join Zombies**, **Auto-assign** (the smaller team); the team decides the species and loads its saved look. The host also has **Balance teams** |
 | `W A S D` / arrow keys | Move (camera-relative) |
 | Hold `Shift` | Sprint |
 | `Space` | Jump (one per press; holding doesn't repeat) |
@@ -100,14 +107,16 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 | Hold `Tab` | Scoreboard |
 | Touch a floating power-up | Collect it (Speed Boost, Super Jump, Protection Shield or Mystery Box) |
 | Mouse wheel | Zoom |
-| One-finger drag / tap (touch) | Rotate camera / swing (or throw) |
+| Touch (Phase 3.16.2) | Left side: a joystick under the thumb (move; walk or run by how far). Right side: drag to turn the camera; tap a snowman to knock it over. Buttons: attack (aims while dragged), special with its cooldown, jump, sprint (toggle; ends when the stick is let go), a contextual **Refill** / **Knock over snowman**, ⏸ pause and 🏆 scoreboard. See Phase 3.16.1–3.16.2 |
+| Fullscreen (Phases 3.16.3–3.16.4) | Automatic on phones and tablets whose browser has it (Android, iPad): the entry card's Play tap also goes fullscreen, once. Leave it any way (back gesture, Esc) and it isn't asked for again in that tab. Optional **Fullscreen** toggle in **Settings** wherever the browser has it (not iPhone Safari, which keeps its bars) |
 | `F` | Toggle FPS / rendering stats |
 | `M` (or 🔊, top right) | Mute / unmute all sound |
 | **Audio** (welcome screen) / **Audio settings** (pause menu) | Master, effects, music and ambience volumes, Mute all, Restore defaults (remembered) |
 | `H` | Hide / show the controls help |
 
-Graphics quality (Auto / Low / Medium / High) is in the top-right corner. It starts at
-**Auto**; a manual choice is remembered in `localStorage`.
+Graphics quality (Auto / Low / Medium / High) is in the top-right corner and in **Settings**. It
+starts at **Auto** (phones and tablets start on Low effects, Phase 3.16.2); a manual choice is
+remembered in `localStorage`.
 `?quality=auto|low|medium|high` in the URL overrides both.
 
 ## Credits
@@ -4163,6 +4172,781 @@ unchanged since `57aa285`. The assertion was left as it is.
 - Infection is still configuration only ("Coming soon"). The ability module and the team
   rooms are ready for it.
 
+## Phase 3.16.1–3.16.2 — player entry flow and mobile support
+
+Two changes to how a player gets into a game and what they can play it on.
+
+- **Mode first (3.16.1).** The welcome screen asks only for a nickname. The player picks a game
+  mode next, creates or joins a room, and only then chooses the species and look, inside the room,
+  as that mode's rules allow.
+- **Mobile (3.16.2).** The same game, rooms and protocol on phones and tablets, with on-screen
+  touch controls, responsive menus and a compact HUD. It runs in the browser, with no app to
+  install.
+
+The game rules are unchanged: movement, abilities, rounds and the server are the same for every
+player. Infection is still **Coming soon**. The town map and the characters are unchanged. **Status:
+waiting for review (not committed).**
+
+![Desktop and phone in the same Aliens vs. Zombies round](docs/screenshots/phase3/mobile/11-desktop-vs-mobile.png)
+
+### Entry flow
+
+1. **Welcome:** a nickname, **Play ›** and **⚙ Settings**. There is no species step any more. A
+   returning player finds the nickname filled in, and `Enter` goes straight on.
+2. **Game modes:** Free-for-All, Aliens vs. Zombies and Infection (Coming soon). The mode played
+   last carries a **Last played** badge, and its create form comes back with the last player limit
+   and round length (`localStorage` `avz.create.v1`, per mode). **Join with a code** is on this
+   screen and on the create screen.
+3. **Create or join.** Joining needs only the code: the room's own mode is used, whatever card was
+   picked before, and a notice names it (*Joined Snow Brawl: Free-for-All*).
+4. **The room's lobby** gains a **Your character** panel: a live 3D preview (drag to turn it), what
+   decides the species in this mode, and the buttons for it.
+
+How the species is decided comes from the mode's rules (`src/ui/characterPolicy.ts`):
+
+| Mode | Policy | In the room |
+|---|---|---|
+| Free-for-All | `choose` | **👽 Alien** / **🧟 Zombie** buttons, then **Customize**. Each species keeps its own saved look. |
+| Aliens vs. Zombies | `team` | The team decides: **Join Aliens** / **Join Zombies** or **Auto-assign**. Switching teams switches the species and loads that species' saved look. **Customize** edits only the team's species. |
+| Infection (not playable) | `assigned` | Prepared for roles given out by the server at the start. The panel says *Assigned at the start* and offers **Customize Alien** and **Customize Zombie**, so both looks are ready. |
+
+Ready and customization work together:
+- Opening **Customize** from the lobby un-readies the player, so the host can't start while
+  someone is half-way through a choice. **Apply** or **Cancel** returns to the same room.
+- **Ready** is disabled while a selection is missing (*Choose a team first. Then press Ready.*).
+- The host's **Start game** still needs everyone ready.
+
+Everything chosen is remembered as before: nickname, both looks, the last species. A returning
+player goes nickname → **Play** → mode → room without customizing again.
+
+The quick-play path (`?quickplay`, tests and development) keeps the old species-first welcome.
+
+### Input architecture (`src/controls/`)
+
+One input layer serves keyboard, mouse and touch. It feeds the **one** `PlayerController`, so a
+phone player has no separate movement code or physics.
+
+- `InputManager` owns `KeyboardInput`, `MouseInput` and `TouchControls`:
+  - `moveIntent()` adds the keyboard's direction and the joystick, then clamps the length to 1, so
+    a diagonal is never faster. Sprint comes from Shift or the touch toggle.
+  - `look()` merges mouse movement and touch drags for the camera.
+  - `on(action, handler)` gives each action one handler, whatever pressed it. The actions are
+    primary, special, jump, interact and pause.
+- **Desktop is unchanged:**
+  - `W A S D`, Shift, Space, Q, Tab, Esc, the wheel and pointer lock work as before.
+  - `E` is still only the refill key (knocking over a snowman stays a click on it), and `C` still
+    opens customization.
+- **Touch detection uses capabilities, not the user agent** (`src/core/device.ts`):
+  - A *handheld* device has touch and a coarse primary pointer but no fine pointer at all: a phone
+    or tablet. It shows the touch controls from the first frame.
+  - Other devices follow the pointer actually used. On a touchscreen laptop the first touch shows
+    the controls and real mouse movement hides them again.
+  - **Settings → Touch controls** can force them **Always on** or **Off**.
+- **Joystick (left 42 % of the screen):**
+  - It appears under the thumb and follows the thumb past 1.35 × its radius.
+  - It is radial with a configurable dead zone (default 14 %), remapped so the speed rises
+    smoothly from the edge of the dead zone. It snaps to full speed near the rim.
+  - Up is the camera's forward: movement is camera-relative, exactly like `W`.
+- **Camera (right side):**
+  - A drag turns the camera, with configurable sensitivity (0.4–2.5×).
+  - There is no pointer lock, and camera collision is unchanged.
+  - A drag that starts on a button never turns the camera. A short tap on the world knocks over
+    a snowman, as a click does.
+- **Buttons** act on the press (no click delay) and work with other fingers down, so a player can
+  move, turn and press at the same time:
+  - **attack**: it shows what a press does now (the species attack, **Throw** with the snowball
+    count, or the Flame Blaster), and dragging it also aims;
+  - **special**: a cooldown ring and seconds; disabled while knocked out or waiting, and hidden
+    in Free-for-All, which has no special;
+  - **jump** and **sprint**: sprint is a toggle that ends when the stick is released;
+  - **contextual interact**: shown only when something is in reach (**Refill snowballs** /
+    **Snowballs full** at a snow pile, **Knock over snowman** within 3.2 m);
+  - **pause** and **scoreboard**.
+- **No stuck input.** These all end every touch:
+  - `touchcancel`;
+  - the window losing focus, the page being hidden, or an orientation change;
+  - a menu opening.
+
+  Releasing the stick stops the player. The page never scrolls or zooms under the controls
+  (`touch-action: none` plus non-passive `touchstart`/`touchmove`).
+- **Button DOM changes only when what a button shows changes:** the label, the count or the
+  cooldown second. The cooldown ring is one CSS custom property.
+
+### Responsive menus, orientation and HUD
+
+- **Responsive panels, not a scaled desktop.** All of these adapt to portrait and landscape
+  phones and tablets:
+  - welcome, game modes, create, join, the room's lobby and team selection;
+  - customization and Settings;
+  - pause menu, scoreboard and round results.
+- **The main actions stay in view.**
+  - Create and Join pin their buttons to the bottom while the fields scroll.
+  - On a portrait phone the room's lobby is one scrolling column with Ready, Start and Leave
+    pinned.
+  - On a landscape phone the lobby uses two columns (players and teams | room and your
+    character), with the status and buttons along the bottom.
+  - On a phone, Settings is a full-screen sheet.
+- **Touch targets** are at least 44 px. Text fields are 16 px, so iOS doesn't zoom on focus, and
+  nothing depends on hover.
+- **Settings** (`src/ui/SettingsSheet.ts`) replaces the scattered desktop controls on small screens:
+  - graphics: Auto / Low / Medium / High, Winter and Evening;
+  - touch controls: mode, camera sensitivity, joystick dead zone;
+  - display: fullscreen (where the browser offers it), FPS counter;
+  - the audio sliders.
+
+  It opens from the welcome, the lobby bar and the pause menu.
+- **Orientation:**
+  - Gameplay is laid out for landscape.
+  - In portrait a small, dismissable **Turn your device sideways** suggestion appears, and the
+    game keeps running.
+  - Turning the device reloads nothing and keeps the room, the round, the player and the look. It
+    only ends the touches in progress.
+- **Compact HUD while playing by touch:**
+  - **Kept:** round time, personal score and place, the team scores with your team marked, your
+    team pill, the special's cooldown (on its button), the snowball count (on the attack button
+    and at the bottom), power-up and knockout notices, and the interaction (on its button).
+  - **Removed** (it is in the pause menu or Settings): the title, the key help, the credits, the
+    "click to play" hint, the desktop settings bar, the room chip and the kit's key hints.
+  - Nothing overlaps the buttons or the joystick corner. Everything respects
+    `env(safe-area-inset-*)` (`viewport-fit=cover`).
+
+![Touch controls and the compact HUD: Throw with the snowball count, the special cooling down, the contextual interact](docs/screenshots/phase3/mobile/08-controls-hud-landscape.png)
+
+### Graphics on phones and tablets
+
+The existing Auto mode with conservative mobile defaults (handheld devices only):
+
+| | Phone / tablet (Auto) | Desktop (Auto) |
+|---|---|---|
+| Effects at the start | **Low**: no MSAA, no shadows, reduced particles. Chosen before loading, so the switch is free. | Medium |
+| Start resolution | 0.85 × CSS pixels | 1 × |
+| Highest resolution | **1.25×**, even on 3× screens | 1.5× |
+| Lowest resolution before effects drop | 0.7× | 0.75× |
+
+- Dynamic resolution, the Low / Medium / High presets, geometry detail levels and the shadow
+  settings are the existing ones. A manual choice in Settings wins.
+- No CSS blur and no extra canvases: the lobby's character preview draws on the game canvas,
+  clipped to its panel.
+- Movement and abilities use the frame time, so the game speed doesn't depend on the frame rate.
+  The suite checks this at 4× CPU throttling.
+- A hidden page pauses the audio. The browser stops drawing on its own.
+- Audio starts on the first touch: the unlock listeners stay attached, so audio resumes after an
+  iOS interruption, and a silent buffer is played on creation.
+
+### Browser compatibility
+
+| Browser | Status |
+|---|---|
+| Chrome (Android) | The target. Emulated here: touch, pointer events, multi-touch, fullscreen. |
+| Safari (iOS / iPadOS) | Written for it: `-webkit-` fullscreen fallback (the button is hidden where there is none, e.g. iPhone), `gesturestart` blocked, 16 px fields, the audio unlock on `touchend`, safe areas. **Not yet run on a device.** |
+| Samsung Internet | Chromium-based; expected to behave like Chrome. **Not yet run on a device.** |
+| Desktop Chrome / Edge / Firefox | Unchanged. |
+
+**Cross-platform play:**
+- Phones and desktops use the same rooms, modes, codes and protocol.
+- No platform flag is sent, and there is no separate matchmaking.
+- Touch gets no aim assistance. The attack aims where the camera looks, as it does with a mouse.
+- The server applies the same rules to everyone.
+
+### Tests
+
+`node tools/tests/mobile.mjs [baseUrl] [--shots DIR]` (new) drives a phone and a desktop page in
+the same rooms, using Chrome's device emulation. Multi-touch is real, sent through the DevTools
+protocol (`Input.dispatchTouchEvent`). It checks:
+
+- **Device detection:** phone, desktop, tablet, and a touchscreen laptop (its touch and fine
+  pointer are emulated). Also the mobile graphics defaults and the audio unlock on the first tap.
+- **Entry flow:**
+  - entry, modes, create, and joining by code (the room's mode wins);
+  - FFA species choice, customize and un-ready, and per-species looks saved independently;
+  - AvZ team → species → that species' saved look, and the locked species while customizing in
+    a team;
+  - Infection's `assigned` policy;
+  - returning-player persistence (nickname, the last mode and its settings, looks).
+- **Touch play:**
+  - button sizes, placement and no overlaps; HUD readability and no HUD/controls overlap;
+  - the joystick's dead zone, full speed, equal diagonal speed and camera-relative heading;
+  - sprint, release, `touchcancel` and blur;
+  - the camera drag and its sensitivity; a drag starting on a button;
+  - three fingers at once (move, turn, jump);
+  - the attack, the special's cooldown, the contextual refill and the snowman knock-over;
+  - scoreboard and pause; no page scroll or zoom.
+- **Desktop controls:** W, W+D, Space, Q, and E not knocking over a snowman.
+- **Rooms and layout:**
+  - pause menu, Settings and results fitting in portrait and landscape;
+  - orientation changes (no reload, the same room and look);
+  - a dropped connection, which rejoins the same room;
+  - 915×412 and 667×375 layouts;
+  - DOM writes per second while idle; frame-rate independence.
+
+Viewports: 390×844 and 844×390 at 3×, 915×412, 667×375, a 1180×820 tablet at 2×, and 1366×768
+desktop.
+
+| Suite | Dev server | Production build (`npm run build`, `npm start`) |
+|---|---|---|
+| `mobile.mjs` (new) | **144/144** | **144/144** (`SOLO_TESTING=1`, with `--shots`) |
+| `lobby.mjs` | **182/182** | |
+| `rounds.mjs` | **149/149** | |
+| `species.mjs` | **34/34** | |
+| `team-mode.mjs` | **153/153** | |
+| `audio.mjs` | — (a production-build suite) | **69/69** (Medium, `MAX_POWERUPS=46`) |
+| `snowballs.mjs` | — (a production-build suite) | **48/48** (Medium, `POWERUP_KINDS=shield,flame`) |
+
+All runs: 2026-12-09, on a PC with an **RTX 4060** (headless Chrome, Direct3D 11), not the HD 5450
+PC used for the earlier phases' figures. `npm run build` passes. The JS is 1,227.6 kB (362.9 kB
+gzipped), +27.7 kB over Phase 3.16. Only the existing chunk-size warning remains.
+
+The pending `snowballs.mjs` check **"E refills to 5"** passed here (48/48). It is unchanged and
+still races on slow GPUs (see the Phase 3.16 notes and `tools/tests/README.md`).
+
+**Performance** (emulated, headless Chrome on the RTX 4060, standing in the town in
+an Aliens vs. Zombies round):
+
+| Page | FPS | Auto effects | Render scale | Draw calls | Triangles |
+|---|---|---|---|---|---|
+| Phone 844×390 at 3× (emulated) | 60 (capped) | Low | 1.24 | 72 | 57,099 |
+| Desktop 1366×768 | 60 (capped) | Medium | 1.00 | 91 | 123,141 |
+
+Both pages stand at the town spawn with the same camera; both took 0.83 ms of CPU per frame.
+The phone draws fewer calls and half the triangles (Low: no shadow pass, lighter Christmas
+layers), and its render scale is capped at 1.24 on a 3× screen. At 4× CPU throttling the phone
+still covers the same metres per second. These are **not phone frame rates**: a phone's GPU has
+to be measured on the device.
+
+Screenshots (`docs/screenshots/phase3/mobile/`, all from emulation):
+- `01-welcome.png`, `02-modes-portrait.png`, `02-modes-landscape.png` and `02-modes-tablet.png`;
+- `03-create-landscape.png` and `04-customize-landscape.png`;
+- `05-team-lobby-portrait.png` and `05-team-lobby-landscape.png`;
+- `06-ffa-landscape.png`, `07-avz-landscape.png` and `07-avz-portrait.png` (the rotate
+  suggestion);
+- `08-controls-hud-landscape.png` and `08-scoreboard-landscape.png`;
+- `06-pause-landscape.png`, `09-settings-portrait.png` and `09-settings-landscape.png`;
+- `10-results-landscape.png` and `10-results-portrait.png`;
+- `11-desktop-vs-mobile.png`.
+
+### Phase 3.16.1–3.16.2 limitations
+
+- **Emulation only.** Everything was verified in Chrome's device emulation on a desktop, not on a
+  phone. These still need a device (see
+  [tools/tests/README.md](tools/tests/README.md#physical-device-checklist)):
+  - real GPU frame rates and heat;
+  - iOS Safari and Samsung Internet;
+  - notches and safe areas (the emulator reports zero insets);
+  - the on-screen keyboard;
+  - real thumbs on the joystick;
+  - audio after a phone call.
+- **The dead zone and sensitivity defaults are first guesses.** They are adjustable in Settings,
+  but untuned on real hands.
+- **The joystick zone is fixed** at the left 42 % of the screen. There is no left-handed swap yet.
+- **No haptics** (vibration).
+- **Fullscreen** works only where the browser provides it (not iPhone Safari). Without it the
+  browser's bars take some height in landscape.
+- **A phone that drops its connection loses host.** As on desktop, the host moves to another
+  player after a disconnect. The phone rejoins the same room as a guest.
+- **Infection** remains configuration and UI preparation only: the `assigned` policy and the
+  two-look panel. Its rules are not implemented.
+
+## Phase 3.16.3 — immersive mobile display and Home Screen web app
+
+> **Phase 3.16.4 removed this phase's install and fullscreen suggestions** (the entry tip, the Add
+> to Home Screen guide and Settings entry, the game-start offer, the refusal message, and the
+> fullscreen buttons outside Settings) in favour of automatic fullscreen and an open-and-play flow.
+> The viewport, safe-area, manifest, icon and compact-results work below stands. The sections on
+> the offer, the tip and the guide describe 3.16.3 as it was.
+
+On a real iPhone held sideways the game showed **light-blue empty strips on both sides** and
+Safari's bars took part of the height. This phase makes the game fill the screen:
+- fullscreen where the browser has it (Android, desktop);
+- a Home Screen web app where it doesn't (iPhone Safari has no fullscreen for pages);
+- a viewport that follows rotations and toolbars;
+- results that fit a short landscape screen.
+
+There are no gameplay, character or protocol changes, and no service worker.
+
+### The side margins: what caused them
+
+They were **Safari's safe-area letterbox, painted with the page background**:
+
+- **The light blue was the page.** `html, body` had `background: #cfe6f7`, the only light blue
+  in the game outside the 3D scene.
+- **The last commit had no `viewport-fit=cover`.** `64e4702` used
+  `width=device-width, initial-scale=1.0`. Without `viewport-fit=cover`, iOS Safari in landscape
+  shrinks the page to the area between the notch and the rounded corner. It paints both side
+  strips with the page's background colour, which gives margins on **both** sides, as in the
+  phone screenshot.
+- **The 3.16.2 working tree already had `cover`.** If the phone ran that build, the strips came
+  from what remained. RenderContext sized the canvas with fixed inline pixels on `resize`. iOS
+  fires `resize` before its new size settles, and nothing else resized the canvas, so a late
+  rotation or toolbar change could leave the canvas smaller than the page.
+
+**What changed:**
+- **`viewport-fit=cover`** stays, with a comment on why. The game draws behind the notch and the
+  home indicator. Controls are inset with `env(safe-area-inset-*)` (since 3.16.2), and this phase
+  checks that with an emulated notch.
+- **The canvas is sized by CSS.** It is absolutely positioned, at 100 % × 100 % of `#app`, and
+  `#app` is fixed with `inset: 0`. It can't leave a strip, even for the moment before a resize.
+- **A `ResizeObserver` follows `#app`.** `RenderContext` matches the drawing buffer and the camera
+  aspect to the settled size: rotation, a toolbar sliding in or out, fullscreen, split screen. The
+  buffer and the aspect always change together, so the scene is never stretched. Unchanged sizes
+  are skipped.
+- **The page background is now the game's dark purple `#1f1934`**, the app's splash colour. If a
+  browser ever letterboxes, the strip reads as a frame, not an empty margin.
+- **`html` and `body` use the dynamic viewport height** (`100dvh`, with a `100%` fallback);
+  `overflow: hidden` and `overscroll-behavior: none` remain. The suite checks that the page never
+  scrolls or overflows sideways.
+
+### Fullscreen
+
+- **Shown only where it works.** Fullscreen buttons are in the lobby bar, the pause menu, Settings
+  and the touch controls' top bar (next to ⏸ and 🏆). They appear only where the Fullscreen API
+  really works: `fullscreenEnabled` (or `webkitFullscreenEnabled`) **and** a request method.
+  Their icon and label follow the state.
+- **Offered at game start, never automatic.** Entering a game on a touch screen that can go
+  fullscreen shows a **Play fullscreen** chip under the round bar. One tap enters fullscreen;
+  ✕ means "not now" for the session; the chip goes away after 12 s. It never appears in the Home
+  Screen app or when already fullscreen.
+- **A valid user gesture.** Browsers refuse fullscreen without one, and a touch's `pointerdown` is
+  not one. Every fullscreen control acts on its **click**. The touch bar's button is the only
+  touch control that keeps its touchstart, so its click still happens. It takes no camera or
+  joystick role.
+- **Entering and leaving keeps everything.** There is no reload: the room, the player id, the
+  connection and the round carry on (checked).
+- **Leaving fullscreen any way is handled.** Esc, Android's back gesture or a button all **end
+  every touch**, because a finger held through the change may never report its release. The
+  canvas then follows the new size.
+- **A refusal is explained.** No gesture, a permission policy or the user saying no shows a short
+  message: "The browser didn't allow fullscreen. Tap Fullscreen again to retry; the game carries
+  on either way." Nothing else changes.
+
+### Home Screen web app
+
+- **Manifest:** `public/manifest.json`. It is served as `application/json` by the existing
+  production server, so no server change is needed:
+  - name **Aliens vs. Zombies**, short name **AvZ**;
+  - `display: standalone`, `orientation: any`;
+  - theme `#2a2140`, background `#1f1934`;
+  - icons **192 px** and **512 px** (purpose `any`, a rounded tile) and a **maskable 512 px** icon
+    (full-bleed, with the logo inside the 80 % safe circle).
+- **iOS:**
+  - `apple-touch-icon.png` (180 px, opaque, square: iOS rounds it);
+  - `apple-mobile-web-app-capable`, `apple-mobile-web-app-title` (AvZ) and
+    `apple-mobile-web-app-status-bar-style: black-translucent` (the game runs under the status
+    bar, inset by the safe areas).
+- **Icons:** drawn from the logo by `node tools/make-icons.mjs`, which renders SVG through Chrome
+  into `public/icons/`.
+- **Standalone detection:** `navigator.standalone` (iOS), or `display-mode: standalone` /
+  `minimal-ui` / `fullscreen` at load. Chrome also reports `fullscreen` during an API fullscreen,
+  so that case is excluded. In standalone mode:
+  - there is no install tip, no install entry in Settings and no fullscreen offer;
+  - Settings says "Running as a Home Screen app";
+  - Android's fullscreen button stays, because it hides the system bars.
+- **The guide:**
+  - **Entry tip.** On touch screens in a browser tab, the entry card shows a small dismissible
+    tip ("Play without the browser bars…") with **How?**. Its ✕ is remembered
+    (`avz.installTip.v1`). Settings also has **📲 Add to Home Screen**.
+  - **iPhone / iPad steps:** Safari → **Share** → **Add to Home Screen** → (Open as Web App) →
+    open **AvZ**. It also mentions Safari's own **Hide Toolbar** (page menu ᴀA / ⋯).
+  - **Android steps:** browser menu → **Install app / Add to Home screen**. Chrome's own
+    **Install the game** button appears when Chrome offers one (`beforeinstallprompt`). The
+    browser name only picks which steps to show; nothing else depends on it.
+  - **Notes.** The guide notes that the Home Screen app keeps its own saved nickname and settings.
+    On a plain `http://` address it also warns that the phone may add only a bookmark.
+- **No offline caching, no service worker:** the game needs its server anyway.
+
+### HTTPS and the local server
+
+`npm start` and `npm run dev` serve plain **HTTP**. On the LAN (e.g. `http://192.168.0.42:3000/`)
+the page is **not a secure context**, which matters for:
+
+| Feature | Over LAN HTTP | Over HTTPS (or `localhost`) |
+|---|---|---|
+| The game, rooms, touch controls | Works | Works |
+| Fullscreen API (Android Chrome) | Works (not restricted to secure contexts) | Works |
+| Chrome's install prompt / installed app (WebAPK) | **No**: "Add to Home screen" makes a shortcut that opens in a browser tab | Yes |
+| iOS Add to Home Screen | Adds an icon; whether it opens **without Safari's bars** over plain HTTP needs checking on the device | Opens as a web app |
+| Copy room code (`navigator.clipboard`) | Falls back to the old copy command (Phase 3.14) | Clipboard API |
+
+For a phone test of the Home Screen app, serve the game over HTTPS. This repository adds no tool
+for that. Options that need no paid service:
+- a reverse proxy with a locally trusted certificate (e.g. `mkcert` and Caddy) in front of
+  `npm start`;
+- a free tunnel such as `cloudflared tunnel --url http://localhost:3000`, which gives a
+  temporary `https://….trycloudflare.com` address.
+
+Socket.IO uses the page's origin, so it works through either.
+
+### Compact landscape results
+
+On short landscape screens (height ≤ 500 px, width ≥ 560 px) the results card has two columns:
+- **Left:** the kicker, the title, the team scores (stacked), your line and the round details
+  (one line, ellipsis).
+- **Right:** the leaderboard, scrolling on its own. Whole rows snap into view, and the card itself
+  never scrolls.
+- **Bottom:** Leave room, Return to lobby and Play again, always in view (≥ 44 px).
+
+The rest:
+- **Spacing:** reduced throughout. The illustration is hidden there (as it already was below
+  620 px).
+- **Even shorter screens (≤ 360 px, an iPhone SE with Safari's bars):** tighter still.
+- **The left column** is centred with auto margins rather than `justify-content: center`, so if
+  it ever overflows its top stays reachable.
+- **Elsewhere unchanged:** the two new wrappers (`.rs-main`, `.rs-head`) are `display: contents`,
+  so desktop and portrait keep the single column. The round details move into the header in the
+  markup; `order` keeps them after the leaderboard there.
+
+![Compact results at 844×340 with an emulated notch: title and team scores on the left, eight players scrolling on the right, the three buttons along the bottom](docs/screenshots/phase3/mobile/16-results-compact-landscape.png)
+
+### Files
+
+- **New:**
+  - `src/ui/DisplayUi.ts`: fullscreen buttons, the game-start offer, the refusal message, the
+    tip, the guide and the install prompt;
+  - `public/manifest.json` and `public/icons/*.png`;
+  - `tools/make-icons.mjs`;
+  - `tools/tests/display.mjs`.
+- **Changed:**
+  - `src/core/device.ts`: `standalone`, `ios` (wording only), real fullscreen availability, and
+    `enterFullscreen` / `exitFullscreen` / `toggleFullscreen` returning `entered`, `exited`,
+    `unsupported` or `denied`;
+  - `src/core/RenderContext.ts`: the `ResizeObserver`, CSS-sized canvas and `describe()`;
+  - `src/controls/TouchControls.ts`: the top bar's fullscreen button;
+  - `src/ui/SettingsSheet.ts`: fullscreen through `DisplayUi`, Add to Home Screen, the
+    standalone note;
+  - `src/main.ts`: wiring, and `koreez.display()`, `offerFullscreen()`, `openInstallGuide()`;
+  - `index.html`: the manifest and iOS tags, the tip, the offer, the fullscreen buttons and the
+    results wrappers;
+  - `src/style.css`.
+
+### Tests
+
+`node tools/tests/display.mjs [baseUrl] [--shots DIR]` (new). It uses Chrome's device emulation
+with real touches, Chrome's **safe-area override**
+(`Emulation.setSafeAreaInsetsOverride`, a notch of 47 / 47 / 21 px in landscape, 47 / 34 px in
+portrait) and **lobby clients** that fill an Aliens vs. Zombies room of 8. An iPhone is imitated
+by its user agent and a page without the Fullscreen API. The Home Screen app is imitated by
+forcing `navigator.standalone` or `display-mode: standalone`. It checks:
+
+1. **Metadata:** the viewport tag with `viewport-fit=cover`, the theme and iOS tags, and the
+   manifest (served as JSON; name, short name ≤ 12, standalone, colours). It also loads the icons
+   to check their real pixel sizes (192, 512, maskable 512, Apple 180) and that no service
+   worker is registered.
+2. **An Android-like phone:**
+   - detection; the tip (shown, Android wording, 44 px targets, dismissal remembered across a
+     reload);
+   - the guide: its steps, no HTTP warning on `localhost`, fits;
+   - Settings: Fullscreen and Add to Home Screen. The guide opens above Settings, and Esc closes
+     only the guide.
+3. **The viewport:**
+   - the canvas covers the viewport, its buffer equals the viewport × render scale and the camera
+     aspect matches;
+   - the canvas has no inline size, and the page is dark, doesn't scroll and doesn't overflow;
+   - the body height follows `dvh`.
+4. **Safe areas:** the page sees the insets, and the game still fills the screen behind them.
+   Entry, mode and room controls stay clear of the notch sides; Ready and Leave stay above the
+   home bar.
+5. **The game start:**
+   - eight players, so the leaderboard is full;
+   - the offer appears, clear of the safe areas, covering no button and not the round bar;
+   - the top bar has its fullscreen button.
+6. **Fullscreen in and out:**
+   - from the offer, the top-bar button and the pause menu;
+   - the same room, player and connection, with no reload, and the canvas filling the screen;
+   - the joystick and camera drag still work;
+   - leaving fullscreen with a finger on the joystick ends the touch;
+   - a fullscreen tap presses no game action.
+7. **A refused request:** the message, recorded as `denied`, nothing else changed, and the game
+   carries on.
+8. **Rotation and toolbars:**
+   - six steps: portrait, landscape, 844×340 (bars shown), 844×390 (bars hidden), 667×320 and
+     landscape again, each with its notch;
+   - at each step the buffer and aspect follow within two frames, the touch controls stay inside
+     the safe area, and there is no strip beside the canvas;
+   - the joystick and the room survive it all.
+9. **Compact results:**
+   - at 844×340 with the notch: title, team scores and your line visible; the three buttons in
+     view and ≥ 44 px; the header and the board side by side;
+   - the board scrolls on its own (eight rows), the card doesn't, and the left column doesn't
+     either;
+   - rows are never squashed, at least three show at once, and the last row shows whole when
+     scrolled to the end; the buttons are clear of the notch and the home bar;
+   - the same at 667×320, 844×390 and 915×412;
+   - portrait keeps the single column; then back to the lobby (no offer there).
+10. **An iPhone-like browser:**
+    - no fullscreen buttons and no offer;
+    - the Home Screen tip and the iOS steps (Share, Add to Home Screen, Hide Toolbar), fitting in
+      landscape and portrait;
+    - Settings: Add to Home Screen only; the canvas fills.
+11. **The Home Screen app (iOS and Android):** detected; no tip, no install entry, no offer.
+    Fullscreen stays available on Android.
+12. **Desktop:** no tip and no offer. The canvas follows a window resize, and the results keep
+    the single column.
+
+| Suite | Dev server | Production build (`npm run build`, `SOLO_TESTING=1 npm start`) |
+|---|---|---|
+| `display.mjs` (new) | **115/115** | **115/115** (with `--shots` on dev) |
+| `mobile.mjs` | **144/144** | **144/144** (with `--shots`: the 3.16.2 screenshots now show the dark page and the tip) |
+| `lobby.mjs` | **182/182** | |
+| `rounds.mjs` | **149/149** (a first run, straight after `lobby.mjs`, failed to connect its first client; it passed when run again) | |
+| `species.mjs` | **34/34** | |
+| `team-mode.mjs` | **153/153** | |
+| `audio.mjs` | — | **69/69** (`MAX_POWERUPS=46`) |
+| `snowballs.mjs` | — | **48/48** ("E refills to 5" passed; still pending on slow GPUs) |
+
+All runs: 2026-12-09, on the RTX 4060 PC (headless Chrome). `npm run build` passes. The JS is
+**1,238.7 kB (366.6 kB gzipped)**, +11.1 kB (+3.7 kB gzipped) over 3.16.2. Only the existing
+chunk-size warning remains. The production suites ran on port 3100, because another server
+was already on 3000.
+
+**Performance:** unchanged (`mobile.mjs`, production, same spot and camera). The phone at
+844×390 3× ran Auto/Low at render scale 1.24: 67 draw calls, 55,883 triangles, 1.3 ms CPU, at
+the 60 fps cap. The desktop at 1366×768 ran Auto/Medium: 88 draw calls, 122,001 triangles,
+1.32 ms CPU. The `ResizeObserver` adds nothing per frame: it runs only when the size changes, and
+an unchanged size is skipped.
+
+Screenshots (`docs/screenshots/phase3/mobile/`, emulation; Phase 3.16.4 deleted 12, 14, 15 and 17
+with the UI they showed, and retook 13 and 16):
+- `12-install-tip-landscape.png`: the entry with the Home Screen tip;
+- `13-room-notch-landscape.png`: the room with a notch, and the lobby bar's fullscreen button;
+- `14-fullscreen-offer-landscape.png`: the game-start offer and the top bar's fullscreen button;
+- `15-fullscreen-refused-landscape.png`: the refusal message during play;
+- `16-results-compact-landscape.png` (844×340, notch) and `16-results-compact-small.png`
+  (667×320);
+- `17-install-guide-iphone.png` and `17-install-guide-iphone-portrait.png`.
+
+### Needs a real iPhone or Android phone
+
+| Check | Why emulation can't tell |
+|---|---|
+| The side strips are gone in Safari landscape, and the game runs under the notch | Real Safari letterboxing and insets (the emulator's override is Chrome's) |
+| Safari's bars: how much height they take, Hide Toolbar, rotation with the bars shown or collapsed | Real browser chrome |
+| Add to Home Screen → opens without Safari's bars, with the icon and title, under the status bar | iOS web-app mode (and whether it does so over plain HTTP) |
+| Android: Fullscreen from the offer and the buttons; leaving with the back gesture; Install over HTTPS | Real Chrome and system bars |
+| Touch controls right after entering and leaving fullscreen, with real thumbs | Real touch hardware |
+| The results screen in landscape with Safari's bars | The real viewport height |
+| The Home Screen app's separate storage (nickname and looks start empty) | iOS storage partitioning |
+
+### Phase 3.16.3 limitations
+
+- **iPhone Safari has no fullscreen for pages.** The way to lose its bars is the Home Screen app,
+  or Safari's own Hide Toolbar. The game can't hide them itself.
+- **The Home Screen app needs HTTPS for the full app experience.** The local servers are HTTP
+  only, and setting up HTTPS is left to the person hosting (see above).
+- **The iOS steps are worded for recent Safari.** Share is in the toolbar or the ⋯ menu, and the
+  "Open as Web App" switch may not exist on older versions. These were written without a device.
+- **The fullscreen offer appears at every game start** until ✕ is tapped (then not again in the
+  session). It is not remembered across visits.
+- **No orientation lock.** Fullscreen doesn't lock landscape; portrait stays playable, with the
+  rotate suggestion.
+
+## Phase 3.16.4 — seamless mobile browser experience
+
+Open the link and play. Nobody has to install the game, add it to the Home Screen, change a
+browser setting or read instructions:
+
+**Open link → nickname → game mode → create or join a room → character → play.**
+
+There are no gameplay, character, server or protocol changes, and no new dependencies.
+
+### Removed
+
+- **Removed from 3.16.3:**
+  - the entry card's Home Screen tip;
+  - the Add to Home Screen guide, and its entry in Settings;
+  - the "Running as a Home Screen app" note;
+  - the game-start **Play fullscreen** offer;
+  - the "browser didn't allow fullscreen" message;
+  - the fullscreen buttons in the lobby bar, the pause menu and the touch controls' top bar.
+- **Chrome's own install banner** (its mini-infobar) is cancelled in `beforeinstallprompt`. The
+  browser menu's Install stays for anyone who looks for it.
+- **Kept as optional browser capabilities, never advertised:** the manifest, the icons, the iOS
+  tags and standalone detection. A player who adds the page to the Home Screen on their own gets
+  the icon and name, and no automatic fullscreen there (there are no bars to hide).
+- `DeviceInfo.ios` is gone: it only chose the guide's wording.
+
+### Automatic fullscreen
+
+- **Where:** phones and tablets (touch, coarse primary pointer) whose browser really has the
+  Fullscreen API (Android browsers, iPad), in a browser tab. Never on iPhone Safari (no API),
+  in a Home Screen app or on desktop.
+- **When:** inside a tap the player already makes towards play. No extra button, screen or
+  confirmation:
+  - the entry card's **Play** ("Choose game mode ›"), from the Welcome screen's `onPlay`, so
+    only once the nickname is valid;
+  - otherwise the first of **Explore offline, Create room, Join room, Ready, Start, Start solo
+    and Play again**. These are marked `data-play-entry`, and a capture-phase click listener asks
+    before the button's own handler runs, still inside the browser's user gesture.
+
+  If `navigator.userActivation` reports no live gesture, the request is not made and the try is
+  kept for a real tap.
+- **Once.** One request per page. When it is refused, or as soon as the player leaves
+  fullscreen by any means (back gesture, Esc, the Settings toggle), automatic fullscreen is off
+  for the rest of the tab, reloads included (`sessionStorage` `avz.autoFullscreen.v1`). The next
+  visit in a new tab starts fresh.
+- **Silent.** A refusal or a browser without the API changes nothing and says nothing; the flow
+  carries on.
+- **Manual access:** the **Fullscreen** toggle in Settings, wherever the browser has the API.
+  Settings opens from the entry card, the lobby bar and the pause menu.
+- **Leaving fullscreen** still ends every touch and resizes the canvas (3.16.3).
+
+### iPhone Safari and the browser's bars
+
+iPhone Safari keeps its bars; the game no longer suggests ways around them. It fits the height
+the bars leave:
+- the canvas fills the viewport, follows toolbar expansion and collapse and rotation, and keeps
+  the safe areas (3.16.3, checked again here with the bars showing);
+- there are no scroll tricks: the page never scrolls to push the bars away.
+
+### The HUD at the heights the bars leave
+
+Checked from 568×270 (the smallest iPhones with the bars) to 915×360 (Android with the address
+bar), and in portrait (390×664 with the bars):
+- **Scoreboard (touch).**
+  - Compact rows, so a room of 8 fits without scrolling. It can't be scrolled: it lets touches
+    through to the game.
+  - In landscape it sits under the round bar, between the joystick side and the action buttons
+    (before, it was centred and covered Sprint and Special on short screens).
+  - In portrait it sits under the round bar, above the buttons.
+  - On short screens (landscape ≤ 350 px, portrait ≤ 700 px) it drops its title: the pressed 🏆
+    says what it is.
+- **The context button (Interact / Refill / Knock over)** sits at the top of the action cluster.
+  - **Up to 350 px tall (an iPhone with Safari's bars):** that is where the AvZ team tag ("Aliens ·
+    you are an Alien") was. The tag gives way there; the round bar already says "Aliens (you)",
+    and the special button keeps the team colour and the cooldown.
+  - **Under 300 px:** the context button moves left of Jump, above Sprint, so it stays below the
+    round bar. Every button keeps its size (≥ 44 px).
+- **Portrait:** the snowball count and its hints move to the joystick side, above the joystick
+  ring. They used to sit under the Special button.
+- **Unchanged:** the joystick, the camera area, the buttons, the special's cooldown and the round
+  timer already fitted. The suite now checks them at every size: on screen, ≥ 44 px, and under
+  no HUD panel.
+
+### A fix found on the way
+
+The pause menu opened to **End round now** (the touch ⏸ button or the room chip) stayed "forced
+open" through the results. **Play again** then started the rematch under the pause menu. Results
+now clear that state. On desktop the menu still follows the free cursor, as before.
+
+### Files
+
+- `src/ui/DisplayUi.ts`: rewritten. Automatic fullscreen, the Settings toggle and the install
+  banner suppression; the tip, guide, offer and messages are gone.
+- `src/core/device.ts`: `ios` removed.
+- `src/ui/SettingsSheet.ts`: no Add to Home Screen or standalone note.
+- `src/controls/TouchControls.ts`: the top bar's fullscreen button removed. Its touchstart
+  exception is gone too.
+- `src/main.ts`: wiring; `koreez.display()` reports `auto`, `autoResults` and
+  `installBannersSuppressed`; `offerFullscreen()` and `openInstallGuide()` are removed; the
+  pause-menu fix.
+- `index.html`: the tip, offer and extra fullscreen buttons removed; `data-play-entry` on the
+  play buttons.
+- `src/style.css`: the removed UI's styles dropped, and the touch HUD rules above added.
+- `tools/tests/display.mjs`: rewritten.
+
+### Tests
+
+`tools/tests/display.mjs` was rewritten for this phase (133 checks). The checks on the removed
+UI became checks that none of it exists. The metadata, viewport, safe-area, rotation and
+compact-results checks were kept. New checks cover:
+- **No suggestions anywhere:** no tip, guide, offer, message or extra fullscreen button, and no
+  Home Screen or install text, on the entry card, in Settings, in the game and after a refusal.
+  Chrome's install banner is cancelled.
+- **Automatic fullscreen:**
+  - an invalid nickname's Play asks for nothing;
+  - the valid Play tap enters fullscreen and goes straight on to the modes, with one request;
+  - Create room asks for nothing more;
+  - after the player leaves fullscreen, Ready, Start and Play again ask for nothing.
+- **A browser that refuses** (a whole page whose `requestFullscreen` rejects):
+  - one request; nothing is said; the flow carries on;
+  - automatic fullscreen stays off after a reload in the same tab.
+- **No automatic fullscreen** on an iPhone-like page (no API), in iOS and Android Home Screen
+  apps, or on desktop. The Settings toggle stays in the Android app.
+- **The Settings toggle:**
+  - in and out with the room, player and connection kept;
+  - the joystick works in fullscreen; leaving with a finger down ends the touch; the camera still
+    drags;
+  - a refusal is silent.
+- **The HUD at eight sizes:** 390×844, 390×664 (bars), 844×390, 844×340 (bars), 915×360 (Android
+  address bar), 667×320, 568×270 and back. At each one:
+  - the canvas, buffer and aspect follow;
+  - every touch button is inside the safe area, on screen, ≥ 44 px and under no HUD panel. The
+    context button is shown for the measurement, as near a snowman;
+  - the open scoreboard of 8 is on screen, over no button and over no hint, with every row
+    showing (except at 568×270, see the limitations).
+- **The iPhone-like page plays a solo game at 844×340.** The HUD fits, the toolbar collapses and
+  expands with the canvas following, and the joystick works.
+- **The pause-menu fix:** the menu used to end round 1 doesn't come back over the rematch.
+
+| Suite | Dev server | Production build (`npm run build`, `SOLO_TESTING=1 npm start`, port 3100) |
+|---|---|---|
+| `display.mjs` (rewritten) | **133/133** (three runs) | **133/133** (twice, with `--shots`) |
+| `mobile.mjs` | **144/144** in 5 of 7 runs. Two runs each failed one timing-sensitive check, a different one each time (below) | **144/144** (twice, with `--shots`: 01–11 retaken) |
+| `lobby.mjs` | **182/182** | |
+| `rounds.mjs` | **149/149** | |
+| `species.mjs` | **34/34** | |
+| `team-mode.mjs` | **153/153** (after restarting the dev server, below) | |
+| `audio.mjs` | — | **69/69** (`MAX_POWERUPS=46`) on two reruns. The first run failed one timing-sensitive check (below) |
+| `snowballs.mjs` | — | **48/48** ("E refills to 5" passed; still pending on slow GPUs) |
+
+The occasional failures:
+- **`mobile.mjs`, "moving, turning and jumping at once"** (once). The jump was pressed while the
+  player was still falling from the previous check's jump (0.82 m up), so it couldn't count.
+- **`mobile.mjs`, "portrait team lobby: Ready and Leave pinned in view"** (once). The room code
+  was scrolled 41 px out of the room panel by the test's own taps: Playwright scrolls each
+  tapped element into view.
+- **`audio.mjs`, "sprinting: faster and louder footsteps"** (once): 4 sprint steps against 7
+  walking steps in its one-second windows.
+
+Three `mobile.mjs` reruns in a row then all passed, and so did the two `audio.mjs` reruns. No
+assertion was changed. The first `team-mode.mjs` attempt didn't start: the dev game server's file
+watcher restarted it four times during a build (server files unchanged) and it didn't come back
+up. After restarting `npm run dev` it passed.
+
+All runs: 2026-12-09, on the RTX 4060 PC (headless Chrome). `npm run build` passes. The JS is
+**1,232.3 kB (364.5 kB gzipped)**, 6.4 kB smaller (2.1 kB gzipped) than 3.16.3. Only the
+existing chunk-size warning remains.
+
+**Performance:** unchanged (`mobile.mjs`, production). The phone at 844×390 3× ran Auto/Low at
+render scale 1.25: 67 draw calls, 51,571 triangles, 1.2 ms CPU, at the 60 fps cap. The desktop at
+1366×768 ran Auto/Medium: 86 draw calls, 117,653 triangles, 1.22 ms CPU. The new CSS is static,
+and automatic fullscreen costs one click listener.
+
+Screenshots (`docs/screenshots/phase3/mobile/`, emulation):
+- `12-entry-landscape.png`: the entry card, with nothing to install;
+- `13-room-notch-landscape.png`: the room with a notch;
+- `14-game-landscape.png` (844×390, notch) and `14-game-small-bars.png` (667×320): the game;
+- `15-scoreboard-small-bars.png` (667×320) and `15-game-portrait-bars.png` (390×664): the
+  scoreboard of 8;
+- `16-results-compact-landscape.png` (844×340, notch) and `16-results-compact-small.png`
+  (667×320);
+- `17-game-iphone-bars.png`: an iPhone-like page at 844×340.
+
+The 3.16.3 screenshots of the removed UI (`12-install-tip`, `14-fullscreen-offer`,
+`15-fullscreen-refused`, `17-install-guide-*`) were deleted, and `01`–`11` were retaken.
+
+![A room of 8 on the scoreboard at 667×320: under the round bar, beside the action buttons](docs/screenshots/phase3/mobile/15-scoreboard-small-bars.png)
+
+### Needs a real iPhone or Android phone
+
+| Check | Why emulation can't tell |
+|---|---|
+| Android Chrome: the **Play** tap goes fullscreen, nothing else to tap, and the flow carries straight on | Real Chrome's fullscreen and system bars |
+| Leave with the back gesture: never asked again (Create, Ready, Start, Play again, a reload) | The real back gesture |
+| No install banner over HTTPS (Chrome's menu may still offer Install) | Chrome's installability heuristics |
+| iPhone Safari with the bars: joystick, buttons, cooldown, timer, scoreboard of 8 comfortable; collapse and expand the bars during play | Real Safari chrome and thumbs |
+| Samsung Internet: automatic fullscreen or a silent fallback | Another browser's policy |
+| iPad Safari: automatic fullscreen (WebKit's element fullscreen) | Real iPadOS |
+
+### Phase 3.16.4 limitations
+
+- **iPhone Safari keeps its bars.** There is no page fullscreen there, and nothing suggests
+  workarounds: the game fits the height that is left.
+- **One automatic try per tab.** If the browser refuses it (a policy, a gesture it didn't
+  count), the Settings toggle is the way in.
+- **Below 300 px tall** a room of 8 doesn't fit in the scoreboard; the top rows show. No iPhone
+  that runs current iOS is that short with the bars.
+- **No orientation lock.** Fullscreen doesn't lock landscape; portrait stays playable, with the
+  rotate suggestion.
+
 ## Known limitations
 
 - Colliders are one oriented box per mesh. L-shaped or open structures (porch
@@ -4190,6 +4974,11 @@ unchanged since `57aa285`. The assertion was left as it is.
   Phase 3.15 limitations).
 - Aliens vs. Zombies has no team spawn sides and no joining mid-round, and the Teleport
   destination is measured by the page (see Phase 3.16 limitations).
+- Mobile support is verified in Chrome's device emulation only; a real phone pass (Chrome Android,
+  iOS Safari, Samsung Internet) is still to be done (see Phase 3.16.1–3.16.2 limitations and the
+  Phase 3.16.3 device table).
+- iPhone Safari can't go fullscreen, so its bars stay; the game fits the height they leave (see
+  Phase 3.16.4).
 
 ## Debug / profiling hooks
 
@@ -4210,7 +4999,17 @@ koreez.ceilingAt(x, z) // ceiling-grid height (Infinity = open sky)
 koreez.net()           // { status, count, you, stats: { sent, received, connects }, remotes: [...] }
 koreez.netDrop()       // drop the connection as a network failure would (it reconnects)
 koreez.swing()         // swing the axe, as a click would (respects the cooldown)
-koreez.welcome()       // { visible, playing, nickname } (Phase 3.4), + editing (customizing in game, Phase 3.8)
+koreez.welcome()       // { visible, playing, nickname } (Phase 3.4), + editing (customizing in game, Phase 3.8), + step (Phase 3.16.1)
+koreez.input()         // { device, touchUi, shown, stick, sprint, scoreboard, touches, buttons: { rect, label, extra }, presses,
+                       //   intent, camera, rotateHint, lockHint, settings } (Phase 3.16.2)
+koreez.touchPress('jump')        // press a touch button (primary, special, jump, sprint, interact, pause, scoreboard)
+koreez.touchSettings()           // { mode: 'auto' | 'on' | 'off', lookSensitivity, deadZone }
+koreez.setTouchSettings(patch)   // change (and remember) them
+koreez.openSettings()            // the Settings sheet
+koreez.display()       // { fullscreenSupported, fullscreen, standalone, auto: 'ready' | 'tried' | 'off' | 'never', autoResults, results,
+                       //   installBannersSuppressed, buttons, render: { css, buffer, container, aspect, scale, resizes }, viewport,
+                       //   scroll, safe } (Phases 3.16.3–3.16.4)
+koreez.characterPolicy('infection')  // 'choose' | 'team' | 'assigned': how a mode decides the species (Phase 3.16.1)
 koreez.lobby()         // { visible, screen, link, room (RoomView), cards, messages, status, start, ready, solo, portraits,
                        //   playing, offline, menu, hudRoom } (Phase 3.14)
 koreez.look()          // { applied, selected, accessoryTop, preview } (Phase 3.8; looks carry a species since 3.12)
@@ -4219,7 +5018,7 @@ koreez.previewTurn(yaw)  // turn the preview character (0 = facing the camera)
 koreez.previewFraming(top)  // pin the preview's framing height (m; null = fit the character) (Phase 3.12.1)
 koreez.previewCharacter()   // the character shown in the customization preview
 koreez.remotePlayers   // remote players (their characters, for screenshots)
-koreez.species()       // { step: 'species' | 'customize', species, cards: [preview of each card] } (Phase 3.12)
+koreez.species()       // { step: 'entry' | 'species' | 'customize', species, speciesEdit, cards: [preview of each card] } (Phase 3.12, 3.16.1)
 koreez.chooseSpecies('zombie', customize?)  // pick a species on the open screen (and go on to customize it)
 koreez.cardTurn('alien', yaw)  // turn a species card's preview
 koreez.rig()           // { local: the local character's rig (species, detail, meshes, triangles), triangles: per species and detail level }
