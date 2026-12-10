@@ -1,0 +1,126 @@
+{
+  "options": {
+    "players": 16,
+    "seconds": 20,
+    "out": "audio.json",
+    "port": 3339
+  },
+  "engineAtStart": {
+    "state": "running",
+    "contextState": "running",
+    "voices": 1,
+    "loops": 0,
+    "started": 4,
+    "finished": 3,
+    "culled": 0,
+    "limited": 0,
+    "stolen": 0,
+    "dropped": 0,
+    "notReady": 0,
+    "peakVoices": 1,
+    "renderMs": 1398.7000000476837,
+    "bufferMB": 8.22,
+    "buffers": 59,
+    "steps": {
+      "asphalt": 0,
+      "grass": 0,
+      "gravel": 0,
+      "snow": 0,
+      "roof": 0,
+      "remote": 0,
+      "alien": 0,
+      "zombie": 0,
+      "sprint": 0,
+      "last": "",
+      "lastSpecies": "",
+      "lastSprint": false
+    },
+    "remotesTracked": 15
+  },
+  "nearbyWalking": {
+    "seconds": 20,
+    "playersNearby": 16,
+    "startedPerSec": 35.55,
+    "culledPerSec": 0,
+    "limitedPerSec": 1.9,
+    "stolen": 70,
+    "peakVoices": 10,
+    "voicesSampled": {
+      "max": 10,
+      "median": 8
+    },
+    "synthesisMsPerSec": 0,
+    "steps": {
+      "asphalt": 0,
+      "grass": 0,
+      "gravel": 0,
+      "snow": 2,
+      "roof": 0,
+      "remote": 802,
+      "alien": 2,
+      "zombie": 0,
+      "sprint": 0,
+      "last": "snow",
+      "lastSpecies": "alien",
+      "lastSprint": false
+    },
+    "remotesTracked": 15,
+    "note": "peakVoices is the engine's high-water mark since the page started; the engine caps effects at 24 voices"
+  },
+  "burst": {
+    "requested": 72,
+    "started": 64,
+    "ms": 2.5999999940395355,
+    "peakVoices": 24,
+    "voicesRightAfter": 24,
+    "culled": 0,
+    "limited": 20,
+    "stolen": 48,
+    "synthesisMs": 0,
+    "callMs": 2.6,
+    "cap": 24
+  },
+  "afterBurst": {
+    "voices": 7,
+    "loops": 2,
+    "bufferMB": 8.22
+  },
+  "frameCpuMs": {
+    "audioOn": 2.91,
+    "audioMuted": 2.74,
+    "difference": 0.17,
+    "note": "main-thread time per frame (simulation + render submission); muting stops sound scheduling but the engine still tracks voices"
+  },
+  "persistent": {
+    "state": "running",
+    "contextState": "running",
+    "voices": 6,
+    "loops": 2,
+    "started": 1760,
+    "finished": 1754,
+    "culled": 0,
+    "limited": 90,
+    "stolen": 217,
+    "dropped": 0,
+    "notReady": 0,
+    "peakVoices": 24,
+    "renderMs": 1398.7000000476837,
+    "bufferMB": 8.22,
+    "buffers": 59,
+    "steps": {
+      "asphalt": 0,
+      "grass": 0,
+      "gravel": 0,
+      "snow": 2,
+      "roof": 0,
+      "remote": 1686,
+      "alien": 2,
+      "zombie": 0,
+      "sprint": 0,
+      "last": "snow",
+      "lastSpecies": "alien",
+      "lastSprint": false
+    },
+    "remotesTracked": 15
+  }
+}

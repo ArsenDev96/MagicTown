@@ -1,0 +1,1010 @@
+{
+  "options": {
+    "players": "16",
+    "quality": "low,medium",
+    "scenario": "idle,walk,sprint,classic,evening,minimap-hidden,minimap-expanded,abilities",
+    "warmup": 6,
+    "seconds": 15,
+    "viewport": "1280x720",
+    "dpr": 1,
+    "mobile": false,
+    "cpu": 1,
+    "out": "client-scenarios.json",
+    "port": 3332,
+    "headed": false
+  },
+  "rows": [
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "idle",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 900,
+      "seconds": 15.01,
+      "fps": {
+        "average": 59.94,
+        "median": 59.88,
+        "low1pct": 53.64
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 16.8,
+        "p99": 16.8,
+        "longest": 33.3
+      },
+      "framesOver33ms": 0,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.97,
+        "max": 3.3
+      },
+      "renderCallMs": {
+        "median": 2.1,
+        "p95": 3
+      },
+      "gpuMs": {
+        "median": 11.17,
+        "p95": 12.93,
+        "samples": 150
+      },
+      "drawCalls": {
+        "median": 177,
+        "max": 225
+      },
+      "triangles": {
+        "median": 98875,
+        "max": 114985
+      },
+      "geometries": 161,
+      "textures": 10,
+      "programs": 40,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 76.04,
+        "last": 85.78
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 842,
+      "seconds": 15.01,
+      "fps": {
+        "average": 56.08,
+        "median": 59.88,
+        "low1pct": 29.9
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 33.4,
+        "longest": 33.8
+      },
+      "framesOver33ms": 13,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.44,
+        "max": 3.1
+      },
+      "renderCallMs": {
+        "median": 1.5,
+        "p95": 2.5
+      },
+      "gpuMs": {
+        "median": 12.7,
+        "p95": 13.18,
+        "samples": 144
+      },
+      "drawCalls": {
+        "median": 175,
+        "max": 216
+      },
+      "triangles": {
+        "median": 98537,
+        "max": 113029
+      },
+      "geometries": 161,
+      "textures": 9,
+      "programs": 40,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 77.88,
+        "last": 81.45
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "sprint",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 835,
+      "seconds": 15.01,
+      "fps": {
+        "average": 55.61,
+        "median": 59.88,
+        "low1pct": 28.45
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 33.4,
+        "longest": 48.6
+      },
+      "framesOver33ms": 17,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.39,
+        "max": 2.8
+      },
+      "renderCallMs": {
+        "median": 1.6,
+        "p95": 2.4
+      },
+      "gpuMs": {
+        "median": 12.85,
+        "p95": 13.51,
+        "samples": 101
+      },
+      "drawCalls": {
+        "median": 177,
+        "max": 218
+      },
+      "triangles": {
+        "median": 98573,
+        "max": 113099
+      },
+      "geometries": 161,
+      "textures": 10,
+      "programs": 40,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 79.35,
+        "last": 81.66
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "classic",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 681,
+      "seconds": 15.01,
+      "fps": {
+        "average": 45.36,
+        "median": 59.88,
+        "low1pct": 19.99
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.4,
+        "p99": 50,
+        "longest": 50.1
+      },
+      "framesOver33ms": 40,
+      "framesOver50ms": 2,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.3,
+        "max": 2.61
+      },
+      "renderCallMs": {
+        "median": 1.5,
+        "p95": 2.2
+      },
+      "gpuMs": {
+        "median": 16.1,
+        "p95": 16.56,
+        "samples": 80
+      },
+      "drawCalls": {
+        "median": 151,
+        "max": 195
+      },
+      "triangles": {
+        "median": 65373,
+        "max": 80751
+      },
+      "geometries": 162,
+      "textures": 10,
+      "programs": 40,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 87.86,
+        "last": 70.48
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "evening",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 635,
+      "seconds": 15,
+      "fps": {
+        "average": 42.34,
+        "median": 59.52,
+        "low1pct": 26.13
+      },
+      "frameMs": {
+        "median": 16.8,
+        "p95": 33.4,
+        "p99": 33.5,
+        "longest": 50.1
+      },
+      "framesOver33ms": 47,
+      "framesOver50ms": 1,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.64,
+        "max": 3.36
+      },
+      "renderCallMs": {
+        "median": 1.7,
+        "p95": 2.6
+      },
+      "gpuMs": {
+        "median": 18.23,
+        "p95": 18.8,
+        "samples": 87
+      },
+      "drawCalls": {
+        "median": 178,
+        "max": 223
+      },
+      "triangles": {
+        "median": 101705,
+        "max": 117159
+      },
+      "geometries": 163,
+      "textures": 10,
+      "programs": 40,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 86.33,
+        "last": 87.87
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "minimap-hidden",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 807,
+      "seconds": 15.03,
+      "fps": {
+        "average": 53.69,
+        "median": 59.88,
+        "low1pct": 18.62
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 50,
+        "longest": 66.7
+      },
+      "framesOver33ms": 29,
+      "framesOver50ms": 3,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.66,
+        "max": 3.7
+      },
+      "renderCallMs": {
+        "median": 1.8,
+        "p95": 3
+      },
+      "gpuMs": {
+        "median": 12.85,
+        "p95": 13.25,
+        "samples": 126
+      },
+      "drawCalls": {
+        "median": 175,
+        "max": 210
+      },
+      "triangles": {
+        "median": 98641,
+        "max": 109819
+      },
+      "geometries": 160,
+      "textures": 10,
+      "programs": 40,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 62.43,
+        "last": 64.43
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "minimap-expanded",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 791,
+      "seconds": 15.05,
+      "fps": {
+        "average": 52.57,
+        "median": 59.88,
+        "low1pct": 29.92
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 33.4,
+        "longest": 33.6
+      },
+      "framesOver33ms": 20,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.27,
+        "max": 2.49
+      },
+      "renderCallMs": {
+        "median": 1.5,
+        "p95": 2.3
+      },
+      "gpuMs": {
+        "median": 10.96,
+        "p95": 11.29,
+        "samples": 142
+      },
+      "drawCalls": {
+        "median": 178,
+        "max": 226
+      },
+      "triangles": {
+        "median": 98827,
+        "max": 114937
+      },
+      "geometries": 159,
+      "textures": 10,
+      "programs": 40,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 74.74,
+        "last": 68.22
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "abilities",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 814,
+      "seconds": 15.01,
+      "fps": {
+        "average": 54.22,
+        "median": 59.88,
+        "low1pct": 21.59
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 33.4,
+        "longest": 116.6
+      },
+      "framesOver33ms": 18,
+      "framesOver50ms": 1,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.36,
+        "max": 2.74
+      },
+      "renderCallMs": {
+        "median": 1.5,
+        "p95": 2.4
+      },
+      "gpuMs": {
+        "median": 12.85,
+        "p95": 13.24,
+        "samples": 143
+      },
+      "drawCalls": {
+        "median": 175,
+        "max": 212
+      },
+      "triangles": {
+        "median": 98497,
+        "max": 109237
+      },
+      "geometries": 160,
+      "textures": 11,
+      "programs": 41,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 55.99,
+        "last": 77.74
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "idle",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 401,
+      "seconds": 15.03,
+      "fps": {
+        "average": 26.68,
+        "median": 30.03,
+        "low1pct": 18.72
+      },
+      "frameMs": {
+        "median": 33.3,
+        "p95": 50,
+        "p99": 50.1,
+        "longest": 66.6
+      },
+      "framesOver33ms": 160,
+      "framesOver50ms": 15,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.56,
+        "max": 2.97
+      },
+      "renderCallMs": {
+        "median": 1.6,
+        "p95": 2.4
+      },
+      "gpuMs": {
+        "median": 29.95,
+        "p95": 31.1,
+        "samples": 74
+      },
+      "drawCalls": {
+        "median": 184,
+        "max": 232
+      },
+      "triangles": {
+        "median": 190359,
+        "max": 222387
+      },
+      "geometries": 172,
+      "textures": 13,
+      "programs": 44,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 62.62,
+        "last": 72.19
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 349,
+      "seconds": 15.03,
+      "fps": {
+        "average": 23.22,
+        "median": 20.04,
+        "low1pct": 15.97
+      },
+      "frameMs": {
+        "median": 49.9,
+        "p95": 50.1,
+        "p99": 50.1,
+        "longest": 83.4
+      },
+      "framesOver33ms": 223,
+      "framesOver50ms": 30,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.78,
+        "max": 3.14
+      },
+      "renderCallMs": {
+        "median": 1.8,
+        "p95": 2.5
+      },
+      "gpuMs": {
+        "median": 35.62,
+        "p95": 36.64,
+        "samples": 62
+      },
+      "drawCalls": {
+        "median": 183,
+        "max": 216
+      },
+      "triangles": {
+        "median": 190249,
+        "max": 211751
+      },
+      "geometries": 174,
+      "textures": 12,
+      "programs": 44,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 64.99,
+        "last": 71.84
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "sprint",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 349,
+      "seconds": 15.05,
+      "fps": {
+        "average": 23.19,
+        "median": 20.04,
+        "low1pct": 15
+      },
+      "frameMs": {
+        "median": 49.9,
+        "p95": 50.1,
+        "p99": 66.6,
+        "longest": 66.7
+      },
+      "framesOver33ms": 231,
+      "framesOver50ms": 34,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.68,
+        "max": 2.91
+      },
+      "renderCallMs": {
+        "median": 1.7,
+        "p95": 2.4
+      },
+      "gpuMs": {
+        "median": 35.75,
+        "p95": 36.66,
+        "samples": 58
+      },
+      "drawCalls": {
+        "median": 189,
+        "max": 233
+      },
+      "triangles": {
+        "median": 190777,
+        "max": 221497
+      },
+      "geometries": 175,
+      "textures": 12,
+      "programs": 44,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 59.97,
+        "last": 91.58
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "classic",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 286,
+      "seconds": 14.98,
+      "fps": {
+        "average": 19.09,
+        "median": 20,
+        "low1pct": 14.96
+      },
+      "frameMs": {
+        "median": 50,
+        "p95": 66.7,
+        "p99": 66.8,
+        "longest": 67
+      },
+      "framesOver33ms": 286,
+      "framesOver50ms": 96,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.67,
+        "max": 2.95
+      },
+      "renderCallMs": {
+        "median": 1.6,
+        "p95": 2.2
+      },
+      "gpuMs": {
+        "median": 44.94,
+        "p95": 45.73,
+        "samples": 50
+      },
+      "drawCalls": {
+        "median": 157,
+        "max": 203
+      },
+      "triangles": {
+        "median": 109101,
+        "max": 140793
+      },
+      "geometries": 175,
+      "textures": 13,
+      "programs": 44,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 97.5,
+        "last": 106.5
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "evening",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 247,
+      "seconds": 15.05,
+      "fps": {
+        "average": 16.42,
+        "median": 15.02,
+        "low1pct": 13.82
+      },
+      "frameMs": {
+        "median": 66.6,
+        "p95": 66.7,
+        "p99": 66.8,
+        "longest": 83.4
+      },
+      "framesOver33ms": 247,
+      "framesOver50ms": 175,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.97,
+        "max": 3.26
+      },
+      "renderCallMs": {
+        "median": 1.9,
+        "p95": 2.5
+      },
+      "gpuMs": {
+        "median": 53.13,
+        "p95": 54.19,
+        "samples": 48
+      },
+      "drawCalls": {
+        "median": 186,
+        "max": 219
+      },
+      "triangles": {
+        "median": 193417,
+        "max": 214919
+      },
+      "geometries": 175,
+      "textures": 14,
+      "programs": 44,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 87.1,
+        "last": 93
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "minimap-hidden",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 351,
+      "seconds": 15.01,
+      "fps": {
+        "average": 23.38,
+        "median": 20.04,
+        "low1pct": 18.42
+      },
+      "frameMs": {
+        "median": 49.9,
+        "p95": 50.1,
+        "p99": 50.1,
+        "longest": 66.6
+      },
+      "framesOver33ms": 232,
+      "framesOver50ms": 32,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.76,
+        "max": 3.2
+      },
+      "renderCallMs": {
+        "median": 1.9,
+        "p95": 2.7
+      },
+      "gpuMs": {
+        "median": 35.78,
+        "p95": 36.62,
+        "samples": 60
+      },
+      "drawCalls": {
+        "median": 184,
+        "max": 220
+      },
+      "triangles": {
+        "median": 190437,
+        "max": 212715
+      },
+      "geometries": 174,
+      "textures": 13,
+      "programs": 44,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 77.34,
+        "last": 88.08
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "minimap-expanded",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 365,
+      "seconds": 15.06,
+      "fps": {
+        "average": 24.23,
+        "median": 29.94,
+        "low1pct": 19.95
+      },
+      "frameMs": {
+        "median": 33.4,
+        "p95": 50.1,
+        "p99": 50.1,
+        "longest": 50.2
+      },
+      "framesOver33ms": 204,
+      "framesOver50ms": 27,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.9,
+        "max": 3.17
+      },
+      "renderCallMs": {
+        "median": 1.9,
+        "p95": 2.5
+      },
+      "gpuMs": {
+        "median": 30,
+        "p95": 31.03,
+        "samples": 65
+      },
+      "drawCalls": {
+        "median": 186,
+        "max": 234
+      },
+      "triangles": {
+        "median": 190579,
+        "max": 222607
+      },
+      "geometries": 175,
+      "textures": 13,
+      "programs": 44,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 76.61,
+        "last": 97.29
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "abilities",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "remoteRendered": 15,
+      "frames": 342,
+      "seconds": 15,
+      "fps": {
+        "average": 22.8,
+        "median": 20.04,
+        "low1pct": 18.43
+      },
+      "frameMs": {
+        "median": 49.9,
+        "p95": 50.1,
+        "p99": 50.1,
+        "longest": 66.7
+      },
+      "framesOver33ms": 242,
+      "framesOver50ms": 36,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.91,
+        "max": 3.27
+      },
+      "renderCallMs": {
+        "median": 1.8,
+        "p95": 2.4
+      },
+      "gpuMs": {
+        "median": 35.84,
+        "p95": 36.8,
+        "samples": 61
+      },
+      "drawCalls": {
+        "median": 183,
+        "max": 216
+      },
+      "triangles": {
+        "median": 190249,
+        "max": 211751
+      },
+      "geometries": 176,
+      "textures": 14,
+      "programs": 45,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 91.41,
+        "last": 84.08
+      }
+    }
+  ]
+}

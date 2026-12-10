@@ -1,0 +1,399 @@
+{
+  "options": {
+    "players": 8,
+    "quality": "medium",
+    "seconds": 4,
+    "out": "isolate.json",
+    "port": 3335,
+    "viewport": "1280x720"
+  },
+  "rows": {
+    "subsystems": [
+      {
+        "index": 0,
+        "type": "Mesh",
+        "name": "sky",
+        "children": 0,
+        "gpuMsSaved": 2.43,
+        "drawsSaved": -72,
+        "trisSaved": -43874,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 26.36
+      },
+      {
+        "index": 1,
+        "type": "HemisphereLight",
+        "name": "vc",
+        "children": 0,
+        "gpuMsSaved": -0.09,
+        "drawsSaved": -73,
+        "trisSaved": -46898,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.88
+      },
+      {
+        "index": 2,
+        "type": "DirectionalLight",
+        "name": "Lc",
+        "children": 0,
+        "gpuMsSaved": 11.58,
+        "drawsSaved": -25,
+        "trisSaved": -14870,
+        "frameMsAfter": 33.1,
+        "gpuMsAfter": 17.21
+      },
+      {
+        "index": 3,
+        "type": "Object3D",
+        "name": "e",
+        "children": 0,
+        "gpuMsSaved": -0.07,
+        "drawsSaved": -17,
+        "trisSaved": -11378,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.86
+      },
+      {
+        "index": 4,
+        "type": "Group",
+        "name": "MagicFlames",
+        "children": 2,
+        "gpuMsSaved": 0.25,
+        "drawsSaved": -7,
+        "trisSaved": -4194,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.54
+      },
+      {
+        "index": 5,
+        "type": "Group",
+        "name": "SmallTown",
+        "children": 1,
+        "gpuMsSaved": 21.26,
+        "drawsSaved": 0,
+        "trisSaved": -2911,
+        "frameMsAfter": 16.7,
+        "gpuMsAfter": 7.53
+      },
+      {
+        "index": 6,
+        "type": "Group",
+        "name": "christmas-town",
+        "children": 6,
+        "gpuMsSaved": 1.79,
+        "drawsSaved": -17,
+        "trisSaved": 57094,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 27
+      },
+      {
+        "index": 7,
+        "type": "Points",
+        "name": "snowfall",
+        "children": 0,
+        "gpuMsSaved": -0.19,
+        "drawsSaved": -56,
+        "trisSaved": -36222,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.98
+      },
+      {
+        "index": 9,
+        "type": "Group",
+        "name": "snowball-supplies",
+        "children": 3,
+        "gpuMsSaved": -0.03,
+        "drawsSaved": -60,
+        "trisSaved": -33718,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.82
+      },
+      {
+        "index": 10,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": -0.44,
+        "drawsSaved": -57,
+        "trisSaved": -36222,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 29.23
+      },
+      {
+        "index": 29,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": -0.15,
+        "drawsSaved": -41,
+        "trisSaved": -25546,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.94
+      },
+      {
+        "index": 31,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": -0.17,
+        "drawsSaved": -25,
+        "trisSaved": -14870,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.96
+      },
+      {
+        "index": 33,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": 0,
+        "drawsSaved": -35,
+        "trisSaved": -22414,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.79
+      },
+      {
+        "index": 35,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": -0.19,
+        "drawsSaved": -41,
+        "trisSaved": -25546,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.98
+      },
+      {
+        "index": 37,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": 0.03,
+        "drawsSaved": -25,
+        "trisSaved": -14870,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.76
+      },
+      {
+        "index": 39,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": -0.18,
+        "drawsSaved": -41,
+        "trisSaved": -25546,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.97
+      },
+      {
+        "index": 41,
+        "type": "Group",
+        "name": "Character",
+        "children": 2,
+        "gpuMsSaved": -0.12,
+        "drawsSaved": -25,
+        "trisSaved": -14870,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.91
+      },
+      {
+        "index": 43,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.2,
+        "drawsSaved": -41,
+        "trisSaved": -25546,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.99
+      },
+      {
+        "index": 44,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.44,
+        "drawsSaved": -48,
+        "trisSaved": -32028,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 29.23
+      },
+      {
+        "index": 45,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.5,
+        "drawsSaved": -41,
+        "trisSaved": -25546,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 29.29
+      },
+      {
+        "index": 46,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.05,
+        "drawsSaved": -9,
+        "trisSaved": -4194,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.84
+      },
+      {
+        "index": 47,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": 0.06,
+        "drawsSaved": -37,
+        "trisSaved": -23920,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.73
+      },
+      {
+        "index": 48,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.17,
+        "drawsSaved": -31,
+        "trisSaved": -20758,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.96
+      },
+      {
+        "index": 49,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.19,
+        "drawsSaved": -57,
+        "trisSaved": -36222,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.98
+      },
+      {
+        "index": 50,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.48,
+        "drawsSaved": -25,
+        "trisSaved": -14870,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 29.27
+      },
+      {
+        "index": 51,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": 0.05,
+        "drawsSaved": -9,
+        "trisSaved": -4194,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.74
+      },
+      {
+        "index": 52,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.15,
+        "drawsSaved": -41,
+        "trisSaved": -25546,
+        "frameMsAfter": 33.3,
+        "gpuMsAfter": 28.94
+      },
+      {
+        "index": 53,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.18,
+        "drawsSaved": -41,
+        "trisSaved": -25546,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.97
+      },
+      {
+        "index": 54,
+        "type": "Group",
+        "name": "Powerup",
+        "children": 2,
+        "gpuMsSaved": -0.18,
+        "drawsSaved": -35,
+        "trisSaved": -22609,
+        "frameMsAfter": 33.4,
+        "gpuMsAfter": 28.97
+      },
+      {
+        "name": "shadows off (shadow pass and shadow sampling)",
+        "gpuMsSaved": 8.41,
+        "drawsSaved": -57,
+        "trisSaved": -36222,
+        "gpuMsAfter": 20.38
+      }
+    ],
+    "presets": [
+      {
+        "quality": "low",
+        "viewport": "960x540",
+        "canvas": "720x405",
+        "gpuMs": 6.582666,
+        "frameMs": 16.69999999999891,
+        "renderCallMs": 2.4000000059604645,
+        "draws": 76,
+        "tris": 65131
+      },
+      {
+        "quality": "medium",
+        "viewport": "960x540",
+        "canvas": "960x540",
+        "gpuMs": 18.090111,
+        "frameMs": 17.19999999999891,
+        "renderCallMs": 1.5,
+        "draws": 83,
+        "tris": 122728
+      },
+      {
+        "quality": "medium",
+        "viewport": "1280x720",
+        "canvas": "1280x720",
+        "gpuMs": 28.784888,
+        "frameMs": 33.30000000000291,
+        "renderCallMs": 1.2000000178813934,
+        "draws": 88,
+        "tris": 125351
+      },
+      {
+        "quality": "high",
+        "viewport": "1280x720",
+        "canvas": "1280x720",
+        "gpuMs": 36.792444,
+        "frameMs": 50,
+        "renderCallMs": 1.7000000178813934,
+        "draws": 198,
+        "tris": 223342
+      },
+      {
+        "quality": "low",
+        "viewport": "1280x720",
+        "canvas": "960x540",
+        "gpuMs": 10.371222,
+        "frameMs": 16.69999999999891,
+        "renderCallMs": 1.5,
+        "draws": 70,
+        "tris": 64633
+      }
+    ],
+    "baseline": {
+      "gpuMs": 28.79,
+      "frameMs": 33.30000000000291,
+      "renderCallMs": 1.4000000059604645,
+      "draws": 81,
+      "tris": 122225
+    }
+  }
+}

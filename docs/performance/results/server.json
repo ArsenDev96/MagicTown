@@ -1,0 +1,1217 @@
+{
+  "options": {
+    "workloads": "4x1:free-for-all,8x1:free-for-all,16x1:free-for-all,16x1:aliens-vs-zombies,16x1:infection,8x1:infection,16x2:free-for-all,16x4:mixed",
+    "warmup": 10,
+    "seconds": 30,
+    "actions": 1,
+    "out": "server.json",
+    "port": 3333
+  },
+  "note": "Server and simulated clients share one machine. Bytes are JSON payload lengths of the socket.io events (framing and WebSocket headers excluded).",
+  "rows": [
+    {
+      "workload": "4x1:free-for-all",
+      "playersPerRoom": 4,
+      "rooms": 1,
+      "totalPlayers": 4,
+      "mode": "free-for-all",
+      "idleServer": {
+        "seconds": 1,
+        "cpuPctOfOneCore": {
+          "mean": 44.76,
+          "p95": 44.76,
+          "max": 44.76
+        },
+        "eventLoopUtilization": {
+          "mean": 0.03,
+          "max": 0.03
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.43,
+          "p95": 16.15,
+          "p99": 18.86,
+          "worstSampleP99": 18.86,
+          "max": 18.86
+        },
+        "rssMB": {
+          "start": 65.42,
+          "end": 65.42,
+          "max": 65.42
+        },
+        "heapUsedMB": {
+          "start": 13.14,
+          "end": 13.14,
+          "max": 13.14
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 4.34,
+          "p95": 20.12,
+          "max": 20.12
+        },
+        "eventLoopUtilization": {
+          "mean": 0.03,
+          "max": 0.05
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.29,
+          "p95": 16.12,
+          "p99": 16.19,
+          "worstSampleP99": 16.19,
+          "max": 21.71
+        },
+        "rssMB": {
+          "start": 67.27,
+          "end": 64.52,
+          "max": 67.34
+        },
+        "heapUsedMB": {
+          "start": 14.1,
+          "end": 14.06,
+          "max": 14.48
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 1.65,
+          "p95": 4.65,
+          "max": 4.68
+        },
+        "eventLoopUtilization": {
+          "mean": 0.02,
+          "max": 0.04
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.47,
+          "p95": 16.51,
+          "p99": 18.97,
+          "worstSampleP99": 18.97,
+          "max": 39.62
+        },
+        "rssMB": {
+          "start": 64.52,
+          "end": 64.37,
+          "max": 64.81
+        },
+        "heapUsedMB": {
+          "start": 14.23,
+          "end": 14.32,
+          "max": 14.76
+        }
+      },
+      "network": {
+        "clients": 4,
+        "seconds": 30.009,
+        "receivedPerClient": {
+          "msgsPerSec": 40.79,
+          "kbPerSec": 2.88,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 38.39,
+              "kbPerClientPerSec": 2.82,
+              "avgBytes": 75.17
+            },
+            "player:swung": {
+              "perClientPerSec": 1.2,
+              "kbPerClientPerSec": 0.01,
+              "avgBytes": 7.56
+            },
+            "radar:ping": {
+              "perClientPerSec": 1.2,
+              "kbPerClientPerSec": 0.05,
+              "avgBytes": 45.94
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.23,
+          "kbPerSec": 0.84,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.83,
+              "kbPerClientPerSec": 0.84,
+              "avgBytes": 67.16
+            },
+            "player:swing": {
+              "perClientPerSec": 0.4,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.56
+            }
+          }
+        },
+        "serverOutTotalKBps": 11.52,
+        "serverInTotalKBps": 3.37,
+        "serverOutMsgsPerSec": 163.15
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          236.46
+        ],
+        "mean": 236.46
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 64.54,
+        "heapUsedMB": 14.72,
+        "duringRssMB": 64.37,
+        "duringHeapMB": 14.32
+      }
+    },
+    {
+      "workload": "8x1:free-for-all",
+      "playersPerRoom": 8,
+      "rooms": 1,
+      "totalPlayers": 8,
+      "mode": "free-for-all",
+      "idleServer": {
+        "seconds": 1,
+        "cpuPctOfOneCore": {
+          "mean": 47.94,
+          "p95": 47.94,
+          "max": 47.94
+        },
+        "eventLoopUtilization": {
+          "mean": 0.05,
+          "max": 0.05
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.61,
+          "p95": 17.5,
+          "p99": 20.14,
+          "worstSampleP99": 20.14,
+          "max": 20.14
+        },
+        "rssMB": {
+          "start": 65.91,
+          "end": 65.91,
+          "max": 65.91
+        },
+        "heapUsedMB": {
+          "start": 13.14,
+          "end": 13.14,
+          "max": 13.14
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 5.41,
+          "p95": 19.99,
+          "max": 19.99
+        },
+        "eventLoopUtilization": {
+          "mean": 0.04,
+          "max": 0.07
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.71,
+          "p95": 16.35,
+          "p99": 16.96,
+          "worstSampleP99": 16.96,
+          "max": 27.34
+        },
+        "rssMB": {
+          "start": 70.44,
+          "end": 65.63,
+          "max": 70.46
+        },
+        "heapUsedMB": {
+          "start": 15.43,
+          "end": 14.48,
+          "max": 15.9
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 4.76,
+          "p95": 15.56,
+          "max": 17.08
+        },
+        "eventLoopUtilization": {
+          "mean": 0.04,
+          "max": 0.05
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.4,
+          "p95": 16.22,
+          "p99": 17.22,
+          "worstSampleP99": 17.22,
+          "max": 18.74
+        },
+        "rssMB": {
+          "start": 65.63,
+          "end": 66.06,
+          "max": 66.41
+        },
+        "heapUsedMB": {
+          "start": 14.69,
+          "end": 14.61,
+          "max": 15.15
+        }
+      },
+      "network": {
+        "clients": 8,
+        "seconds": 30.003,
+        "receivedPerClient": {
+          "msgsPerSec": 95.25,
+          "kbPerSec": 6.74,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 90.06,
+              "kbPerClientPerSec": 6.6,
+              "avgBytes": 75.06
+            },
+            "player:swung": {
+              "perClientPerSec": 2.6,
+              "kbPerClientPerSec": 0.02,
+              "avgBytes": 7.54
+            },
+            "radar:ping": {
+              "perClientPerSec": 2.6,
+              "kbPerClientPerSec": 0.12,
+              "avgBytes": 45.63
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.25,
+          "kbPerSec": 0.85,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.87,
+              "kbPerClientPerSec": 0.85,
+              "avgBytes": 67.58
+            },
+            "player:swing": {
+              "perClientPerSec": 0.39,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.56
+            }
+          }
+        },
+        "serverOutTotalKBps": 53.89,
+        "serverInTotalKBps": 6.8,
+        "serverOutMsgsPerSec": 761.99
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          477.07
+        ],
+        "mean": 477.07
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 66.34,
+        "heapUsedMB": 14.92,
+        "duringRssMB": 66.06,
+        "duringHeapMB": 14.61
+      }
+    },
+    {
+      "workload": "16x1:free-for-all",
+      "playersPerRoom": 16,
+      "rooms": 1,
+      "totalPlayers": 16,
+      "mode": "free-for-all",
+      "idleServer": {
+        "seconds": 1,
+        "cpuPctOfOneCore": {
+          "mean": 56.14,
+          "p95": 56.14,
+          "max": 56.14
+        },
+        "eventLoopUtilization": {
+          "mean": 0.05,
+          "max": 0.05
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.12,
+          "p95": 16.48,
+          "p99": 21.1,
+          "worstSampleP99": 21.1,
+          "max": 21.1
+        },
+        "rssMB": {
+          "start": 65.49,
+          "end": 65.49,
+          "max": 65.49
+        },
+        "heapUsedMB": {
+          "start": 13.15,
+          "end": 13.15,
+          "max": 13.15
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 10.85,
+          "p95": 18.59,
+          "max": 18.59
+        },
+        "eventLoopUtilization": {
+          "mean": 0.11,
+          "max": 0.16
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.17,
+          "p95": 17.01,
+          "p99": 22.09,
+          "worstSampleP99": 22.09,
+          "max": 23.89
+        },
+        "rssMB": {
+          "start": 71.53,
+          "end": 72.18,
+          "max": 72.31
+        },
+        "heapUsedMB": {
+          "start": 15.59,
+          "end": 15.58,
+          "max": 17.77
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 8.43,
+          "p95": 21.8,
+          "max": 23.26
+        },
+        "eventLoopUtilization": {
+          "mean": 0.08,
+          "max": 0.12
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.17,
+          "p95": 18.25,
+          "p99": 20.35,
+          "worstSampleP99": 20.35,
+          "max": 37
+        },
+        "rssMB": {
+          "start": 72.54,
+          "end": 72.72,
+          "max": 73
+        },
+        "heapUsedMB": {
+          "start": 17.74,
+          "end": 15.86,
+          "max": 17.93
+        }
+      },
+      "network": {
+        "clients": 16,
+        "seconds": 30.011,
+        "receivedPerClient": {
+          "msgsPerSec": 201.73,
+          "kbPerSec": 14.39,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 191.61,
+              "kbPerClientPerSec": 14.12,
+              "avgBytes": 75.48
+            },
+            "player:swung": {
+              "perClientPerSec": 5.06,
+              "kbPerClientPerSec": 0.04,
+              "avgBytes": 7.96
+            },
+            "radar:ping": {
+              "perClientPerSec": 5.06,
+              "kbPerClientPerSec": 0.23,
+              "avgBytes": 46.18
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.14,
+          "kbPerSec": 0.85,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.76,
+              "kbPerClientPerSec": 0.85,
+              "avgBytes": 68.3
+            },
+            "player:swing": {
+              "perClientPerSec": 0.38,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.54
+            }
+          }
+        },
+        "serverOutTotalKBps": 230.26,
+        "serverInTotalKBps": 13.64,
+        "serverOutMsgsPerSec": 3227.65
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          858.64
+        ],
+        "mean": 858.64
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 72.31,
+        "heapUsedMB": 15.79,
+        "duringRssMB": 72.72,
+        "duringHeapMB": 15.86
+      }
+    },
+    {
+      "workload": "16x1:aliens-vs-zombies",
+      "playersPerRoom": 16,
+      "rooms": 1,
+      "totalPlayers": 16,
+      "mode": "aliens-vs-zombies",
+      "idleServer": {
+        "seconds": 1,
+        "cpuPctOfOneCore": {
+          "mean": 49.77,
+          "p95": 49.77,
+          "max": 49.77
+        },
+        "eventLoopUtilization": {
+          "mean": 0.03,
+          "max": 0.03
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.4,
+          "p95": 17.5,
+          "p99": 20.41,
+          "worstSampleP99": 20.41,
+          "max": 20.41
+        },
+        "rssMB": {
+          "start": 65.74,
+          "end": 65.74,
+          "max": 65.74
+        },
+        "heapUsedMB": {
+          "start": 13.14,
+          "end": 13.14,
+          "max": 13.14
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 9.02,
+          "p95": 15.6,
+          "max": 15.6
+        },
+        "eventLoopUtilization": {
+          "mean": 0.08,
+          "max": 0.12
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.02,
+          "p95": 34.44,
+          "p99": 38.01,
+          "worstSampleP99": 38.01,
+          "max": 45.35
+        },
+        "rssMB": {
+          "start": 71.48,
+          "end": 71.67,
+          "max": 71.8
+        },
+        "heapUsedMB": {
+          "start": 16.67,
+          "end": 15.55,
+          "max": 17.78
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 9.09,
+          "p95": 17.1,
+          "max": 20.06
+        },
+        "eventLoopUtilization": {
+          "mean": 0.09,
+          "max": 0.15
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.22,
+          "p95": 17.17,
+          "p99": 20.38,
+          "worstSampleP99": 20.38,
+          "max": 35.85
+        },
+        "rssMB": {
+          "start": 71.48,
+          "end": 72.16,
+          "max": 72.29
+        },
+        "heapUsedMB": {
+          "start": 17.67,
+          "end": 17.14,
+          "max": 17.96
+        }
+      },
+      "network": {
+        "clients": 16,
+        "seconds": 30.006,
+        "receivedPerClient": {
+          "msgsPerSec": 200.2,
+          "kbPerSec": 14.32,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 191.96,
+              "kbPerClientPerSec": 14.15,
+              "avgBytes": 75.47
+            },
+            "player:swung": {
+              "perClientPerSec": 5.37,
+              "kbPerClientPerSec": 0.04,
+              "avgBytes": 7.99
+            },
+            "radar:ping": {
+              "perClientPerSec": 2.87,
+              "kbPerClientPerSec": 0.13,
+              "avgBytes": 46.15
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.21,
+          "kbPerSec": 0.86,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.83,
+              "kbPerClientPerSec": 0.86,
+              "avgBytes": 68.27
+            },
+            "player:swing": {
+              "perClientPerSec": 0.38,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.55
+            }
+          }
+        },
+        "serverOutTotalKBps": 229.11,
+        "serverInTotalKBps": 13.71,
+        "serverOutMsgsPerSec": 3203.23
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          857.42
+        ],
+        "mean": 857.42
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 71.92,
+        "heapUsedMB": 16.7,
+        "duringRssMB": 72.16,
+        "duringHeapMB": 17.14
+      }
+    },
+    {
+      "workload": "16x1:infection",
+      "playersPerRoom": 16,
+      "rooms": 1,
+      "totalPlayers": 16,
+      "mode": "infection",
+      "idleServer": {
+        "seconds": 1,
+        "cpuPctOfOneCore": {
+          "mean": 48.01,
+          "p95": 48.01,
+          "max": 48.01
+        },
+        "eventLoopUtilization": {
+          "mean": 0.03,
+          "max": 0.03
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.32,
+          "p95": 16.17,
+          "p99": 19.23,
+          "worstSampleP99": 19.23,
+          "max": 19.23
+        },
+        "rssMB": {
+          "start": 65.73,
+          "end": 65.73,
+          "max": 65.73
+        },
+        "heapUsedMB": {
+          "start": 13.13,
+          "end": 13.13,
+          "max": 13.13
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 12.08,
+          "p95": 23.24,
+          "max": 23.24
+        },
+        "eventLoopUtilization": {
+          "mean": 0.12,
+          "max": 0.17
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.2,
+          "p95": 18.94,
+          "p99": 21.3,
+          "worstSampleP99": 21.3,
+          "max": 36.77
+        },
+        "rssMB": {
+          "start": 71.47,
+          "end": 71.71,
+          "max": 71.93
+        },
+        "heapUsedMB": {
+          "start": 16.09,
+          "end": 16.21,
+          "max": 17.62
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 9.9,
+          "p95": 20.07,
+          "max": 38.53
+        },
+        "eventLoopUtilization": {
+          "mean": 0.08,
+          "max": 0.14
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.28,
+          "p95": 16.21,
+          "p99": 19.37,
+          "worstSampleP99": 19.37,
+          "max": 35.95
+        },
+        "rssMB": {
+          "start": 71.84,
+          "end": 72.36,
+          "max": 72.52
+        },
+        "heapUsedMB": {
+          "start": 18.11,
+          "end": 15.18,
+          "max": 18.11
+        }
+      },
+      "network": {
+        "clients": 16,
+        "seconds": 30.004,
+        "receivedPerClient": {
+          "msgsPerSec": 198.34,
+          "kbPerSec": 14.25,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 192.47,
+              "kbPerClientPerSec": 14.19,
+              "avgBytes": 75.47
+            },
+            "player:swung": {
+              "perClientPerSec": 5.28,
+              "kbPerClientPerSec": 0.04,
+              "avgBytes": 7.92
+            },
+            "radar:ping": {
+              "perClientPerSec": 0.59,
+              "kbPerClientPerSec": 0.03,
+              "avgBytes": 46.03
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.22,
+          "kbPerSec": 0.86,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.83,
+              "kbPerClientPerSec": 0.85,
+              "avgBytes": 68.22
+            },
+            "player:swing": {
+              "perClientPerSec": 0.39,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.56
+            }
+          }
+        },
+        "serverOutTotalKBps": 228.05,
+        "serverInTotalKBps": 13.7,
+        "serverOutMsgsPerSec": 3173.44
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          885.81
+        ],
+        "mean": 885.81
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 72.13,
+        "heapUsedMB": 18.06,
+        "duringRssMB": 72.36,
+        "duringHeapMB": 15.18
+      }
+    },
+    {
+      "workload": "8x1:infection",
+      "playersPerRoom": 8,
+      "rooms": 1,
+      "totalPlayers": 8,
+      "mode": "infection",
+      "idleServer": {
+        "seconds": 1,
+        "cpuPctOfOneCore": {
+          "mean": 60.22,
+          "p95": 60.22,
+          "max": 60.22
+        },
+        "eventLoopUtilization": {
+          "mean": 0.03,
+          "max": 0.03
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.47,
+          "p95": 16.61,
+          "p99": 19.19,
+          "worstSampleP99": 19.19,
+          "max": 19.19
+        },
+        "rssMB": {
+          "start": 65.68,
+          "end": 65.68,
+          "max": 65.68
+        },
+        "heapUsedMB": {
+          "start": 13.14,
+          "end": 13.14,
+          "max": 13.14
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 6.23,
+          "p95": 18.64,
+          "max": 18.64
+        },
+        "eventLoopUtilization": {
+          "mean": 0.05,
+          "max": 0.11
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.48,
+          "p95": 28.52,
+          "p99": 34.44,
+          "worstSampleP99": 34.44,
+          "max": 37.91
+        },
+        "rssMB": {
+          "start": 70.46,
+          "end": 65.44,
+          "max": 70.5
+        },
+        "heapUsedMB": {
+          "start": 15.42,
+          "end": 14.87,
+          "max": 15.64
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 4.03,
+          "p95": 12.39,
+          "max": 13.82
+        },
+        "eventLoopUtilization": {
+          "mean": 0.04,
+          "max": 0.05
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.52,
+          "p95": 16.17,
+          "p99": 18.12,
+          "worstSampleP99": 18.12,
+          "max": 37.98
+        },
+        "rssMB": {
+          "start": 65.45,
+          "end": 66.15,
+          "max": 66.17
+        },
+        "heapUsedMB": {
+          "start": 14.87,
+          "end": 14.59,
+          "max": 15.16
+        }
+      },
+      "network": {
+        "clients": 8,
+        "seconds": 30.004,
+        "receivedPerClient": {
+          "msgsPerSec": 93.07,
+          "kbPerSec": 6.64,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 89.82,
+              "kbPerClientPerSec": 6.59,
+              "avgBytes": 75.13
+            },
+            "player:swung": {
+              "perClientPerSec": 2.62,
+              "kbPerClientPerSec": 0.02,
+              "avgBytes": 7.56
+            },
+            "radar:ping": {
+              "perClientPerSec": 0.62,
+              "kbPerClientPerSec": 0.03,
+              "avgBytes": 45.89
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.19,
+          "kbPerSec": 0.85,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.8,
+              "kbPerClientPerSec": 0.85,
+              "avgBytes": 67.64
+            },
+            "player:swing": {
+              "perClientPerSec": 0.39,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.56
+            }
+          }
+        },
+        "serverOutTotalKBps": 53.1,
+        "serverInTotalKBps": 6.77,
+        "serverOutMsgsPerSec": 744.57
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          412.61
+        ],
+        "mean": 412.61
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 66.35,
+        "heapUsedMB": 14.74,
+        "duringRssMB": 66.15,
+        "duringHeapMB": 14.59
+      }
+    },
+    {
+      "workload": "16x2:free-for-all",
+      "playersPerRoom": 16,
+      "rooms": 2,
+      "totalPlayers": 32,
+      "mode": "free-for-all",
+      "idleServer": {
+        "seconds": 1,
+        "cpuPctOfOneCore": {
+          "mean": 58.68,
+          "p95": 58.68,
+          "max": 58.68
+        },
+        "eventLoopUtilization": {
+          "mean": 0.03,
+          "max": 0.03
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.58,
+          "p95": 16.19,
+          "p99": 18.07,
+          "worstSampleP99": 18.07,
+          "max": 18.07
+        },
+        "rssMB": {
+          "start": 65.58,
+          "end": 65.58,
+          "max": 65.58
+        },
+        "heapUsedMB": {
+          "start": 13.12,
+          "end": 13.12,
+          "max": 13.12
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 18.28,
+          "p95": 38.56,
+          "max": 38.56
+        },
+        "eventLoopUtilization": {
+          "mean": 0.16,
+          "max": 0.21
+        },
+        "eventLoopDelayMs": {
+          "p50": 14.97,
+          "p95": 18.94,
+          "p99": 28.3,
+          "worstSampleP99": 28.3,
+          "max": 41.75
+        },
+        "rssMB": {
+          "start": 71.66,
+          "end": 79.32,
+          "max": 79.32
+        },
+        "heapUsedMB": {
+          "start": 15.39,
+          "end": 18.08,
+          "max": 20.4
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 13.36,
+          "p95": 21.64,
+          "max": 23.37
+        },
+        "eventLoopUtilization": {
+          "mean": 0.12,
+          "max": 0.18
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.01,
+          "p95": 17.74,
+          "p99": 20.56,
+          "worstSampleP99": 20.56,
+          "max": 47.55
+        },
+        "rssMB": {
+          "start": 79.32,
+          "end": 79.02,
+          "max": 79.32
+        },
+        "heapUsedMB": {
+          "start": 15.43,
+          "end": 20.99,
+          "max": 21.28
+        }
+      },
+      "network": {
+        "clients": 32,
+        "seconds": 30.002,
+        "receivedPerClient": {
+          "msgsPerSec": 200.77,
+          "kbPerSec": 14.38,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 190.99,
+              "kbPerClientPerSec": 14.12,
+              "avgBytes": 75.7
+            },
+            "player:swung": {
+              "perClientPerSec": 4.89,
+              "kbPerClientPerSec": 0.04,
+              "avgBytes": 8.2
+            },
+            "radar:ping": {
+              "perClientPerSec": 4.89,
+              "kbPerClientPerSec": 0.22,
+              "avgBytes": 46.31
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.09,
+          "kbPerSec": 0.85,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.73,
+              "kbPerClientPerSec": 0.85,
+              "avgBytes": 68.2
+            },
+            "player:swing": {
+              "perClientPerSec": 0.36,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.54
+            }
+          }
+        },
+        "serverOutTotalKBps": 460.11,
+        "serverInTotalKBps": 27.18,
+        "serverOutMsgsPerSec": 6424.57
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          838.41,
+          819.7
+        ],
+        "mean": 829.06
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 79.74,
+        "heapUsedMB": 19.51,
+        "duringRssMB": 79.02,
+        "duringHeapMB": 20.99
+      }
+    },
+    {
+      "workload": "16x4:mixed",
+      "playersPerRoom": 16,
+      "rooms": 4,
+      "totalPlayers": 64,
+      "mode": "mixed",
+      "idleServer": {
+        "seconds": 2,
+        "cpuPctOfOneCore": {
+          "mean": 24.88,
+          "p95": 49.77,
+          "max": 49.77
+        },
+        "eventLoopUtilization": {
+          "mean": 0.05,
+          "max": 0.1
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.48,
+          "p95": 26.48,
+          "p99": 32.06,
+          "worstSampleP99": 32.06,
+          "max": 32.06
+        },
+        "rssMB": {
+          "start": 65.53,
+          "end": 65.55,
+          "max": 65.55
+        },
+        "heapUsedMB": {
+          "start": 13.12,
+          "end": 13.16,
+          "max": 13.16
+        }
+      },
+      "warmup": {
+        "seconds": 10,
+        "cpuPctOfOneCore": {
+          "mean": 24.21,
+          "p95": 40.05,
+          "max": 40.05
+        },
+        "eventLoopUtilization": {
+          "mean": 0.23,
+          "max": 0.27
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.42,
+          "p95": 20.23,
+          "p99": 21.87,
+          "worstSampleP99": 21.87,
+          "max": 37.49
+        },
+        "rssMB": {
+          "start": 80.58,
+          "end": 81.07,
+          "max": 81.38
+        },
+        "heapUsedMB": {
+          "start": 18.78,
+          "end": 17.29,
+          "max": 22
+        }
+      },
+      "steady": {
+        "seconds": 30,
+        "cpuPctOfOneCore": {
+          "mean": 21.32,
+          "p95": 24.87,
+          "max": 26.13
+        },
+        "eventLoopUtilization": {
+          "mean": 0.22,
+          "max": 0.26
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.52,
+          "p95": 18.33,
+          "p99": 34.83,
+          "worstSampleP99": 34.83,
+          "max": 42.83
+        },
+        "rssMB": {
+          "start": 81.07,
+          "end": 80.96,
+          "max": 81.39
+        },
+        "heapUsedMB": {
+          "start": 22.11,
+          "end": 17.92,
+          "max": 22.52
+        }
+      },
+      "network": {
+        "clients": 64,
+        "seconds": 30.003,
+        "receivedPerClient": {
+          "msgsPerSec": 198.62,
+          "kbPerSec": 14.38,
+          "byEvent": {
+            "player:moved": {
+              "perClientPerSec": 192.48,
+              "kbPerClientPerSec": 14.23,
+              "avgBytes": 75.73
+            },
+            "player:swung": {
+              "perClientPerSec": 3.67,
+              "kbPerClientPerSec": 0.03,
+              "avgBytes": 8.11
+            },
+            "radar:ping": {
+              "perClientPerSec": 2.47,
+              "kbPerClientPerSec": 0.11,
+              "avgBytes": 46.26
+            }
+          }
+        },
+        "sentPerClient": {
+          "msgsPerSec": 13.1,
+          "kbPerSec": 0.85,
+          "byEvent": {
+            "player:move": {
+              "perClientPerSec": 12.83,
+              "kbPerClientPerSec": 0.85,
+              "avgBytes": 68.09
+            },
+            "player:swing": {
+              "perClientPerSec": 0.27,
+              "kbPerClientPerSec": 0,
+              "avgBytes": 3.29
+            }
+          }
+        },
+        "serverOutTotalKBps": 920.02,
+        "serverInTotalKBps": 54.66,
+        "serverOutMsgsPerSec": 12711.96
+      },
+      "roomCreateAndJoinMs": {
+        "each": [
+          742.33,
+          831.84,
+          802.42,
+          799.79
+        ],
+        "mean": 794.1
+      },
+      "afterEveryoneLeft": {
+        "rssMB": 81.68,
+        "heapUsedMB": 22.79,
+        "duringRssMB": 80.96,
+        "duringHeapMB": 17.92
+      }
+    }
+  ]
+}

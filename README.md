@@ -5364,3 +5364,15 @@ The personal results show your placement or team result, your statistics, your a
 - The 3D stage shows at most 6 characters (a podium whose shared ranks would exceed 6 trims the lower steps first); everybody else is in the details.
 - Awards and statistics are lost when the room is left (nothing is stored). No emote wheel, no persistence.
 - The celebration plays once per page and round; leaving and rejoining a finished round opens the details.
+
+## Phase 3.18.1 — performance audit and baseline
+
+Measurement only: **no game code was changed**. Tools in `tools/performance/` (README there), report in `docs/performance/PERFORMANCE-AUDIT.md`, raw results in `docs/performance/results/`.
+
+**Recommendation: CONDITIONAL GO.** Measured on an i5-7400 with an AMD HD 5450 (a very weak GPU), Chrome 158 headless, production build:
+
+- Rendering is **GPU-bound**: Low about 58 fps, Medium about 22, High about 19 at any player count (1–16); each remote character costs about 0.13 ms CPU and almost no GPU time. The town is 74 % of GPU time. Auto stabilizes quickly (no oscillation) but keeps Medium features at 0.75 scale for 32–37 fps where Low would give about 58 (**P1**).
+- Cold start transfers 6.3 MB (94 % is the town model); first playable 2.2 s local, 3.7 s broadband, 9.6 s on a 9 Mbit mobile profile, with about 1.5 s of long tasks; the model is revalidated on every visit (**P1** for mobile networks).
+- Server: about 5 % of a core per busy 16-player room (64 players in four rooms: 21 % of one core, 920 KB/s out); position relay is 99 % of traffic (14 KB/s per client at 16 players, **P2**). Full `room:state` snapshots (3.3–7.7 KB) are sent to everyone on every lobby or conversion change (**P2**). Audio start-up synthesis blocks the main thread for about 1.4 s (**P2**).
+- Infection conversions, the victory celebration, the mini-map and abilities cost no measurable frame time. No client or server memory growth was found (15-minute, 8-cycle client soak; 60-room forced-GC server soak). No P0 findings.
+- Not measured: real phones, Safari/Firefox, the jitter latency condition (harness hang), 20–30 minute sessions, largest JS modules. A physical-device checklist is in the report.

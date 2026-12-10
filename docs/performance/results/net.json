@@ -1,0 +1,140 @@
+{
+  "options": {
+    "cond": -1,
+    "part": "bandwidth",
+    "seconds": 10,
+    "out": "net.json",
+    "port": 3337
+  },
+  "bandwidth": {
+    "lobby: 16 players joining and getting ready": {
+      "seconds": 0.001,
+      "receivedPerClient": {
+        "msgsPerSec": 0,
+        "kbPerSec": 0,
+        "peakKbInOneSecond": 0,
+        "top": {}
+      },
+      "sentPerClient": {
+        "msgsPerSec": 0,
+        "kbPerSec": 0
+      },
+      "serverOutKBps": 0,
+      "serverOutMsgsPerSec": 0
+    },
+    "lobby burst (15 joins + 48 ready toggles)": {
+      "receivedPerClientTotalKB": 181.55,
+      "byEvent": {
+        "room:state": {
+          "perClientPerSec": 84.49,
+          "kbPerClientPerSec": 271.78,
+          "avgBytes": 3294.05
+        }
+      }
+    },
+    "idle in the round (nobody moves: clients send nothing)": {
+      "seconds": 10,
+      "receivedPerClient": {
+        "msgsPerSec": 0,
+        "kbPerSec": 0,
+        "peakKbInOneSecond": 3.55,
+        "top": {}
+      },
+      "sentPerClient": {
+        "msgsPerSec": 0,
+        "kbPerSec": 0
+      },
+      "serverOutKBps": 0,
+      "serverOutMsgsPerSec": 0
+    },
+    "everyone walking (15 Hz)": {
+      "seconds": 10,
+      "receivedPerClient": {
+        "msgsPerSec": 190.5,
+        "kbPerSec": 13.73,
+        "peakKbInOneSecond": 14.41,
+        "top": {
+          "player:moved": {
+            "perClientPerSec": 190.5,
+            "kbPerClientPerSec": 13.73,
+            "avgBytes": 73.79
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 12.8,
+        "kbPerSec": 0.84
+      },
+      "serverOutKBps": 219.63,
+      "serverOutMsgsPerSec": 3048
+    },
+    "walking + swings (a swing per bot every ~3 s)": {
+      "seconds": 10,
+      "receivedPerClient": {
+        "msgsPerSec": 201,
+        "kbPerSec": 14.22,
+        "peakKbInOneSecond": 14.71,
+        "top": {
+          "player:moved": {
+            "perClientPerSec": 192,
+            "kbPerClientPerSec": 13.99,
+            "avgBytes": 74.6
+          },
+          "radar:ping": {
+            "perClientPerSec": 4.5,
+            "kbPerClientPerSec": 0.2,
+            "avgBytes": 46.21
+          },
+          "player:swung": {
+            "perClientPerSec": 4.5,
+            "kbPerClientPerSec": 0.03,
+            "avgBytes": 7.44
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 13,
+        "kbPerSec": 0.85
+      },
+      "serverOutKBps": 227.57,
+      "serverOutMsgsPerSec": 3216
+    },
+    "round results (end of round)": {
+      "byEvent": {
+        "room:state": {
+          "count": 0.98,
+          "avgBytes": 7677.44
+        }
+      }
+    },
+    "reconnection (what the returning client receives in 2.5 s)": {
+      "byEvent": {
+        "room:state": {
+          "count": 1,
+          "bytes": 3623
+        },
+        "world:init": {
+          "count": 1,
+          "bytes": 4955
+        },
+        "world:count": {
+          "count": 1,
+          "bytes": 4
+        }
+      }
+    },
+    "infection: 8 conversions": {
+      "converted": 8,
+      "byEvent": {
+        "player:converted": {
+          "count": 8.03,
+          "avgBytes": 100.63
+        },
+        "room:state": {
+          "count": 8.03,
+          "avgBytes": 3741.5
+        }
+      }
+    }
+  }
+}

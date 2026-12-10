@@ -1,0 +1,40 @@
+{
+  "when": "2026-12-10T11:50:10.806Z",
+  "cpu": {
+    "model": "Intel(R) Core(TM) i5-7400 CPU @ 3.00GHz",
+    "logical": 4
+  },
+  "gpuAdapters": "AMD Radeon HD 5450 / 15.201.1151.1008",
+  "ramGB": 15.9,
+  "os": "Microsoft Windows 10 Pro 10.0.19045",
+  "node": "v22.22.3",
+  "screen": "1920x1080",
+  "chrome": "158.0.8127.108",
+  "chromeMode": "headless (new headless), flags: --ignore-gpu-blocklist --use-angle=d3d11 --js-flags=--expose-gc",
+  "build": "tsc --noEmit && tsc --noEmit -p server && vite build",
+  "webgl": {
+    "renderer": "ANGLE (AMD, AMD Radeon HD 5450 (0x000068F9) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "vendor": "Google Inc. (AMD)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "maxTexture": 16384,
+    "gpuTimer": true,
+    "antialias": true
+  },
+  "page": {
+    "dpr": 1,
+    "viewport": [
+      1280,
+      720
+    ],
+    "quality": {
+      "mode": "high",
+      "features": "high",
+      "renderScale": 1,
+      "software": false
+    },
+    "hardwareConcurrency": 4,
+    "deviceMemory": 16,
+    "perfMemory": true
+  },
+  "note": "Real rendering clients are Playwright-driven Chrome pages; simulated clients are raw socket.io bots (no rendering) and are reported separately."
+}

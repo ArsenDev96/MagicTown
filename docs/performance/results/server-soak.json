@@ -1,0 +1,79 @@
+{
+  "options": {
+    "rooms": 60,
+    "players": 8,
+    "out": "server-soak.json",
+    "port": 3340
+  },
+  "rows": [
+    {
+      "rooms": 0,
+      "t": 0,
+      "heapMB": 12.99,
+      "rssMB": 67.14,
+      "externalMB": 10.48
+    },
+    {
+      "rooms": 10,
+      "t": 110,
+      "heapMB": 14.45,
+      "rssMB": 74.36,
+      "externalMB": 10.5
+    },
+    {
+      "rooms": 20,
+      "t": 224,
+      "heapMB": 14.53,
+      "rssMB": 75.14,
+      "externalMB": 10.5
+    },
+    {
+      "rooms": 30,
+      "t": 334,
+      "heapMB": 14.57,
+      "rssMB": 74.83,
+      "externalMB": 10.5
+    },
+    {
+      "rooms": 40,
+      "t": 448,
+      "heapMB": 14.57,
+      "rssMB": 75.61,
+      "externalMB": 10.5
+    },
+    {
+      "rooms": 50,
+      "t": 558,
+      "heapMB": 14.61,
+      "rssMB": 74.89,
+      "externalMB": 10.5
+    },
+    {
+      "rooms": 60,
+      "t": 672,
+      "heapMB": 14.61,
+      "rssMB": 75.5,
+      "externalMB": 10.5
+    }
+  ],
+  "analysis": {
+    "rooms": 60,
+    "playersPerRoom": 8,
+    "heapSlopeKBPerRoom": 19.09,
+    "rssSlopeKBPerRoom": 97.32,
+    "first": {
+      "rooms": 0,
+      "t": 0,
+      "heapMB": 12.99,
+      "rssMB": 67.14,
+      "externalMB": 10.48
+    },
+    "last": {
+      "rooms": 60,
+      "t": 672,
+      "heapMB": 14.61,
+      "rssMB": 75.5,
+      "externalMB": 10.5
+    }
+  }
+}

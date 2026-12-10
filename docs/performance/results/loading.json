@@ -1,0 +1,678 @@
+{
+  "options": {
+    "transitions-only": true,
+    "merge": false,
+    "samples": 5,
+    "throttled-samples": 3,
+    "out": "loading.json",
+    "port": 3334
+  },
+  "profiles": {
+    "local": null,
+    "broadband": {
+      "offline": false,
+      "latency": 20,
+      "downloadThroughput": 5000000,
+      "uploadThroughput": 1250000
+    },
+    "mobile-4g": {
+      "offline": false,
+      "latency": 170,
+      "downloadThroughput": 1125000,
+      "uploadThroughput": 375000
+    }
+  },
+  "results": {
+    "transitionsMs": {
+      "createRoom": {
+        "median": 558,
+        "p95": 592,
+        "min": 520,
+        "max": 592,
+        "n": 5
+      },
+      "joinRoom": {
+        "median": 232,
+        "p95": 243,
+        "min": 182,
+        "max": 243,
+        "n": 5
+      },
+      "loadingToActive": {
+        "median": 71.6,
+        "p95": 169.6,
+        "min": 24.1,
+        "max": 169.6,
+        "n": 5
+      },
+      "countdown": {
+        "median": 2988.4,
+        "p95": 3025.1,
+        "min": 2950.3,
+        "max": 3025.1,
+        "n": 5
+      },
+      "rematchToActive": {
+        "median": 3522,
+        "p95": 3535,
+        "min": 3433,
+        "max": 3535,
+        "n": 5
+      },
+      "returnToLobby": {
+        "median": 1263,
+        "p95": 1368,
+        "min": 856,
+        "max": 1368,
+        "n": 5
+      }
+    },
+    "local": {
+      "cold": {
+        "firstPlayableMs": {
+          "median": 2166,
+          "p95": 3530,
+          "min": 2132,
+          "max": 3530,
+          "n": 5
+        },
+        "domContentLoadedMs": {
+          "median": 209,
+          "p95": 700,
+          "min": 189.2,
+          "max": 700,
+          "n": 5
+        },
+        "fcpMs": {
+          "median": 144,
+          "p95": 660,
+          "min": 120,
+          "max": 660,
+          "n": 5
+        },
+        "scriptDownloadedMs": {
+          "median": 24.7,
+          "p95": 106.8,
+          "min": 18.9,
+          "max": 106.8,
+          "n": 5
+        },
+        "townRequestStartMs": {
+          "median": 208.8,
+          "p95": 699.8,
+          "min": 189,
+          "max": 699.8,
+          "n": 5
+        },
+        "townDownloadedMs": {
+          "median": 261.3,
+          "p95": 757.9,
+          "min": 232.2,
+          "max": 757.9,
+          "n": 5
+        },
+        "townLoadMs": {
+          "median": 719.8,
+          "p95": 944.5,
+          "min": 665.7,
+          "max": 944.5,
+          "n": 5
+        },
+        "wasmDownloadedMs": {
+          "median": 331.9,
+          "p95": 1146.7,
+          "min": 288.3,
+          "max": 1146.7,
+          "n": 5
+        },
+        "longTaskCount": {
+          "median": 5,
+          "p95": 5,
+          "min": 4,
+          "max": 5,
+          "n": 5
+        },
+        "longTaskTotalMs": {
+          "median": 1515,
+          "p95": 2365,
+          "min": 1426,
+          "max": 2365,
+          "n": 5
+        },
+        "longestTaskMs": {
+          "median": 1037,
+          "p95": 1080,
+          "min": 1013,
+          "max": 1080,
+          "n": 5
+        },
+        "mainThreadBlockedBefore": {
+          "median": 5,
+          "p95": 5,
+          "min": 4,
+          "max": 5,
+          "n": 5
+        },
+        "townParseAndProcessMs": {
+          "median": 677.1,
+          "p95": 886.4,
+          "min": 617.5,
+          "max": 886.4,
+          "n": 5
+        },
+        "afterTownToReadyMs": {
+          "median": 1933.8,
+          "p95": 2772.1,
+          "min": 1838.9,
+          "max": 2772.1,
+          "n": 5
+        }
+      },
+      "warm": {
+        "firstPlayableMs": {
+          "median": 2166,
+          "p95": 2250,
+          "min": 2107,
+          "max": 2250,
+          "n": 5
+        },
+        "domContentLoadedMs": {
+          "median": 205.5,
+          "p95": 214.7,
+          "min": 183.1,
+          "max": 214.7,
+          "n": 5
+        },
+        "fcpMs": {
+          "median": 136,
+          "p95": 152,
+          "min": 116,
+          "max": 152,
+          "n": 5
+        },
+        "scriptDownloadedMs": {
+          "median": 25.5,
+          "p95": 34,
+          "min": 23.7,
+          "max": 34,
+          "n": 5
+        },
+        "townRequestStartMs": {
+          "median": 205.2,
+          "p95": 214.4,
+          "min": 182.6,
+          "max": 214.4,
+          "n": 5
+        },
+        "townDownloadedMs": {
+          "median": 225.2,
+          "p95": 238,
+          "min": 206,
+          "max": 238,
+          "n": 5
+        },
+        "townLoadMs": {
+          "median": 716.7,
+          "p95": 727,
+          "min": 667.9,
+          "max": 727,
+          "n": 5
+        },
+        "wasmDownloadedMs": {
+          "median": 281.6,
+          "p95": 297.7,
+          "min": 260.5,
+          "max": 297.7,
+          "n": 5
+        },
+        "longTaskCount": {
+          "median": 4,
+          "p95": 5,
+          "min": 4,
+          "max": 5,
+          "n": 5
+        },
+        "longTaskTotalMs": {
+          "median": 1461,
+          "p95": 1563,
+          "min": 1439,
+          "max": 1563,
+          "n": 5
+        },
+        "longestTaskMs": {
+          "median": 1050,
+          "p95": 1100,
+          "min": 1033,
+          "max": 1100,
+          "n": 5
+        },
+        "mainThreadBlockedBefore": {
+          "median": 4,
+          "p95": 5,
+          "min": 4,
+          "max": 5,
+          "n": 5
+        },
+        "townParseAndProcessMs": {
+          "median": 693.8,
+          "p95": 703.8,
+          "min": 644.5,
+          "max": 703.8,
+          "n": 5
+        },
+        "afterTownToReadyMs": {
+          "median": 1940.8,
+          "p95": 2012,
+          "min": 1901,
+          "max": 2012,
+          "n": 5
+        }
+      }
+    },
+    "broadband": {
+      "cold": {
+        "firstPlayableMs": {
+          "median": 3720,
+          "p95": 3723,
+          "min": 3495,
+          "max": 3723,
+          "n": 3
+        },
+        "domContentLoadedMs": {
+          "median": 270,
+          "p95": 287.9,
+          "min": 268,
+          "max": 287.9,
+          "n": 3
+        },
+        "fcpMs": {
+          "median": 192,
+          "p95": 208,
+          "min": 184,
+          "max": 208,
+          "n": 3
+        },
+        "scriptDownloadedMs": {
+          "median": 169.1,
+          "p95": 184.6,
+          "min": 164.4,
+          "max": 184.6,
+          "n": 3
+        },
+        "townRequestStartMs": {
+          "median": 269.5,
+          "p95": 287.6,
+          "min": 267.8,
+          "max": 287.6,
+          "n": 3
+        },
+        "townDownloadedMs": {
+          "median": 1548.3,
+          "p95": 1561.4,
+          "min": 1542.2,
+          "max": 1561.4,
+          "n": 3
+        },
+        "townLoadMs": {
+          "median": 2051.5,
+          "p95": 2178.6,
+          "min": 1930.6,
+          "max": 2178.6,
+          "n": 3
+        },
+        "wasmDownloadedMs": {
+          "median": 1703,
+          "p95": 1707.9,
+          "min": 1683.7,
+          "max": 1707.9,
+          "n": 3
+        },
+        "longTaskCount": {
+          "median": 6,
+          "p95": 6,
+          "min": 6,
+          "max": 6,
+          "n": 3
+        },
+        "longTaskTotalMs": {
+          "median": 1622,
+          "p95": 1680,
+          "min": 1586,
+          "max": 1680,
+          "n": 3
+        },
+        "longestTaskMs": {
+          "median": 1067,
+          "p95": 1094,
+          "min": 1052,
+          "max": 1094,
+          "n": 3
+        },
+        "mainThreadBlockedBefore": {
+          "median": 6,
+          "p95": 6,
+          "min": 6,
+          "max": 6,
+          "n": 3
+        },
+        "townParseAndProcessMs": {
+          "median": 777.1,
+          "p95": 904.8,
+          "min": 651.8,
+          "max": 904.8,
+          "n": 3
+        },
+        "afterTownToReadyMs": {
+          "median": 2161.6,
+          "p95": 2177.8,
+          "min": 1946.7,
+          "max": 2177.8,
+          "n": 3
+        }
+      },
+      "warm": {
+        "firstPlayableMs": {
+          "median": 2258,
+          "p95": 2288,
+          "min": 2179,
+          "max": 2288,
+          "n": 3
+        },
+        "domContentLoadedMs": {
+          "median": 245,
+          "p95": 249.2,
+          "min": 242.3,
+          "max": 249.2,
+          "n": 3
+        },
+        "fcpMs": {
+          "median": 180,
+          "p95": 184,
+          "min": 160,
+          "max": 184,
+          "n": 3
+        },
+        "scriptDownloadedMs": {
+          "median": 69.5,
+          "p95": 71.4,
+          "min": 55.9,
+          "max": 71.4,
+          "n": 3
+        },
+        "townRequestStartMs": {
+          "median": 244.9,
+          "p95": 248.9,
+          "min": 242.1,
+          "max": 248.9,
+          "n": 3
+        },
+        "townDownloadedMs": {
+          "median": 300.8,
+          "p95": 301.7,
+          "min": 300.8,
+          "max": 301.7,
+          "n": 3
+        },
+        "townLoadMs": {
+          "median": 622.4,
+          "p95": 747.1,
+          "min": 594.8,
+          "max": 747.1,
+          "n": 3
+        },
+        "wasmDownloadedMs": {
+          "median": 359.7,
+          "p95": 360.8,
+          "min": 358.6,
+          "max": 360.8,
+          "n": 3
+        },
+        "longTaskCount": {
+          "median": 5,
+          "p95": 5,
+          "min": 4,
+          "max": 5,
+          "n": 3
+        },
+        "longTaskTotalMs": {
+          "median": 1520,
+          "p95": 1532,
+          "min": 1507,
+          "max": 1532,
+          "n": 3
+        },
+        "longestTaskMs": {
+          "median": 1057,
+          "p95": 1074,
+          "min": 1037,
+          "max": 1074,
+          "n": 3
+        },
+        "mainThreadBlockedBefore": {
+          "median": 5,
+          "p95": 5,
+          "min": 4,
+          "max": 5,
+          "n": 3
+        },
+        "townParseAndProcessMs": {
+          "median": 562.8,
+          "p95": 691.2,
+          "min": 542.9,
+          "max": 691.2,
+          "n": 3
+        },
+        "afterTownToReadyMs": {
+          "median": 1957.2,
+          "p95": 1987.2,
+          "min": 1877.3,
+          "max": 1987.2,
+          "n": 3
+        }
+      }
+    },
+    "mobile-4g": {
+      "cold": {
+        "firstPlayableMs": {
+          "median": 9613,
+          "p95": 9782,
+          "min": 9595,
+          "max": 9782,
+          "n": 3
+        },
+        "domContentLoadedMs": {
+          "median": 907.1,
+          "p95": 1069.6,
+          "min": 880.1,
+          "max": 1069.6,
+          "n": 3
+        },
+        "fcpMs": {
+          "median": 540,
+          "p95": 548,
+          "min": 516,
+          "max": 548,
+          "n": 3
+        },
+        "scriptDownloadedMs": {
+          "median": 774.1,
+          "p95": 777.6,
+          "min": 765.8,
+          "max": 777.6,
+          "n": 3
+        },
+        "townRequestStartMs": {
+          "median": 906.9,
+          "p95": 1068.8,
+          "min": 879.9,
+          "max": 1068.8,
+          "n": 3
+        },
+        "townDownloadedMs": {
+          "median": 6487.3,
+          "p95": 6668.2,
+          "min": 6409.7,
+          "max": 6668.2,
+          "n": 3
+        },
+        "townLoadMs": {
+          "median": 7016.4,
+          "p95": 7109.6,
+          "min": 6900.9,
+          "max": 7109.6,
+          "n": 3
+        },
+        "wasmDownloadedMs": {
+          "median": 7040.7,
+          "p95": 7188.5,
+          "min": 6897.7,
+          "max": 7188.5,
+          "n": 3
+        },
+        "longTaskCount": {
+          "median": 6,
+          "p95": 6,
+          "min": 6,
+          "max": 6,
+          "n": 3
+        },
+        "longTaskTotalMs": {
+          "median": 2239,
+          "p95": 2247,
+          "min": 2133,
+          "max": 2247,
+          "n": 3
+        },
+        "longestTaskMs": {
+          "median": 1529,
+          "p95": 1642,
+          "min": 1299,
+          "max": 1642,
+          "n": 3
+        },
+        "mainThreadBlockedBefore": {
+          "median": 6,
+          "p95": 6,
+          "min": 6,
+          "max": 6,
+          "n": 3
+        },
+        "townParseAndProcessMs": {
+          "median": 1486.6,
+          "p95": 1529.2,
+          "min": 1301.5,
+          "max": 1529.2,
+          "n": 3
+        },
+        "afterTownToReadyMs": {
+          "median": 3125.7,
+          "p95": 3372.3,
+          "min": 2926.8,
+          "max": 3372.3,
+          "n": 3
+        }
+      },
+      "warm": {
+        "firstPlayableMs": {
+          "median": 4033,
+          "p95": 4247,
+          "min": 3224,
+          "max": 4247,
+          "n": 3
+        },
+        "domContentLoadedMs": {
+          "median": 440.5,
+          "p95": 946.4,
+          "min": 430.9,
+          "max": 946.4,
+          "n": 3
+        },
+        "fcpMs": {
+          "median": 348,
+          "p95": 664,
+          "min": 336,
+          "max": 664,
+          "n": 3
+        },
+        "scriptDownloadedMs": {
+          "median": 231.5,
+          "p95": 267.9,
+          "min": 220.6,
+          "max": 267.9,
+          "n": 3
+        },
+        "townRequestStartMs": {
+          "median": 440.2,
+          "p95": 946.2,
+          "min": 430.6,
+          "max": 946.2,
+          "n": 3
+        },
+        "townDownloadedMs": {
+          "median": 651.1,
+          "p95": 1203.8,
+          "min": 643.7,
+          "max": 1203.8,
+          "n": 3
+        },
+        "townLoadMs": {
+          "median": 1299,
+          "p95": 1752.2,
+          "min": 1127.2,
+          "max": 1752.2,
+          "n": 3
+        },
+        "wasmDownloadedMs": {
+          "median": 725.2,
+          "p95": 1295.1,
+          "min": 715.5,
+          "max": 1295.1,
+          "n": 3
+        },
+        "longTaskCount": {
+          "median": 5,
+          "p95": 5,
+          "min": 5,
+          "max": 5,
+          "n": 3
+        },
+        "longTaskTotalMs": {
+          "median": 2265,
+          "p95": 2385,
+          "min": 2009,
+          "max": 2385,
+          "n": 3
+        },
+        "longestTaskMs": {
+          "median": 1567,
+          "p95": 1781,
+          "min": 1470,
+          "max": 1781,
+          "n": 3
+        },
+        "mainThreadBlockedBefore": {
+          "median": 5,
+          "p95": 5,
+          "min": 5,
+          "max": 5,
+          "n": 3
+        },
+        "townParseAndProcessMs": {
+          "median": 1041.4,
+          "p95": 1539.1,
+          "min": 916.3,
+          "max": 1539.1,
+          "n": 3
+        },
+        "afterTownToReadyMs": {
+          "median": 3043.2,
+          "p95": 3389.3,
+          "min": 2572.9,
+          "max": 3389.3,
+          "n": 3
+        }
+      }
+    }
+  },
+  "note": "countdown is the game's own 3 s start countdown, not a loading cost."
+}

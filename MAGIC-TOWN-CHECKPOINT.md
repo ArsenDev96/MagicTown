@@ -1459,6 +1459,16 @@ Working tree on top of `22b5709`, **not committed**. Details in `README.md` ("Ph
 - **Screenshots:** `docs/screenshots/phase3/victory/` (11 files).
 - **Limitations:** shield blocks do not count flame or snowball hits; distance and areas are rate-limited server positions, not anti-cheat; the stage shows at most 6 characters; nothing is persistent.
 
+## 19e. Phase 3.18.1 (performance audit and baseline)
+
+Committed base `b9dad3a` (Phase 3.18). Audit only, **no game code changed**; new files in `tools/performance/` and `docs/performance/` (report `PERFORMANCE-AUDIT.md`, JSON in `results/`), uncommitted.
+
+- **Recommendation: CONDITIONAL GO.** P1 (1): rendering is GPU-bound and the town is 74 % of GPU time; on the audit GPU (HD 5450) Low about 58 fps, Medium about 22, High about 19, and Auto settles on Medium at 0.75 scale for 32–37 fps instead of dropping features. P1 (2): cold start is 6.3 MB (94 % the town model, revalidated on every visit), first playable 2.2 s local / 9.6 s on 9 Mbit mobile, ~1.5 s long tasks.
+- **P2:** O(N²) position relay (14 KB/s and 192 msg/s per client at 16 players); full `room:state` broadcasts (3.3–7.7 KB); ~1.4 s audio synthesis at start; movement-time frame hitches at Low; evening lighting (-25–30 % fps) and winter-off slower than winter on; the same quality costs up to 2x GPU at some map positions. **P3:** remote movement drawn 0.1–0.4 s behind; geometry count steps 152 -> 179 over 8 cycles (bounded). No P0.
+- **Healthy:** server about 5 % of a core per busy 16-player room (21 % at 64 players, ELU 0.22), 65–81 MB RSS; no client or server memory growth found (15 min / 8 cycles, 60-room forced-GC soak); conversions, celebration, mini-map and abilities cost no measurable frame time; audio capped at 24 voices (peak 10 in play), +0.17 ms CPU; emulated phones hold 60 fps with the resolution caps verified (real phones not measured).
+- **Not measured:** physical devices, Safari/Firefox, jitter condition (harness hang), 20–30 min sessions, largest JS modules, AA/accessory/HUD isolation. Physical-device checklist in the report.
+- Typecheck (client and server) and production build clean. No regression suites were run (no game code changed).
+
 ## 19. Checkpoint verification
 
 **Phase 3.16.4** (checked in the working tree, on top of `64e4702` and the 3.16.1–3.16.3 changes):

@@ -1,0 +1,32 @@
+{
+  "condition": "moderate: 60 ms one-way (120 ms RTT)",
+  "oneWayDelayMs": 60,
+  "jitterMs": 8,
+  "eventAckMs": {
+    "median": 137.83,
+    "p95": 155.63,
+    "n": 10
+  },
+  "remoteMovement": {
+    "renderedFrames": 484,
+    "stepMeanM": 0.09,
+    "stepStdM": 0.1,
+    "stallFramesWhileMoving": 22,
+    "renderLagSecondsMedian": 0.21,
+    "renderLagSecondsP95": 0.53,
+    "note": "lag = how far behind the true path the remote is drawn (includes the game's own interpolation delay)"
+  },
+  "abilityFeedback": {
+    "localSwingStartedMs": 19.7,
+    "serverRelayToOtherPlayerMs": 139.01
+  },
+  "brief2sDisconnect": {
+    "recovered": true,
+    "secondsToConnectedAgain": 2.9,
+    "statuses": "connecting>offline>connected",
+    "roundBefore": "active",
+    "roundAfter": "active",
+    "remotesBefore": 2,
+    "remotesAfter": 0
+  }
+}

@@ -1,0 +1,2077 @@
+{
+  "options": {
+    "minutes": 14,
+    "sample": 15,
+    "quality": "low",
+    "out": "lifecycle.json",
+    "port": 3338
+  },
+  "minutes": 14,
+  "samples": [
+    {
+      "t": 0,
+      "label": "start",
+      "client": {
+        "heapMB": 45.78765392303467,
+        "geo": 152,
+        "tex": 8,
+        "prog": 40,
+        "voices": 0,
+        "loops": 0,
+        "bufferMB": 2.3,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 74.32,
+        "heapMB": 14.16,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 15,
+      "label": "timer",
+      "client": {
+        "heapMB": 59.58476543426514,
+        "geo": 158,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.86,
+        "heapMB": 15.03,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 30,
+      "label": "timer",
+      "client": {
+        "heapMB": 59.785430908203125,
+        "geo": 159,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "countdown"
+      },
+      "server": {
+        "rssMB": 70.16,
+        "heapMB": 14.69,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 45,
+      "label": "timer",
+      "client": {
+        "heapMB": 59.86430549621582,
+        "geo": 159,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 70.7,
+        "heapMB": 15.05,
+        "cpuPct": 1.48
+      }
+    },
+    {
+      "t": 57,
+      "label": "cycle 1 after FFA",
+      "client": {
+        "heapMB": 59.97013854980469,
+        "geo": 159,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 70.72,
+        "heapMB": 15.26,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 60,
+      "label": "timer",
+      "client": {
+        "heapMB": 60.64720153808594,
+        "geo": 165,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "countdown"
+      },
+      "server": {
+        "rssMB": 71.13,
+        "heapMB": 15.37,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 75,
+      "label": "timer",
+      "client": {
+        "heapMB": 60.902841567993164,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 65.41,
+        "heapMB": 14.69,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 86,
+      "label": "cycle 1 after Infection",
+      "client": {
+        "heapMB": 61.299561500549316,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 65.78,
+        "heapMB": 15.07,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 90,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.284833908081055,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "countdown"
+      },
+      "server": {
+        "rssMB": 67.08,
+        "heapMB": 15.49,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 105,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.40492820739746,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 67.35,
+        "heapMB": 15.28,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 114,
+      "label": "cycle 1 end",
+      "client": {
+        "heapMB": 61.41705131530762,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 67.36,
+        "heapMB": 15.51,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 120,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.43704891204834,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 3,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 67.45,
+        "heapMB": 15.11,
+        "cpuPct": 1.59
+      }
+    },
+    {
+      "t": 135,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.47746181488037,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.31,
+        "heapMB": 15.82,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 150,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.508254051208496,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 67.95,
+        "heapMB": 15.63,
+        "cpuPct": 1.49
+      }
+    },
+    {
+      "t": 165,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.574400901794434,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 4,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.51,
+        "heapMB": 15.61,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 171,
+      "label": "cycle 2 after FFA",
+      "client": {
+        "heapMB": 61.472662925720215,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 68.52,
+        "heapMB": 16.09,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 180,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.51029968261719,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.05,
+        "heapMB": 15.8,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 195,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.62919235229492,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.05,
+        "heapMB": 15.95,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 200,
+      "label": "cycle 2 after Infection",
+      "client": {
+        "heapMB": 61.55963134765625,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 68.06,
+        "heapMB": 16.19,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 210,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.611069679260254,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.48,
+        "heapMB": 16.28,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 225,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.69474506378174,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.48,
+        "heapMB": 16.4,
+        "cpuPct": 1.59
+      }
+    },
+    {
+      "t": 229,
+      "label": "cycle 2 end",
+      "client": {
+        "heapMB": 61.584473609924316,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 68.53,
+        "heapMB": 15.86,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 240,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.602827072143555,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.76,
+        "heapMB": 16.19,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 255,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.66789436340332,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "results"
+      },
+      "server": {
+        "rssMB": 68.8,
+        "heapMB": 16.06,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 270,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.650800704956055,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 68.86,
+        "heapMB": 16.26,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 285,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.74292278289795,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 68.87,
+        "heapMB": 16.63,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 286,
+      "label": "cycle 3 after FFA",
+      "client": {
+        "heapMB": 61.649343490600586,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 68.87,
+        "heapMB": 16.75,
+        "cpuPct": 1.58
+      }
+    },
+    {
+      "t": 300,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.7105016708374,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.54,
+        "heapMB": 16.68,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 315,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.76563549041748,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 69.55,
+        "heapMB": 16.22,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 316,
+      "label": "cycle 3 after Infection",
+      "client": {
+        "heapMB": 61.710700035095215,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 69.55,
+        "heapMB": 16.22,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 330,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.47988224029541,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.63,
+        "heapMB": 16.51,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 344,
+      "label": "cycle 3 end",
+      "client": {
+        "heapMB": 61.459031105041504,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 69.64,
+        "heapMB": 16.76,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 345,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.49138069152832,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "countdown"
+      },
+      "server": {
+        "rssMB": 69.05,
+        "heapMB": 16.5,
+        "cpuPct": 1.58
+      }
+    },
+    {
+      "t": 360,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.474103927612305,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.74,
+        "heapMB": 16.94,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 375,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.57824897766113,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.75,
+        "heapMB": 16.79,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 390,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.58717155456543,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 3,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.75,
+        "heapMB": 16.74,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 400,
+      "label": "cycle 4 after FFA",
+      "client": {
+        "heapMB": 61.568020820617676,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 69.73,
+        "heapMB": 17.02,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 405,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.50042533874512,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 3,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.83,
+        "heapMB": 16.58,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 420,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.625356674194336,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.83,
+        "heapMB": 16.84,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 429,
+      "label": "cycle 4 after Infection",
+      "client": {
+        "heapMB": 61.531758308410645,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 69.85,
+        "heapMB": 17.15,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 435,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.5574254989624,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.97,
+        "heapMB": 17.05,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 450,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.63951015472412,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.97,
+        "heapMB": 17.2,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 457,
+      "label": "cycle 4 end",
+      "client": {
+        "heapMB": 61.53206920623779,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 70.04,
+        "heapMB": 16.59,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 465,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.562941551208496,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 70.16,
+        "heapMB": 17.19,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 480,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.6275053024292,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 4,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.82,
+        "heapMB": 16.85,
+        "cpuPct": 1.59
+      }
+    },
+    {
+      "t": 495,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.597514152526855,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.87,
+        "heapMB": 17.14,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 510,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.66998100280762,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "results"
+      },
+      "server": {
+        "rssMB": 69.93,
+        "heapMB": 16.9,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 514,
+      "label": "cycle 5 after FFA",
+      "client": {
+        "heapMB": 61.572038650512695,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 69.93,
+        "heapMB": 17.04,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 525,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.605506896972656,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.98,
+        "heapMB": 17.45,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 540,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.86299419403076,
+        "geo": 181,
+        "tex": 12,
+        "prog": 41,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "results"
+      },
+      "server": {
+        "rssMB": 70.02,
+        "heapMB": 16.94,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 543,
+      "label": "cycle 5 after Infection",
+      "client": {
+        "heapMB": 61.637064933776855,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 70.02,
+        "heapMB": 16.96,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 555,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.6698112487793,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 70.18,
+        "heapMB": 17.33,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 570,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.691802978515625,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 70.18,
+        "heapMB": 17.6,
+        "cpuPct": 1.59
+      }
+    },
+    {
+      "t": 571,
+      "label": "cycle 5 end",
+      "client": {
+        "heapMB": 61.641422271728516,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 70.18,
+        "heapMB": 17.6,
+        "cpuPct": 1.59
+      }
+    },
+    {
+      "t": 585,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.68801975250244,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.81,
+        "heapMB": 17.72,
+        "cpuPct": 6.21
+      }
+    },
+    {
+      "t": 600,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.7062349319458,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "countdown"
+      },
+      "server": {
+        "rssMB": 69.84,
+        "heapMB": 17.56,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 615,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.73389434814453,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 69.94,
+        "heapMB": 17.11,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 628,
+      "label": "cycle 6 after FFA",
+      "client": {
+        "heapMB": 61.751914978027344,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 71.38,
+        "heapMB": 18.59,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 630,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.70441913604736,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "countdown"
+      },
+      "server": {
+        "rssMB": 72.05,
+        "heapMB": 17.19,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 645,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.75094223022461,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.1,
+        "heapMB": 17.52,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 657,
+      "label": "cycle 6 after Infection",
+      "client": {
+        "heapMB": 61.77684020996094,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.1,
+        "heapMB": 17.83,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 660,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.70455265045166,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "countdown"
+      },
+      "server": {
+        "rssMB": 72.23,
+        "heapMB": 17.41,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 675,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.75883483886719,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.29,
+        "heapMB": 17.87,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 685,
+      "label": "cycle 6 end",
+      "client": {
+        "heapMB": 61.75386047363281,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.31,
+        "heapMB": 17.32,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 690,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.76376819610596,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 3,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.36,
+        "heapMB": 17.8,
+        "cpuPct": 1.48
+      }
+    },
+    {
+      "t": 705,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.73248767852783,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 3,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.37,
+        "heapMB": 17.43,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 720,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.77128314971924,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.57,
+        "heapMB": 17.55,
+        "cpuPct": 1.6
+      }
+    },
+    {
+      "t": 736,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.786781311035156,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 3,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.58,
+        "heapMB": 17.64,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 741,
+      "label": "cycle 7 after FFA",
+      "client": {
+        "heapMB": 61.670013427734375,
+        "geo": 178,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.58,
+        "heapMB": 17.49,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 751,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.68769550323486,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.58,
+        "heapMB": 17.91,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 765,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.79075622558594,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.58,
+        "heapMB": 18.07,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 770,
+      "label": "cycle 7 after Infection",
+      "client": {
+        "heapMB": 61.723944664001465,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.68,
+        "heapMB": 17.47,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 781,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.75700759887695,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.68,
+        "heapMB": 18.27,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 796,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.82590866088867,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "results"
+      },
+      "server": {
+        "rssMB": 72.68,
+        "heapMB": 17.79,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 798,
+      "label": "cycle 7 end",
+      "client": {
+        "heapMB": 61.717193603515625,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.68,
+        "heapMB": 17.88,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 811,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.733139991760254,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 1,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.74,
+        "heapMB": 18.27,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 826,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.78543567657471,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "results"
+      },
+      "server": {
+        "rssMB": 72.74,
+        "heapMB": 17.74,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 841,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.81757068634033,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 2,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 5,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.74,
+        "heapMB": 17.99,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 855,
+      "label": "cycle 8 after FFA",
+      "client": {
+        "heapMB": 61.8295783996582,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.74,
+        "heapMB": 18.11,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 856,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.81171131134033,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "room",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.74,
+        "heapMB": 18.11,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 871,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.79770755767822,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 4,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 72.74,
+        "heapMB": 18.52,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 884,
+      "label": "cycle 8 after Infection",
+      "client": {
+        "heapMB": 61.75771713256836,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 72.77,
+        "heapMB": 18.13,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 886,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.764495849609375,
+        "geo": 181,
+        "tex": 11,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "loading"
+      },
+      "server": {
+        "rssMB": 73.18,
+        "heapMB": 18.11,
+        "cpuPct": 1.49
+      }
+    },
+    {
+      "t": 901,
+      "label": "timer",
+      "client": {
+        "heapMB": 61.895283699035645,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 3,
+        "screen": "room",
+        "round": "active"
+      },
+      "server": {
+        "rssMB": 73.26,
+        "heapMB": 18.42,
+        "cpuPct": 0
+      }
+    },
+    {
+      "t": 912,
+      "label": "cycle 8 end",
+      "client": {
+        "heapMB": 61.86591720581055,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 73.26,
+        "heapMB": 18.59,
+        "cpuPct": 0
+      }
+    }
+  ],
+  "events": [
+    [
+      5,
+      "cycle 1: FFA round 1 active"
+    ],
+    [
+      27,
+      "cycle 1: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      32,
+      "cycle 1: FFA round 2 active"
+    ],
+    [
+      54,
+      "cycle 1: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      64,
+      "cycle 1: infection page team after tag = zombies"
+    ],
+    [
+      92,
+      "cycle 1: reconnected, round active"
+    ],
+    [
+      119,
+      "cycle 2: FFA round 1 active"
+    ],
+    [
+      141,
+      "cycle 2: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      146,
+      "cycle 2: FFA round 2 active"
+    ],
+    [
+      168,
+      "cycle 2: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      178,
+      "cycle 2: infection page team after tag = zombies"
+    ],
+    [
+      206,
+      "cycle 2: reconnected, round active"
+    ],
+    [
+      234,
+      "cycle 3: FFA round 1 active"
+    ],
+    [
+      255,
+      "cycle 3: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      261,
+      "cycle 3: FFA round 2 active"
+    ],
+    [
+      283,
+      "cycle 3: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      293,
+      "cycle 3: infection page team after tag = zombies"
+    ],
+    [
+      321,
+      "cycle 3: reconnected, round active"
+    ],
+    [
+      348,
+      "cycle 4: FFA round 1 active"
+    ],
+    [
+      370,
+      "cycle 4: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      375,
+      "cycle 4: FFA round 2 active"
+    ],
+    [
+      397,
+      "cycle 4: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      407,
+      "cycle 4: infection page team after tag = zombies"
+    ],
+    [
+      435,
+      "cycle 4: reconnected, round active"
+    ],
+    [
+      462,
+      "cycle 5: FFA round 1 active"
+    ],
+    [
+      483,
+      "cycle 5: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      489,
+      "cycle 5: FFA round 2 active"
+    ],
+    [
+      510,
+      "cycle 5: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      518,
+      "cycle 5: infection page team after tag = zombies"
+    ],
+    [
+      548,
+      "cycle 5: reconnected, round active"
+    ],
+    [
+      576,
+      "cycle 6: FFA round 1 active"
+    ],
+    [
+      597,
+      "cycle 6: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      603,
+      "cycle 6: FFA round 2 active"
+    ],
+    [
+      624,
+      "cycle 6: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      634,
+      "cycle 6: infection page team after tag = zombies"
+    ],
+    [
+      663,
+      "cycle 6: reconnected, round active"
+    ],
+    [
+      689,
+      "cycle 7: FFA round 1 active"
+    ],
+    [
+      711,
+      "cycle 7: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      716,
+      "cycle 7: FFA round 2 active"
+    ],
+    [
+      738,
+      "cycle 7: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      746,
+      "cycle 7: infection page team after tag = zombies"
+    ],
+    [
+      776,
+      "cycle 7: reconnected, round active"
+    ],
+    [
+      803,
+      "cycle 8: FFA round 1 active"
+    ],
+    [
+      825,
+      "cycle 8: FFA round 1 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      830,
+      "cycle 8: FFA round 2 active"
+    ],
+    [
+      852,
+      "cycle 8: FFA round 2 results, celebration={\"active\":false,\"figures\":0,\"particles\":0}"
+    ],
+    [
+      860,
+      "cycle 8: infection page team after tag = zombies"
+    ],
+    [
+      890,
+      "cycle 8: reconnected, round active"
+    ]
+  ],
+  "analysis": {
+    "cycles": 8,
+    "cycleEndSamples": 8,
+    "slopePerCycle": {
+      "clientHeapMB": 0.06,
+      "geometries": 2.43,
+      "textures": 0,
+      "programs": 0,
+      "audioVoices": 0,
+      "audioLoops": 0,
+      "audioBufferMB": 0,
+      "serverRssMB": 0.84,
+      "serverHeapMB": 0.41
+    },
+    "first": {
+      "t": 114,
+      "label": "cycle 1 end",
+      "client": {
+        "heapMB": 61.41705131530762,
+        "geo": 166,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 67.36,
+        "heapMB": 15.51,
+        "cpuPct": 0
+      }
+    },
+    "last": {
+      "t": 912,
+      "label": "cycle 8 end",
+      "client": {
+        "heapMB": 61.86591720581055,
+        "geo": 179,
+        "tex": 10,
+        "prog": 40,
+        "voices": 0,
+        "loops": 2,
+        "bufferMB": 8.22,
+        "remotes": 0,
+        "screen": "modes",
+        "round": null
+      },
+      "server": {
+        "rssMB": 73.26,
+        "heapMB": 18.59,
+        "cpuPct": 0
+      }
+    },
+    "serverProbe": {
+      "seconds": 904,
+      "cpuPctOfOneCore": {
+        "mean": 0.63,
+        "p95": 3.19,
+        "max": 12.29
+      },
+      "eventLoopUtilization": {
+        "mean": 0.01,
+        "max": 0.04
+      },
+      "eventLoopDelayMs": {
+        "p50": 15.53,
+        "p95": 28.49,
+        "p99": 59.41,
+        "worstSampleP99": 121.63,
+        "max": 207.88
+      },
+      "rssMB": {
+        "start": 74.88,
+        "end": 73.26,
+        "max": 76.35
+      },
+      "heapUsedMB": {
+        "start": 15.25,
+        "end": 18.59,
+        "max": 18.59
+      }
+    }
+  }
+}
