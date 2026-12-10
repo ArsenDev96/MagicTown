@@ -5376,3 +5376,26 @@ Measurement only: **no game code was changed**. Tools in `tools/performance/` (R
 - Server: about 5 % of a core per busy 16-player room (64 players in four rooms: 21 % of one core, 920 KB/s out); position relay is 99 % of traffic (14 KB/s per client at 16 players, **P2**). Full `room:state` snapshots (3.3–7.7 KB) are sent to everyone on every lobby or conversion change (**P2**). Audio start-up synthesis blocks the main thread for about 1.4 s (**P2**).
 - Infection conversions, the victory celebration, the mini-map and abilities cost no measurable frame time. No client or server memory growth was found (15-minute, 8-cycle client soak; 60-room forced-GC server soak). No P0 findings.
 - Not measured: real phones, Safari/Firefox, the jitter latency condition (harness hang), 20–30 minute sessions, largest JS modules. A physical-device checklist is in the report.
+
+## Phase 3.18.2A — adaptive graphics
+
+**Auto** graphics (the default) now adapts rendering features as well as resolution, so weak GPUs get a steady frame rate instead of 30 fps with shadows. Manual Low, Medium and High are unchanged. Report: `docs/performance/PERFORMANCE-AUDIT.md`, section 13; data in `docs/performance/results/phase-3.18.2a/`.
+
+- **What Auto adjusts.**
+  - Resolution first, down to 0.85.
+  - Then shadows off, then Low effects (snowfall, decoration detail, particles, snowman detail, far plane).
+  - Then resolution down to 0.75, and to 0.5 only below 28 fps.
+  - It returns step by step once the frame rate allows, probing each step and backing off if the step fails.
+  - Evening and Winter are your choices and are never changed. Characters and their accessories are never simplified.
+- **What it ignores.** Single slow frames, a hidden tab, the round loading screen, the results and celebration, and the lobby's character pictures.
+  - If lowering settings does not help (a 30 fps power-saving cap, a slow CPU), Auto puts them back.
+- **Antialiasing.** Turning it off needs a new renderer, so Auto does it at most once per session and only at a calm moment: the welcome screen, lobby, round loading or countdown, or the pause menu. Never during play or the celebration. Choose Medium or High, or reload, to get it back.
+- **Phones and tablets.** Unchanged start: Low effects at 0.85× resolution, at most 1.25×, at least 0.7×.
+- **Diagnostics** (off by default). The FPS overlay (`F`) shows Auto's tier, resolution, antialiasing, shadows, number of changes and the reason for the last one. `window.koreez.autoQuality()` returns the full state.
+- **Results** on the RTX 4060 home PC (not comparable with the audit's HD 5450 PC):
+  - Measured: Auto stays on Medium with shadows and antialiasing at 60 fps with no changes, even under 220 ms frame spikes. The old Auto lowered resolution three times there.
+  - Emulated, with the HD 5450's measured cost model: settled Auto improves from 54–55 fps average with a 33 ms p95 to 58.5–60 fps with a 16.8 ms p95.
+  - Real weak GPUs and phones still need to be measured (checklist in the report).
+- **Tests.**
+  - `node tools/tests/adaptive-quality.mjs`: the controller, deterministic, 47/47.
+  - `npm run build; node tools/tests/adaptive-graphics.mjs`: Auto in the real game, 36/36.

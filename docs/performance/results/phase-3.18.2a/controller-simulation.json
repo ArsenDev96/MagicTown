@@ -1,0 +1,216 @@
+{
+  "note": "Deterministic simulation (tools/tests/adaptive-quality.mjs): simulated devices with 60 Hz vsync quantization; v1 = Phase 3.18.1 controller. Not GPU measurements.",
+  "tuning": {
+    "windowS": 1,
+    "hitchS": 0.25,
+    "resumeS": 1,
+    "settleScaleS": 1.5,
+    "settleTierS": 2.5,
+    "settleAntialiasS": 3,
+    "settleResumeS": 1,
+    "goodFps": 56,
+    "downFps": 50,
+    "criticalFps": 28,
+    "recoverFps": 42,
+    "spikeFactor": 2.5,
+    "spikeMinS": 0.05,
+    "spikeShare": 0.1,
+    "badWindowsScale": 2,
+    "badWindowsTier": 3,
+    "badWindowsTierCritical": 2,
+    "goodWindowsScale": 4,
+    "goodWindowsTier": 8,
+    "stableWindows": 4,
+    "minGain": 0.1,
+    "verifyWindows": 2,
+    "probeS": 10,
+    "probeFailWindows": 2,
+    "backoffS": 30,
+    "backoffMaxS": 120,
+    "longBackoffAfter": 3,
+    "longBackoffS": 600,
+    "blockRelease": 0.8
+  },
+  "results": [
+    {
+      "scenario": "capable GPU",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 60,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 0
+    },
+    {
+      "scenario": "capable GPU (v1)",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 60,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 0
+    },
+    {
+      "scenario": "emulated HD 5450",
+      "final": "scale 0.85 tier 1 aa off",
+      "fpsLast120s": 60,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 11,
+      "msaaOffAt": 12.7,
+      "lastChangeAt": 268.5
+    },
+    {
+      "scenario": "emulated HD 5450 (v1)",
+      "final": "scale 0.75 tier 0 aa on",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 1
+    },
+    {
+      "scenario": "emulated HD 5450, MSAA only in breaks",
+      "final": "scale 0.85 tier 1 aa off",
+      "fpsLast120s": 58.9,
+      "p95ms": 16.7,
+      "p99ms": 33.3,
+      "changes": 9
+    },
+    {
+      "scenario": "pressure 120 s, then relief",
+      "final": "scale 1 tier 0 aa off",
+      "fpsLast120s": 60,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 10,
+      "restoredAfterReliefS": 40
+    },
+    {
+      "scenario": "pressure 120 s, then relief (v1)",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 60,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 4
+    },
+    {
+      "scenario": "isolated 230 ms spikes every 1.2 s",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 50.2,
+      "p95ms": 16.7,
+      "p99ms": 250,
+      "changes": 0
+    },
+    {
+      "scenario": "isolated 230 ms spikes every 1.2 s (v1)",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 50.2,
+      "p95ms": 16.7,
+      "p99ms": 250,
+      "changes": 0
+    },
+    {
+      "scenario": "30 s of 11 FPS while loading",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 47.5,
+      "p95ms": 100,
+      "p99ms": 100,
+      "changes": 0
+    },
+    {
+      "scenario": "30 s of 11 FPS while loading (v1, which had no notion of loading)",
+      "final": "scale 1 tier 2 aa off",
+      "fpsLast120s": 47.5,
+      "p95ms": 100,
+      "p99ms": 100,
+      "changes": 11
+    },
+    {
+      "scenario": "30 FPS cap",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 5
+    },
+    {
+      "scenario": "30 FPS cap (v1)",
+      "final": "scale 0.75 tier 0 aa on",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 1
+    },
+    {
+      "scenario": "CPU-bound 24 ms",
+      "final": "scale 1 tier 0 aa on",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 5
+    },
+    {
+      "scenario": "CPU-bound 24 ms (v1)",
+      "final": "scale 0.75 tier 0 aa on",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 1
+    },
+    {
+      "scenario": "very weak GPU (3.5 × HD 5450 model)",
+      "final": "scale 0.59 tier 2 aa off",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 6
+    },
+    {
+      "scenario": "very weak GPU (v1)",
+      "final": "scale 0.5 tier 2 aa off",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 3
+    },
+    {
+      "scenario": "weak GPU (2.2 × HD 5450 model)",
+      "final": "scale 0.75 tier 2 aa off",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 5
+    },
+    {
+      "scenario": "weak GPU (2.2 ×, v1)",
+      "final": "scale 0.55 tier 0 aa on",
+      "fpsLast120s": 30,
+      "p95ms": 33.3,
+      "p99ms": 33.3,
+      "changes": 2
+    },
+    {
+      "scenario": "borderline device, 20 min",
+      "final": "scale 0.85 tier 1 aa off",
+      "fpsLast120s": 60,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 12,
+      "featureChanges": 11
+    },
+    {
+      "scenario": "phone, fast GPU",
+      "final": "scale 1.24 tier 2 aa off",
+      "fpsLast120s": 60,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 4
+    },
+    {
+      "scenario": "phone, slow GPU",
+      "final": "scale 0.7 tier 2 aa off",
+      "fpsLast120s": 59.6,
+      "p95ms": 16.7,
+      "p99ms": 16.7,
+      "changes": 9
+    }
+  ]
+}

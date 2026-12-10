@@ -1,0 +1,41 @@
+{
+  "when": "2026-12-10T17:29:33.213Z",
+  "cpu": {
+    "model": "12th Gen Intel(R) Core(TM) i5-12400",
+    "logical": 12
+  },
+  "gpuAdapters": "NVIDIA GeForce RTX 4060 / 32.0.16.1088",
+  "display": "1920x1080 @ 60 Hz",
+  "ramGB": 15.7,
+  "os": "Microsoft Windows 11 Pro 10.0.26300",
+  "node": "v22.22.3",
+  "screen": "1920x1080",
+  "chrome": "158.0.8127.108",
+  "chromeMode": "headless (new headless), flags: --ignore-gpu-blocklist --use-angle=d3d11 --js-flags=--expose-gc",
+  "build": "tsc --noEmit && tsc --noEmit -p server && vite build",
+  "webgl": {
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "vendor": "Google Inc. (NVIDIA)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "maxTexture": 16384,
+    "gpuTimer": true,
+    "antialias": true
+  },
+  "page": {
+    "dpr": 1,
+    "viewport": [
+      1280,
+      720
+    ],
+    "quality": {
+      "mode": "high",
+      "features": "high",
+      "renderScale": 1,
+      "software": false
+    },
+    "hardwareConcurrency": 12,
+    "deviceMemory": 16,
+    "perfMemory": true
+  },
+  "note": "Real rendering clients are Playwright-driven Chrome pages; simulated clients are raw socket.io bots (no rendering) and are reported separately."
+}

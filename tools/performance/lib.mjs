@@ -36,8 +36,9 @@ export const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length :
 export const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
 
 export function save(name, data) {
-  mkdirSync(RESULTS, { recursive: true });
+  // `name` may include a sub-folder (e.g. phase-3.18.2a/before/client.json).
   const f = resolve(RESULTS, name);
+  mkdirSync(dirname(f), { recursive: true });
   writeFileSync(f, JSON.stringify(data, null, 2));
   console.log('saved', f);
 }

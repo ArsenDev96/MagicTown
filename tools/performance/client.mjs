@@ -9,8 +9,11 @@
 //            | abilities | infection | celebration
 // Output: docs/performance/results/<out> (JSON, one row per run). Warm-up frames are discarded.
 import { launchChrome, openPage, joinRoomUi, pageReady, startServer, makeRoom, walk, until, sleep, bots, save, opts, pct, mean, r2 } from './lib.mjs';
+import { HD5450_MODEL, installGpuModel, setGpuModel, gpuModelState } from './gpu-model.mjs';
 
-const o = opts({ players: '1,4,8,16', quality: 'low,medium,high,auto', scenario: 'walk', warmup: 8, seconds: 20, viewport: '1280x720', dpr: 1, mobile: false, cpu: 1, out: 'client.json', port: 3332, headed: false });
+const o = opts({ players: '1,4,8,16', quality: 'low,medium,high,auto', scenario: 'walk', warmup: 8, seconds: 20, viewport: '1280x720', dpr: 1, mobile: false, cpu: 1, out: 'client.json', port: 3332, headed: false, emulate: '' });
+// --emulate hd5450: the EMULATED weak-GPU cost model of gpu-model.mjs, on from the welcome screen on (benchmark only).
+const EMULATE = o.emulate === 'hd5450' ? HD5450_MODEL : null;
 const [VW, VH] = o.viewport.split('x').map(Number);
 
 /** Installed in the page: records frame deltas, long tasks, per-second renderer counters and the render-call cost. */
@@ -19,24 +22,36 @@ export const INSTALL = () => {
   const loop = (t) => { if (pf.on && pf.last) pf.dts.push(t - pf.last); pf.last = t; requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
   try { new PerformanceObserver((l) => { if (pf.on) for (const e of l.getEntries()) pf.longTasks.push(Math.round(e.duration)); }).observe({ entryTypes: ['longtask'] }); } catch {}
-  const r = window.koreez.renderer();
-  const gl = r.getContext();
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  pf.gpu = !!ext;
-  const orig = r.render.bind(r);
-  let busy = null;
-  r.render = (s, c) => {
-    if (s.isScene && !pf.scene) { pf.scene = s; pf.camera = c; }
-    if (!pf.on) return orig(s, c);
-    let q = null;
-    if (ext && !busy) { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); busy = q; }
-    const t0 = performance.now();
-    orig(s, c);
-    pf.renderMs.push(performance.now() - t0);
-    if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); pf.pending.push(q); }
+  // Phase 3.18.2A: Auto may recreate the renderer once (antialiasing off); the probe follows it. With the emulated GPU
+  // model installed (gpu-model.mjs), that model already times the scene (one timer query at a time): its timings are used.
+  const model = window.__gpuModel ?? null;
+  if (model) model.listeners.push((ms) => { if (pf.on) pf.gpuMs.push(ms); });
+  let r = null, gl = null, ext = null, busy = null;
+  const hook = () => {
+    r = window.koreez.renderer();
+    gl = r.getContext();
+    ext = model ? null : gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    pf.gpu = model ? true : !!ext;
+    pf.pending = []; busy = null;
+    pf.renderers = (pf.renderers ?? 0) + 1;
+    const orig = r.render.bind(r);
+    const own = r;
+    r.render = (s, c) => {
+      if (s.isScene && !pf.scene) { pf.scene = s; pf.camera = c; }
+      if (!pf.on || own !== r) return orig(s, c);
+      let q = null;
+      if (ext && !busy) { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); busy = q; }
+      const t0 = performance.now();
+      orig(s, c);
+      pf.renderMs.push(performance.now() - t0);
+      if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); pf.pending.push(q); }
+    };
   };
+  hook();
+  setInterval(() => { if (window.koreez.renderer() !== r) hook(); }, 100);
   setInterval(() => { // collect finished GPU queries
     const ext2 = ext; if (!ext2) return;
+    if (gl.isContextLost()) { pf.pending = []; busy = null; return; }
     const disjoint = gl.getParameter(ext2.GPU_DISJOINT_EXT);
     while (pf.pending.length) {
       const q = pf.pending[0];
@@ -51,7 +66,10 @@ export const INSTALL = () => {
   setInterval(() => {
     if (!pf.on) return;
     const p = window.koreez.perf(), c = document.querySelector('canvas'), q = window.koreez.quality();
-    pf.samples.push({ cpuMs: p.cpuMs, draws: p.drawCalls, tris: p.triangles, geo: p.geometries, tex: p.textures, prog: p.programs, w: c.width, h: c.height, features: q.features, scale: q.renderScale, heap: performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null });
+    const a = window.koreez.autoQuality?.() ?? null; // Phase 3.18.2A diagnostics (absent in older builds)
+    const rr = window.koreez.renderer();
+    const aa = rr.getContext().getContextAttributes()?.antialias ?? null;
+    pf.samples.push({ cpuMs: p.cpuMs, draws: p.drawCalls, tris: p.triangles, geo: p.geometries, tex: p.textures, prog: p.programs, w: c.width, h: c.height, features: q.features, scale: q.renderScale, tier: a?.tier ?? null, aa, shadows: rr.shadowMap.enabled, transitions: a?.transitions ?? null, heap: performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null });
   }, 1000);
 };
 
@@ -75,6 +93,8 @@ export function summarize(res) {
     triangles: { median: pct(col('tris'), 50), max: Math.max(...col('tris')) },
     geometries: s.at(-1)?.geo, textures: s.at(-1)?.tex, programs: s.at(-1)?.prog,
     canvas: s.length ? `${s.at(-1).w}x${s.at(-1).h}` : null, renderScale: s.at(-1)?.scale, features: s.at(-1)?.features,
+    autoTier: s.at(-1)?.tier ?? null, antialias: s.at(-1)?.aa ?? null, shadows: s.at(-1)?.shadows ?? null,
+    autoTransitions: s.length && s[0].transitions != null ? s.at(-1).transitions - s[0].transitions : null,
     effectivePixelRatio: s.length ? r2(s.at(-1).w / VW) : null,
     heapMB: { first: r2(s[0]?.heap), last: r2(s.at(-1)?.heap) },
   };
@@ -123,6 +143,8 @@ if (process.argv[1].endsWith('client.mjs')) {
         bs = n > 1 ? await makeRoom(server.url, 'free-for-all', n - 1, { seconds: 300 }) : [];
         page = await openPage(browser, server.url, { quality, viewport: { width: VW, height: VH }, dpr: o.dpr, mobile: o.mobile });
         if (o.cpu > 1) { const c = await page.context().newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: o.cpu }); }
+        let calibration = null;
+        if (EMULATE) { calibration = await installGpuModel(page); await setGpuModel(page, EMULATE); }
         if (n > 1) {
           await joinRoomUi(page, bs[0].room.code); await pageReady(page);
           await until(() => bs.every((b) => b.room?.members.length === n), 5000);
@@ -142,7 +164,8 @@ if (process.argv[1].endsWith('client.mjs')) {
         await page.evaluate(INSTALL);
         const r = await runScenario(page, scenario, o.seconds, o.warmup, bs, server);
         stop();
-        const row = { players: n, quality, scenario, viewport: o.viewport, dpr: o.dpr, mobile: o.mobile, cpuThrottle: o.cpu, remoteRendered: await page.evaluate(() => window.koreez.net().remotes.length), ...r };
+        const emulated = EMULATE ? { model: EMULATE.name, calibration, lastFrame: await gpuModelState(page) } : null;
+        const row = { players: n, quality, scenario, viewport: o.viewport, dpr: o.dpr, mobile: o.mobile, cpuThrottle: o.cpu, emulated, remoteRendered: await page.evaluate(() => window.koreez.net().remotes.length), ...r };
         rows.push(row);
         console.log(`${n}p ${quality} ${scenario}: ${r.fps.average} fps avg, median ${r.fps.median}, 1% low ${r.fps.low1pct}, p95 ${r.frameMs.p95} ms, p99 ${r.frameMs.p99}, longest ${r.frameMs.longest}, draws ${r.drawCalls.median}, tris ${r.triangles.median}, ${r.canvas} (${r.features})`);
       } catch (e) {

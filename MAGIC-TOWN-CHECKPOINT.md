@@ -266,10 +266,29 @@ looks: Classic or Christmas, each by day or evening.
 | Last mode and its create settings (Phase 3.16.1) | — | `avz.create.v1` | — |
 | Automatic fullscreen off for this tab (Phase 3.16.4; **sessionStorage**) | on: phones and tablets with the API go fullscreen with their first tap towards play; set to `off` once the player leaves fullscreen or the browser refuses | `avz.autoFullscreen.v1` | — |
 
+**Auto (Phase 3.18.2A, `src/core/AdaptiveQuality.ts`).** Auto adapts features as well as
+resolution, from sustained frame rates only (1 s windows; spikes, hidden tabs, loading, results and
+lobby pictures are not measured).
+- Tiers: Medium → Medium without shadows → Low effects (the Low preset's snowfall, decorations,
+  particles, snowman detail, far plane and anisotropy). Evening and Winter are never touched.
+- Downgrades: resolution to 0.85 first, then a tier, then down to 0.75. Below 28 fps it may go
+  down to 0.5.
+- Upgrades go back in reverse, slower: 56 fps for 4 windows (resolution) or 8 windows (tier). A
+  failed probe backs off 30/60/120 s, then 10 min.
+- If a whole downgrade sequence brings no gain (a 30 fps cap, a slow CPU), the starting settings
+  are restored.
+- MSAA is turned off at most once per session, at a safe moment only (welcome screen, lobby,
+  loading, countdown, pause menu; never during play or the celebration), and is never turned
+  back on automatically.
+- Diagnostics: the FPS overlay (F) and `koreez.autoQuality()`. Thresholds and evidence:
+  `docs/performance/PERFORMANCE-AUDIT.md` section 13.
+
 **Phones and tablets (Phase 3.16.2).**
 - Auto starts on **Low** effects at 0.85× resolution and never goes above 1.25×, even on 3×
   screens. Its floor is 0.7×.
 - The dynamic resolution then adjusts as usual. A manual choice in Settings wins.
+- Phase 3.18.2A keeps this start and these caps: handheld Auto never goes above Low effects. It
+  raises resolution in probed steps of about 10 s, reaching 1.25× in about 40 s on a fast phone.
 
 **Controls** (full table in `README.md`, "Controls"):
 
@@ -1468,6 +1487,48 @@ Committed base `b9dad3a` (Phase 3.18). Audit only, **no game code changed**; new
 - **Healthy:** server about 5 % of a core per busy 16-player room (21 % at 64 players, ELU 0.22), 65–81 MB RSS; no client or server memory growth found (15 min / 8 cycles, 60-room forced-GC soak); conversions, celebration, mini-map and abilities cost no measurable frame time; audio capped at 24 voices (peak 10 in play), +0.17 ms CPU; emulated phones hold 60 fps with the resolution caps verified (real phones not measured).
 - **Not measured:** physical devices, Safari/Firefox, jitter condition (harness hang), 20–30 min sessions, largest JS modules, AA/accessory/HUD isolation. Physical-device checklist in the report.
 - Typecheck (client and server) and production build clean. No regression suites were run (no game code changed).
+
+## 19f. Phase 3.18.2A (adaptive graphics)
+
+Base `02b0c0e` (Phase 3.18.1 audit), uncommitted. Auto graphics only; loading, caching, audio, networking, gameplay, balance and the town model are unchanged. Full report: `docs/performance/PERFORMANCE-AUDIT.md` section 13. Data: `docs/performance/results/phase-3.18.2a/` (`before/`, `after/`, `summary.json`).
+
+- **Problem (audit finding 1).** The old Auto only reduced resolution; it kept shadows and MSAA at 0.75 scale for anything between 28 and 50 fps (32–37 fps on the HD 5450, where Low gives about 58). It dropped to Low features only under 28 fps at 0.5 scale, recreating the renderer mid-play, and never came back.
+- **Change.** `src/core/AdaptiveQuality.ts` rewritten; Auto glue, safe moments and diagnostics in `src/main.ts`; a renderer counter in `RenderContext.ts`.
+  - Tiers: Medium → Medium without shadows → Low effects.
+  - Ladder: resolution to 0.85, then features, then 0.75; 0.5 only under 28 fps.
+  - Downgrade sequences are verified as a whole, and settings are restored when no gain is found (a 30 fps cap or a slow CPU).
+  - Upgrades go back in reverse with probes and back-off (30/60/120 s, then 10 min).
+  - MSAA is dropped at most once per session, only at a safe moment (never during play or the celebration), and never turned back on by Auto.
+  - Not measured: spikes, hidden tabs, loading, results.
+  - Phones keep their conservative start (Low effects, 0.85×, cap 1.25×, floor 0.7×).
+  - Manual presets, Evening and Winter are untouched.
+- **Results (home PC: i5-12400, RTX 4060, Chrome 158 headless; not comparable with the audit PC).**
+  - Measured on the RTX 4060: every preset holds 60 fps at 1/8/16 players and 720p/1080p before and after. Auto keeps Medium with shadows and MSAA at full resolution with 0 transitions.
+  - Measured, under 220 ms spikes: the old Auto lowered resolution 3 times; the new one, 0 times.
+  - Emulated HD 5450 cost model, settled Auto, 16 players:
+    - p95 33.3 → 16.8 ms in all six scenarios;
+    - average 54.5–54.8 → 58.5–59.9 fps;
+    - frames over 33 ms per 15 s: 15–28 → 1–9.
+  - Simulated (controller in Node): the HD 5450 model at 30 → 60 fps; the loading screen, spikes and frozen tabs cause no changes; a 30 fps cap is restored.
+  - Not measured on the real HD 5450 or on phones.
+- **Trade-offs.**
+  - A failing shadow probe is visible for about 4.5 s, at 30, 60 and 120 s, then every 10 min.
+  - Every tier change recompiles shaders (one long frame).
+  - MSAA stays off for the session once dropped.
+  - On a fast phone, resolution climbs to the 1.25× cap in about 40 s; the old Auto was already at the cap within a 21 s run.
+- **Tests.**
+  - `adaptive-quality.mjs` (new, deterministic): 47/47.
+  - `adaptive-graphics.mjs` (new, real game, production build): 36/36.
+  - `mobile.mjs`: 144/144 (production).
+  - `atmosphere.mjs`: 41/41 (dev server).
+  - Typecheck (client and server) and production build clean.
+- **Failures that also happen on `02b0c0e`.** Each of these suites fails the same way on a build of `02b0c0e` (checked the same evening):
+  - `display.mjs`: 5 compact-landscape results layout checks;
+  - `results.mjs`: UI part 2 times out waiting for the lobby's join button, after 102 passing checks;
+  - `snowmen.mjs`: 29/30, the known heap check (58.9 → 68.2 MB) on Auto and Medium.
+  
+  These come from before this phase and are not caused by it.
+- **Benchmark note.** Something outside this work rebuilt `dist/` partway through the first baseline batch. The affected baselines were re-run on a build of `02b0c0e` made from `git archive` in a scratch folder.
 
 ## 19. Checkpoint verification
 

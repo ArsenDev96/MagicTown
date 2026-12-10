@@ -14,7 +14,7 @@ import { TouchSettingsStore, type TouchSettings } from './controls/touchSettings
 import type { TouchAction } from './controls/TouchControls';
 import { detectDevice } from './core/device';
 import { DisplayUi } from './ui/DisplayUi';
-import { AdaptiveQuality, type AdaptiveConfig } from './core/AdaptiveQuality';
+import { AdaptiveQuality, AUTO_TIERS, type AdaptiveConfig, type AutoLevel } from './core/AdaptiveQuality';
 import { PerfMonitor } from './core/PerfMonitor';
 import {
   initialQuality,
@@ -22,6 +22,7 @@ import {
   QUALITY_PRESETS,
   saveQuality,
   type QualityLevel,
+  type QualityPreset,
   type QualityMode,
 } from './core/quality';
 import { RenderContext } from './core/RenderContext';
@@ -173,7 +174,7 @@ async function start(): Promise<void> {
       mode,
       detail:
         mode === 'auto'
-          ? `Auto: ${QUALITY_PRESETS[features].label} effects at ${ctx.renderScale.toFixed(2)}× resolution, adjusted all the time to keep the game smooth.${device.handheld ? ' Phones and tablets start on Low effects.' : ''}`
+          ? `Auto: ${auto ? auto.tier.label : QUALITY_PRESETS[features].label} at ${ctx.renderScale.toFixed(2)}× resolution${ctx.hasAntialias ? '' : ', no antialiasing'}, adjusted to keep the game smooth.${device.handheld ? ' Phones and tablets use Low effects.' : ''}`
           : `${QUALITY_PRESETS[features].label}: fixed effects and resolution.`,
     }),
     setQuality: (q) => {
@@ -438,21 +439,25 @@ async function start(): Promise<void> {
   snowballs.onPuff = (kind, x, y, z) => audio.puff(kind, x, y, z);
   christmas.snowmen.onSound = (kind, x, y, z, variant) => audio.snowman(kind, x, y, z, variant);
 
-  // Quality: fixed presets, or Auto (adaptive resolution + feature fallback).
+  // Quality: fixed presets, or Auto (adaptive resolution and features, Phase 3.18.2A).
   const perf = new PerfMonitor();
   let auto: AdaptiveQuality | null = null;
+  /** Auto turned MSAA off in this session: it stays off whenever Auto is chosen again (one renderer change at most). */
+  let autoDroppedAntialias = false;
+  /** Tests only (`koreez.autoFeed`): feeds Auto a frame rate computed from its state instead of the measured one. */
+  let autoFeed: ((s: { scale: number; level: AutoLevel; antialias: boolean }) => number) | null = null;
 
-  const applyFeatures = (level: QualityLevel, scale: number | null) => {
-    features = level;
-    const preset = QUALITY_PRESETS[level];
+  /** Applies a complete preset; `detail` is the effect detail handed to the subsystems. */
+  const applyQualityPreset = (preset: QualityPreset, detail: QualityLevel, scale: number | null) => {
+    features = detail;
     ctx.applyQuality(preset);
     ctx.setRenderScale(scale);
     env.applyQuality(preset);
-    flames.setLevel(level);
-    setCharacterDetail(level); // character geometry detail (Phase 3.12)
-    snowballs.setLevel(level);
-    christmas.setQuality(level);
-    snow.setLevel(level);
+    flames.setLevel(detail);
+    setCharacterDetail(detail); // character geometry detail (Phase 3.12)
+    snowballs.setLevel(detail);
+    christmas.setQuality(detail);
+    snow.setLevel(detail);
     const dynamicShadows = preset.shadowUpdate === 'dynamic';
     ctx.renderer.shadowMap.autoUpdate = dynamicShadows;
     ctx.renderer.shadowMap.needsUpdate = true;
@@ -460,6 +465,14 @@ async function start(): Promise<void> {
     character.setShadowCasting(preset.shadows && dynamicShadows);
     setTextureAnisotropy(town.textures, Math.min(preset.anisotropy, ctx.maxAnisotropy));
   };
+  const applyFeatures = (level: QualityLevel, scale: number | null) => applyQualityPreset(QUALITY_PRESETS[level], level, scale);
+  /** Auto's tier as a preset: the tier's detail level with its shadows, and the antialiasing asked for. */
+  const autoPreset = (level: AutoLevel, antialias: boolean): QualityPreset => {
+    const tier = AUTO_TIERS[level];
+    return { ...QUALITY_PRESETS[tier.detail], shadows: tier.shadows, antialias };
+  };
+  const applyAuto = (level: AutoLevel, scale: number, antialias = ctx.hasAntialias) =>
+    applyQualityPreset(autoPreset(level, antialias), AUTO_TIERS[level].detail, scale);
 
   const setMode = (next: QualityMode) => {
     mode = next;
@@ -473,22 +486,49 @@ async function start(): Promise<void> {
     const base = Math.min(dpr, 1);
     // Phones and tablets (Phase 3.16.2): Low effects (no MSAA, no shadows) and a little under one
     // pixel per CSS pixel to start, never more than 1.25 (their 2–3× screens would quadruple the
-    // work); the dynamic resolution then raises or lowers it as usual.
+    // work); the dynamic resolution then raises or lowers it as usual. Phase 3.18.2A: they stay on
+    // Low effects (resolution adapts), as before; desktops may get shadows and Medium effects back.
     const handheld = device.handheld;
+    const conservative = software || handheld;
     const cfg: AdaptiveConfig = {
       maxScale: Math.min(dpr, handheld ? 1.25 : 1.5),
+      featureFloor: 0.85 * base,
       qualityFloor: (handheld ? 0.7 : 0.75) * base,
       minScale: 0.5 * base,
       // Software rasterisers: start small; the controller raises it if there is headroom.
       startScale: software ? 0.6 * base : handheld ? 0.85 * base : base,
-      startFeatures: software || handheld ? 'low' : 'medium',
+      startLevel: conservative ? 2 : 0,
+      bestLevel: conservative ? 2 : 0,
+      // MSAA as at page load (the player chose Auto: recreating the renderer for it is fine), unless Auto
+      // already turned it off in this session.
+      antialias: !conservative && !autoDroppedAntialias,
     };
     const controller: AdaptiveQuality = new AdaptiveQuality(cfg, {
       setScale: (s) => ctx.setRenderScale(s),
-      setFeatures: (f) => applyFeatures(f, controller.scale),
+      setLevel: (l) => applyAuto(l, controller.scale),
     });
     auto = controller;
-    applyFeatures(cfg.startFeatures, cfg.startScale);
+    applyAuto(cfg.startLevel, cfg.startScale, cfg.antialias);
+  };
+  /**
+   * Phase 3.18.2A: a renderer change (MSAA off) makes the next frames compile every shader and upload every texture
+   * again: only outside active play (welcome screen, lobby, round loading or countdown, return to the lobby, pause
+   * menu open). Not during the results: the victory celebration would stutter.
+   */
+  const rendererChangeIsSafe = () => {
+    if (!playing) return true;
+    const state = rooms.room?.round?.state;
+    return state === 'loading' || state === 'countdown' || state === 'returning' || !escMenu.el.hidden;
+  };
+  /**
+   * Frames that do not represent play are not measured by Auto: hidden tab, round loading, lobby pictures, and the
+   * results (the celebration is a short, different view; a change there would recompile shaders mid-celebration and
+   * carry its verdict into the next round).
+   */
+  const autoMeasuring = () => {
+    if (document.hidden || studio.pending) return false;
+    const state = rooms.room?.round?.state;
+    return state !== 'loading' && state !== 'returning' && state !== 'results';
   };
   setMode(mode);
   hud.onQualityChange((next) => {
@@ -1277,13 +1317,24 @@ async function start(): Promise<void> {
     if (christmas.isEnabled && christmas.snowmen.update(cpuStart, dt)) ctx.renderer.shadowMap.needsUpdate = true;
 
     // Lobby pictures (mode cards, avatars), drawn into a corner the scene then covers.
-    if (studio.pending) studio.process(ctx.renderer);
+    const drewPictures = studio.pending;
+    if (drewPictures) studio.process(ctx.renderer);
     ctx.renderer.render(scene, camera);
     welcome.renderPreview(ctx.renderer, dt); // customization preview, only while that screen is open
     lobby.renderPreview(ctx.renderer, dt); // the room lobby's character (Phase 3.16.1)
     roundUi.celebration.stage.render(ctx.renderer, dt); // the results celebration (Phase 3.18), only while it plays
     remotes.updateLabels(camera, dt);
-    auto?.sample(rawDt);
+    if (auto) {
+      // Phase 3.18.2A: resolution and features adapt to sustained frame times; MSAA goes (once) only at a safe moment.
+      const a = auto;
+      a.sample(autoFeed ? 1 / Math.max(1, autoFeed({ scale: a.scale, level: a.level, antialias: a.antialias })) : rawDt, autoMeasuring() && !drewPictures);
+      if (a.wantsAntialiasOff && ctx.hasAntialias && rendererChangeIsSafe()) {
+        applyAuto(a.level, a.scale, false); // recreates the renderer without MSAA
+        autoDroppedAntialias = true;
+        a.antialiasApplied();
+        console.info(`[Aliens vs. Zombies] Auto graphics: antialiasing off (renderer recreated once; ${playing ? `round ${rooms.room?.round?.state ?? 'none'}${escMenu.el.hidden ? '' : ', pause menu'}` : 'not playing'})`);
+      }
+    }
 
     // HUD (DOM touched only when something changed).
     hud.setKnockout(game.by, game.down ? Math.ceil(game.respawnAt - now) : null);
@@ -1407,8 +1458,12 @@ async function start(): Promise<void> {
     if (perf.tick(rawDt, ctx.renderer, performance.now() - cpuStart) && hud.fpsVisible) {
       const p = state.position;
       const c = ctx.renderer.domElement;
-      const label = auto
-        ? `Auto (${QUALITY_PRESETS[features].label}, ${ctx.renderScale.toFixed(2)}x)`
+      // Phase 3.18.2A diagnostics (only while the FPS overlay is on): Auto's tier, MSAA, shadows, changes and the latest reason.
+      const a = auto?.describe();
+      const label = a
+        ? `Auto: ${a.tierLabel}, ${ctx.renderScale.toFixed(2)}x, MSAA ${ctx.hasAntialias ? 'on' : 'off'}, shadows ${ctx.renderer.shadowMap.enabled ? 'on' : 'off'}\n` +
+          `auto changes ${a.transitions}${a.lastChange ? ` · last @${a.lastChange.at.toFixed(0)}s ${a.lastChange.kind} ${a.lastChange.from}→${a.lastChange.to}: ${a.lastChange.reason.slice(0, 60)}` : ''}\n` +
+          `auto windows ${a.recentWindows.slice(-5).map((x) => x.toFixed(0)).join(' ')}`
         : QUALITY_PRESETS[features].label;
       hud.updateStats(
         perf.snapshot(),
@@ -1429,7 +1484,39 @@ async function start(): Promise<void> {
     player: () => serializePlayerState(state),
     modelStats: () => town.stats,
     map: () => mapUrl,
-    quality: () => ({ mode, features, renderScale: ctx.renderScale, software }),
+    quality: () => ({ mode, features, renderScale: ctx.renderScale, software, tier: auto?.tier.id ?? null, antialias: ctx.hasAntialias, shadows: ctx.renderer.shadowMap.enabled }),
+    /**
+     * Phase 3.18.2A: Auto graphics diagnostics (null unless Auto is on): tier, resolution, MSAA, recent windows and
+     * frame times, transitions and their reasons, plus the rendering features actually active right now.
+     */
+    autoQuality: () => {
+      if (!auto) return null;
+      const c = ctx.renderer.domElement, sun = env.sun.shadow;
+      return {
+        ...auto.describe(),
+        active: {
+          antialias: ctx.hasAntialias,
+          shadows: ctx.renderer.shadowMap.enabled && env.sun.castShadow,
+          shadowMapSize: sun.mapSize.x,
+          shadowUpdate: ctx.renderer.shadowMap.autoUpdate ? 'every frame' : 'cached',
+          detail: features,
+          farPlane: camera.far,
+          pixelRatio: ctx.renderScale,
+          canvas: `${c.width}x${c.height}`,
+          snowfall: snow.describe(),
+          decorationsDetail: christmas.describe().detail,
+          evening: env.look.evening,
+          winter: environment === 'christmas',
+        },
+        safeForRendererChange: rendererChangeIsSafe(),
+        measuring: autoMeasuring(),
+        renderersCreated: ctx.created,
+      };
+    },
+    /** Tests only: feed Auto a frame rate computed from its state ({scale, level, antialias}) instead of the measured one; null to stop. */
+    autoFeed: (fn: typeof autoFeed) => {
+      autoFeed = typeof fn === 'function' ? fn : null;
+    },
     setQuality: (q: QualityMode) => {
       if (!isQualityMode(q)) throw new Error(`Unknown quality "${q}"`);
       hud.setQuality(q);

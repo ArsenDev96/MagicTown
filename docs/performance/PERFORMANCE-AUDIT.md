@@ -1,5 +1,7 @@
 # Performance audit and baseline — Phase 3.18.1
 
+> **Phase 3.18.2A update:** Auto graphics now adapts features as well as resolution (finding 1, policy half). Changes, thresholds, before/after results and their limits are in **section 13**; sections 1–12 are the unchanged Phase 3.18.1 audit.
+
 Measured on the working tree at `b9dad3a` (Phase 3.18 committed; the audit changed **no game code**, only added `tools/performance/` and this folder). Raw numbers: `docs/performance/results/*.json`. Every figure below comes from those files; anything not measured is listed under "Not measured".
 
 ## 1. Executive summary
@@ -253,3 +255,279 @@ node tools/performance/server-soak.mjs --rooms 60      # server memory with forc
 ```
 
 Every script starts and stops its own production server (ports 3330–3341) and its own Chrome, writes JSON to `docs/performance/results/`, discards the warm-up, and disconnects its simulated clients on exit.
+
+## 13. Phase 3.18.2A — adaptive graphics (Auto)
+
+Implemented on `feature/aliens-vs-zombies` on top of `02b0c0e` (uncommitted). Scope: the Auto graphics policy only. Loading, caching, audio, networking, gameplay, balance and the town model are unchanged. Raw data: `docs/performance/results/phase-3.18.2a/` (`before/` = the `02b0c0e` build, `after/` = this phase's build, same machine, same commands, run one at a time). `summary.json` collects the key before/after numbers, the thresholds and the simulation results, each labelled as below.
+
+Four kinds of evidence are used below. They are labelled everywhere and must not be mixed up:
+
+| Label | What it is | What it can show |
+|---|---|---|
+| **Measured** | real rendering on the home computer's RTX 4060 | behaviour and frame times on a capable GPU |
+| **Emulated** | the same RTX 4060 with an invisible extra full-screen pass whose GPU time is held (closed loop, by the GPU timer) at the HD 5450's cost for the current resolution and features (`tools/performance/gpu-model.mjs`, fitted to the audit's `isolate.json`) | how Auto reacts to a weak-GPU cost profile; **not** the HD 5450's real frame rate |
+| **Simulated** | the controller alone in Node, with modelled devices and 60 Hz vsync (`tools/tests/adaptive-quality.mjs`) | decisions, timing, oscillation, edge cases; deterministic |
+| **Estimate** | reasoning from the above | marked as such |
+
+### 13.1 Environment (home computer, not the audit machine)
+
+| | |
+|---|---|
+| CPU | Intel Core i5-12400, 6 cores / 12 threads |
+| GPU | NVIDIA GeForce RTX 4060, driver 32.0.16.1088, via ANGLE/Direct3D 11; WebGL 2, GPU timer available |
+| RAM / OS | 15.7 GB, Windows 11 Pro 10.0.26300 |
+| Display | 1920×1080 at 60 Hz |
+| Browser | Chrome 158.0.8127.108, headless, same flags as section 2 |
+| Node | v22.22.3 |
+
+(`environment-home.json`.) This GPU is many times faster than the audit's AMD HD 5450: **frame rates here are not comparable with sections 3–4**, and an RTX 4060 at 60 fps says nothing about the HD 5450. CPU throttling was not used to stand in for a weak GPU (section 4 already showed that it does not reproduce one); the weak-GPU runs use the emulated cost model instead.
+
+**Cost model (Emulated).** GPU ms = Σ (fixed + slope × megapixels) over the active parts: Low base 1.7 + 16.7/Mpx; shadows 1.2 + 7.3/Mpx; MSAA 0 + 1.25/Mpx (assumed split); Medium effect detail 1.4 + 1.25/Mpx (assumed split). It reproduces `isolate.json`: Low 6.58 ms at 0.29 Mpx and 10.37 ms at 0.52 Mpx; Medium 18.1 ms at 0.52 Mpx and 28.8 ms at 0.92 Mpx; shadows off −8.4 ms. Check run: Medium 1280×720, 8 players → 34.5 fps at 28.7 ms GPU (target 28.7); Low → 60 fps at 10.37 ms. Limitation: the audit's walking matrix on the real card measured Medium at 34.7 ms GPU (the isolate camera spot 28.8 ms), so the emulation is **lighter than the real card while walking**, and its frame-to-frame variation is the RTX 4060's, not the HD 5450's. That is why the old Auto reaches about 55 fps average here but only 32–37 fps on the real card (section 4).
+
+### 13.2 Why the Phase 3.18.1 Auto kept shadows and MSAA under pressure
+
+The `02b0c0e` controller (`tools/tests/fixtures/AdaptiveQualityV1.ts`, verbatim): 1 s windows; frames over 0.25 s ignored; 1.5 s settle after a change; thresholds good 56, down 50, critical 28, recover 42 fps; resolution down by 12 % after 2 windows below 50 fps, down to a 0.75 floor; below the floor only when under 28 fps; up by 12 % after 4 windows at 56 fps or more; a failed upgrade set a 30 s ceiling. Features were a separate, last-resort step: **Medium → Low only after 3 consecutive windows under 28 fps at the minimum scale (0.5), and never back.**
+
+1. **Features were not part of the normal ladder.** Under 50 fps it could only reduce resolution. At the 0.75 floor, anything from 28 to 50 fps was accepted, so shadows (8.4 ms, 29 % of the frame on the HD 5450) and MSAA stayed on while Low would have given about 58 fps.
+2. **Vsync quantization.** On a 60 Hz display a frame takes 16.7, 33.3 or 50 ms. At 0.75 with Medium the real HD 5450 sat on the 30 fps step (32–37 fps averages), which is never under 28, so the feature drop never happened.
+3. **No way back.** Once on Low features, Medium was never tried again in the session.
+4. **MSAA changed mid-play.** The drop to Low applied the Low preset, whose `antialias: false` recreated the WebGL renderer at that moment, whatever the game was doing.
+5. **No notion of loading or inactive pages.** Simulated: 30 s at 11 fps while loading took the old controller to Low features for the rest of the session (11 changes). Measured (RTX 4060, `auto-pressure.json`): 220 ms spikes every 1.5 s took it to 0.75 scale (3 changes, recovered only after the spikes stopped).
+6. **Ceiling bug.** A failed upgrade set the ceiling to `scale − 0.001`, which rounds back to the scale that failed, so the same probe could repeat.
+7. **Limits it cannot fix.** At a 30 fps cap or on a slow CPU it walked down to 0.75 and stayed there with no gain (Simulated).
+
+### 13.3 What changed
+
+`src/core/AdaptiveQuality.ts` (rewritten), `src/main.ts` (the Auto glue, safe moments, diagnostics), `src/core/RenderContext.ts` (renderer counter, `hasAntialias`). The manual presets (`src/core/quality.ts`) are unchanged.
+
+**Tiers** (each a complete preset; resolution is separate):
+
+| Tier | Shadows | Effect detail | What it changes |
+|---|---|---|---|
+| 0 Medium | 1024² cached | Medium | the Medium preset |
+| 1 Medium, no shadows | off | Medium | the largest single cost: −8.4 ms of 28.8 (29 %) on the HD 5450 |
+| 2 Low effects | off | Low | the Low preset's effects: snowflakes 650 → 260, decoration detail layer off, simpler snowman model, puff and confetti pools 160/90 → 64/36, far plane 300 → 170 m, anisotropy 4 → 1 |
+
+**Downgrade ladder** (sustained poor frame rate only):
+1. Resolution down to the **feature floor (0.85)**: nearly invisible and recompiles no shaders.
+2. One tier down (at most twice).
+3. Resolution down to the **quality floor (0.75**, Low's own pixel ratio; 0.7 on phones and tablets).
+4. Only under 28 fps: resolution down to **0.5**.
+
+So resolution never goes below 0.85 while a feature can still be dropped, and never below 0.75 just to chase 60 fps.
+
+**Sequence verification.** On a 60 Hz display one step often shows no gain (28 ms and 21 ms of GPU work both show as 30 fps). The steps taken from a good state are therefore judged together:
+- They are **proven** once the frame rate is 10 % above where the sequence started, for 2 windows.
+- If the ladder runs out unproven for 2 windows, the limit is not rendering (a 30 fps power-saving cap, a slow CPU). The **starting settings are restored at once**, and downgrades are held back until the frame rate falls below 80 % of where it was blocked (or after 4 good windows).
+
+**MSAA.** It can only change when the WebGL context is created.
+- Auto asks for MSAA off **at most once per session**, and only after a proven downgrade sequence with features already reduced. It never turns MSAA back on by itself; manual Medium and High still have it.
+- The page recreates the renderer only at a **safe moment**: welcome screen, lobby, round loading or countdown, the return to the lobby, or the pause menu open.
+  - **Not during active play** (the cursor captured on desktop).
+  - **Not during the results**, so the victory celebration doesn't stutter.
+- Repeated recreation and context-loss loops are therefore impossible. `koreez.autoQuality().renderersCreated` exposes the count, and the tests assert it is 2 at most.
+- Phones, tablets and software renderers start without MSAA, as before.
+
+**Measuring.** 1 s windows. These are excluded from measurement:
+- isolated spikes inside a window: a frame over max(50 ms, 2.5 × the window median), as long as such frames are at most 10 % of the window's frames;
+- frames over 0.25 s;
+- a hidden tab, or a gap of 1 s or more (measuring restarts after a 1 s settle);
+- the round loading screen, the return to the lobby and the results (the celebration is a short, different view);
+- frames in which the lobby's character pictures were drawn;
+- the settle after a change: 1.5 s (resolution), 2.5 s (tier), 3 s (renderer).
+
+**Upgrades** go back up the ladder in reverse, one probe at a time:
+- resolution back to the quality floor at ≥ 42 fps;
+- otherwise everything needs ≥ 56 fps: 4 good windows for a resolution step, 8 for a tier;
+- the first tier probe waits 30 s after a tier step down;
+- resolution above 0.85 comes back only once the features are fully restored.
+
+A probe fails if 2 poor windows follow within 10 s (below 50 fps; below 30 fps for the quality-floor recovery). It is then reverted and retried after 30 s, then 60 s, then 120 s, and after three failures in a row only every 10 minutes. A failed resolution probe makes the previous scale the ceiling, which fixes bug 6.
+
+**Thresholds and the evidence behind them**
+
+| Constant | Value | Why |
+|---|---|---|
+| good / down fps | 56 / 50 | unchanged from 3.18.1: at 60 Hz, 56+ is "on target" with vsync jitter; under 50 frames miss vsync regularly |
+| critical fps | 28 | below the 30 fps vsync step: only then is resolution under 0.75 worth its blur |
+| recover fps | 42 | unchanged: enough headroom to climb back to the quality floor |
+| feature floor | 0.85 | 0.85² = 72 % of the pixels: about −6.8 of 28.8 ms at Medium 1280×720 on the HD 5450 model, before any feature is touched and without a recompile; visually close to 1.0 |
+| quality floor | 0.75 (0.7 handheld) | Low's own pixel ratio; the phone floor of Phase 3.16.2 kept |
+| bad windows: scale / tier / tier under 28 | 2 / 3 / 2 | a tier change recompiles shaders (a visible hitch), so it needs more evidence than a resolution step |
+| good windows: scale / tier | 4 / 8 | upgrades slower than downgrades (hysteresis); a tier probe is the most visible change |
+| minimum gain | 10 % over 2 windows | a design margin: well above the 56–60 fps jitter of an on-target window, well below the gain of any vsync step that rendering can buy (e.g. 30 → 40 fps average when a third of the frames make 60) |
+| spike filter | > max(50 ms, 2.5 × median), ≤ 10 % of frames | removes a GC or compile hitch; a 0.6 s burst of slow frames (more than 10 %) still counts |
+| probe window | 10 s, 2 poor windows | a failing shadow probe is visible for about 4.5 s (measured, below) |
+| back-off | 30 → 60 → 120 s, then 600 s after 3 failures | bounds shadow flicker on a borderline device (Simulated: at most 4 feature changes after the first 5 minutes of a 20-minute run) while recovery remains possible |
+
+**Features adapted, and why some are not**
+
+| Feature | Auto | Evidence |
+|---|---|---|
+| Shadows on/off | tier 1 | largest single cost: 8.4 ms / 29 % (audit `isolate.json`) |
+| Shadow resolution and update rate | not separately | Medium's map is already cached (re-rendered only when its area re-centres on the moving player or the decorations change); per-frame cost is the shadow *sampling*, which depends on pixels, not on the map size. Dropping shadows entirely is the lever that pays. The RTX 4060 measurement was inconclusive (13.6) |
+| MSAA | once per session at a safe moment | assumed ≈ 1.25 ms/Mpx on the HD 5450 (not isolated in the audit); needs a renderer recreation |
+| Pixel ratio | yes, within the floors above | the cost is about proportional to pixels (section 3) |
+| Snowfall, decoration detail, particle pools, snowman detail, far plane, anisotropy | tier 2 (Low effects) | decorations 1.8 ms (6 %), sky 2.4 ms; snowfall and particles within noise (section 3) |
+| Character accessories | **no** | characters cost < 2 % in total (section 3), and character visibility must not change |
+| Evening lighting, Winter/Classic | **no** (player preferences) | evening costs +25–30 % (section 3); Auto compensates with the levers above |
+
+**Phones, tablets, software rendering.** These start conservatively, as in Phase 3.16.2:
+- Low effects, no MSAA, at 0.85× resolution (software renderers 0.6×);
+- they never go above Low effects;
+- resolution is capped at 1.25× (1.5× on desktop);
+- the floor is 0.7×.
+
+Touch controls, HUD, fullscreen and viewport code are untouched. Game speed, physics and networking are unchanged; Auto only changes rendering.
+
+**Diagnostics**, off by default, with no new public UI:
+- The existing FPS overlay (F key, or the "FPS" checkbox) now shows the tier, scale, MSAA and shadows, the transition count, the last change with its reason, and the last 5 window rates.
+- `window.koreez.autoQuality()` returns:
+  - the tier and level, the scale and limits;
+  - the active features (shadows, map size, update mode, detail, far plane, pixel ratio, canvas, snowfall, decoration detail, evening, winter);
+  - the recent windows and recent frame times, the transitions, the last change and its reason, and the last 24 changes;
+  - the controller state (sequence, probe, block, back-offs);
+  - whether this is a safe moment, whether Auto is measuring, and the renderer count.
+- `koreez.autoFeed(fn)` is a test hook.
+
+### 13.4 Before / after (same machine, same commands)
+
+**Real GPU (Measured, RTX 4060; `client-matrix-720p.json`, `client-matrix-1080p.json`).** Low, Medium, High and Auto at 1, 8 and 16 players, walking, 1280×720 and 1920×1080:
+- Every one of the 24 runs holds 60 fps before and after: p95 16.8–17.0 ms, p99 ≤ 17.1 ms, 1 % low ≥ 58.4.
+- Auto stays at Medium with shadows and MSAA at full resolution, with **0 transitions**. No unnecessary degradation on capable hardware.
+- Before, Auto at 1080p showed 1 % lows of 54.4 at 1 and 16 players. After, 58.6–58.8. This is a small, noise-level difference.
+- GPU ms at 1080p (1.8–5.4 ms) varies by up to 2× between identical runs because of the GPU's power states. It is not used for comparisons.
+
+| Auto, 1920×1080 | Before: avg / 1 % low fps, p95 / p99 ms | After | Setting at the end (both) |
+|---|---|---|---|
+| 1 player | 59.95 / 54.4, 16.9 / 17.0 | 60 / 58.8, 16.9 / 17.0 | Medium, shadows, MSAA, 1920×1080 |
+| 8 players | 60 / 58.7, 16.9 / 17.0 | 60 / 58.5, 17.0 / 17.1 | same |
+| 16 players | 59.95 / 54.5, 16.9 / 17.0 | 60 / 58.6, 17.0 / 17.0 | same |
+
+Draw calls and triangles are unchanged per preset (Low 61–145 draws / 61–88k triangles; Medium 71–156 / 115–169k; High 172–258 / 197–289k).
+
+**Weak GPU (Emulated HD 5450), Auto, 1280×720.**
+
+`client-scenarios-emulated.json`: 16 players, 20 s warm-up, then 15 s measured.
+
+| Scenario | Before: avg fps, p95 / p99 ms, frames > 33 ms, setting | After |
+|---|---|---|
+| idle | 54.6, 33.3 / 33.4, 20 of 820, Medium + shadows + MSAA, 0.75 (960×540) | 59.1, **16.8** / 33.3, 4 of 882, Medium no shadows, no MSAA, 0.85 (1088×612) |
+| walk | 54.8, 33.3 / 33.4, 28 | 59.3, **16.8** / 33.3, 2 |
+| Classic (winter off) | 54.8, 33.3 / 33.4, 17 | 58.5, **16.8** / 33.4, 9 |
+| evening | 54.8, 33.3 / 33.4, 15 | 59.1, **16.8** / 33.3, 5 |
+| mini-map expanded | 54.5, 33.3 / 33.4, 24 | 59.9, **16.7 / 16.8**, 1 (MSAA still on: an expanded map is not a safe moment) |
+| abilities | 54.8, 33.3 / 33.4, 22 | 59.3, **16.8** / 33.3, 4 |
+
+`client-emulated-hd5450.json`: walking, 1, 8 and 16 players, 20 s warm-up, then 20 s measured.
+
+| | Before (avg / 1 % low, p95) | After |
+|---|---|---|
+| Low (manual) | 60 / 59.5, 16.8 | 60 / 59.4–59.5, 16.8 (unchanged) |
+| Medium (manual) | 34.9–35.0 / 24.6–29.8, 33.4 | 34.6–34.7 / 29.7–29.9, 33.4–33.5 (unchanged) |
+| Auto | 54.7–54.9 / 29.9, 33.3; Medium + shadows + MSAA at 0.75 | 56.0–56.6 / 24.8–27.7, 33.3; Medium no shadows at 0.85, MSAA off |
+
+In the Auto rows the measured 20 s included the first shadow probe (1–2 transitions, and one long task of a shader recompile). That is why their p95 equals the old one and the 1 % low is lower. The scenario runs above start measuring later and show the settled state.
+
+**Infection and victory (Emulated; `special-emulated.json`, 16 players, Auto).**
+
+| Scenario | Before: avg / 1 % low fps, p95 / p99 ms, longest | After |
+|---|---|---|
+| J0 Infection, no conversions (control) | 50.9 / 14.2, 33.6 / 51.0, 121 ms; Medium + shadows + MSAA at 0.75 | 54.9 / 13.3, 33.3 / 49.9, 200 ms (the MSAA renderer recreation fell inside this measurement: see 13.6); Medium no shadows at 0.85 |
+| J Infection with 12 conversions | 53.5 / 17.1, 33.3 / 50.0, 67 ms | 55.3 / 24.0, 33.3 / 33.4, 50 ms; 0 changes |
+| K victory celebration | 52.5 / 20.0, 33.4 / 50.0, 50 ms | 49.2 / 20.0, 33.4 / 50.1, 50 ms; **0 changes** (Auto does not measure or change anything during the results) |
+
+The celebration is a heavier view than play (GPU p95 about 41 ms in both builds) and is about as fast as before (49 against 52 fps over a 4–5 s sample, within the run-to-run spread). An intermediate build of this phase still measured during the results. In that build, Auto dropped to Low effects mid-celebration, and the shader recompile caused a 156 ms long task (longest frame 167 ms). That is why the results are now excluded from measurement and are no longer a moment for the renderer recreation.
+
+**Phone (emulated device on the RTX 4060; `client-mobile-land.json`, 844×390 at DPR 3, Auto).**
+- Before and after: 60 fps, p95 ≤ 17 ms, Low effects, no MSAA.
+- Before, Auto had climbed to 1.24× (1046×483) within the 21 s run. After, 1.03× (869×401).
+- The new controller raises resolution in probed steps of about 10 s each. It reaches the 1.25× cap after about 40 s (Simulated: "phone, fast GPU" ends at 1.24).
+- This is the "start conservatively" requirement; the cost is a slightly softer first half-minute on fast phones.
+- **This is not a phone measurement.**
+
+**Auto under pressure (`auto-pressure.json`, one page per session, phases in order).**
+
+| Session, phase (length) | Before: avg fps, p95 / p99 ms, changes, end state | After |
+|---|---|---|
+| Capable (Measured, RTX 4060), welcome (10 s) | 59.1, 16.9 / 17.0, 0, Medium 1.0 + MSAA | 59.5, 16.9 / 17.1, 0, same |
+| … play (45 s) | 60, 17.0 / 17.0, 0 | 60, 16.9 / 17.0, 0 |
+| … 220 ms spikes every 1.5 s (34 s) | 53.5, 17 / 200, **3, down to 0.75** | 53.3, 17 / 200, **0**, Medium 1.0 + MSAA |
+| … frozen tab (6 s), then 20 s | 2 changes (recovering from the spikes) | 0 changes |
+| Weak (Emulated), welcome (15 s) | 50.4, 33.4 / 33.5, 1, Medium at 0.76 + shadows + MSAA | 48.6, 33.4 / 50.3, 3: 0.85 at 3.5 s, shadows off at 8.1 s, MSAA off at 12 s (welcome screen = safe moment) |
+| … lobby (4–5 s) | 50.6, 33.4 / 66.6, 0 | 57.0, 16.8 / 50.0, 0 |
+| … play under pressure (60 s) | 53.0, 33.3 / 33.5, 0 | **57.5, 16.8** / 33.4, 4 (two failed shadow probes at 38 s and 73 s, each reverted after about 4.5 s) |
+| … results break (15–16 s) | 52.8, 33.3 / 50.0, 0 | 56.6, 16.9 / 50.0, 0 |
+| … second round under pressure (45 s) | 53.2, 33.3 / 33.4, 0 | **57.5, 16.8** / 33.4, 0 (probe backed off to 120 s) |
+| … relief: emulation off (120 s) | 60, 17 / 17, 3, back to Medium 1.0 + MSAA | 60, 16.8 / 16.8, 3: shadows back at 147 s, 0.94 at 157 s, 1.0 at 168 s; MSAA stays off |
+
+**Controller simulation (Simulated; `controller-simulation.json`, 47 checks pass).**
+
+| Device model | Old controller (3.18.1), final state, fps | New controller |
+|---|---|---|
+| Capable GPU | Medium, 1.0, MSAA, 60, 0 changes | same, 0 changes |
+| HD 5450 model | Medium at 0.75 with MSAA, **30 fps** | Medium no shadows at 0.85, MSAA off at 12.7 s, **60 fps** (11 changes, the last at 268 s) |
+| HD 5450 model, MSAA only in breaks (safe moment every 200 s) | — | 58.9 fps |
+| 120 s pressure, then relief | back to 1.0, MSAA | Medium and 1.0 again 40 s after relief (MSAA stays off) |
+| 230 ms spikes every 1.2 s | 0 changes | 0 changes |
+| 30 s at 11 fps while loading | **Low effects for the rest of the session**, 11 changes | 0 changes |
+| 30 fps cap / CPU-bound 24 ms | stuck at 0.75 | tries the ladder once, finds no gain, restores Medium 1.0 with MSAA (5 changes), holds |
+| weak GPU (2.2 × the model) | Medium at 0.55 with MSAA, 30 fps | Low effects at 0.75, 30 fps (the best achievable) |
+| very weak GPU (3.5 ×) | Low at 0.5, 30 fps | Low at 0.59, 30 fps |
+| borderline device, 20 min | — | settles at 60 fps; ≤ 4 feature changes after the first 5 min |
+| phone, fast / slow GPU | — | 1.24× at 60 fps / 0.7× at 59.6 fps |
+
+### 13.5 Targets (engineering targets, not guarantees)
+
+| Target | Result |
+|---|---|
+| About 60 fps on capable hardware | met. Measured RTX 4060: 60 fps, Auto keeps Medium + shadows + MSAA at full resolution with 0 transitions |
+| A stable 30 fps or better on weak hardware | met in emulation and simulation (HD 5450 model: about 59 fps settled; 3.5 × weaker: 30 fps). **Not measured on the real HD 5450** |
+| Auto approaching Low when Medium cannot be sustained | met: Medium without shadows, then Low effects. Resolution stays ≥ 0.85 while features remain |
+| Better p95/p99 | p95 33.3 → 16.8 ms in every settled emulated scenario; p99 33.4 → 33.3 ms, fewer frames over 33 ms (15–28 → 1–9 per 15 s) |
+| No unnecessary degradation | 0 changes at 60 fps, under spikes, during a frozen tab and while loading. Restores the settings when a cap or CPU limits the frame rate |
+| No repeated visual instability | at most 1 renderer recreation per session; failed probes back off up to 10 min. Measured cost: a shadow probe that fails is visible for about 4.5 s, twice in the first 3 minutes under constant pressure |
+
+### 13.6 Trade-offs, remaining bottlenecks, limitations
+
+- **Shadow probes on a borderline device.**
+  - Auto retries shadows after 30, 60 and 120 s, then every 10 min.
+  - Each failed probe shows shadows for about 4.5 s and costs a shader recompile, a one-frame hitch of about 150 ms on the RTX 4060 (Emulated).
+  - The GPU timer could predict the headroom instead of probing; that is not done yet.
+- **Every tier change recompiles shaders** (one long frame). That is why tier changes need more evidence than resolution changes, and why the results screen is not measured.
+- **MSAA stays off for the rest of the session** once Auto has dropped it, including after recovery. A reload or a manual preset restores it.
+- **The order is fixed** (resolution to 0.85 → shadows → Low effects → resolution). A device whose limit is in the effects rather than the shadows still drops shadows first. The audit's numbers make this the right default.
+- **The town remains the dominant cost** (74 % of the GPU frame on the HD 5450). Auto works around it; cheaper town materials or geometry (finding 1's second half) and the remaining findings 2–10 are untouched by this phase.
+- **Phones stay on Low effects.** Only resolution adapts there, as before. Whether a modern phone could run Medium is unknown until physical devices are measured.
+- **Emulation.** It is lighter than the real HD 5450 while walking (13.1). The real-card result is likely to be worse than the emulated "about 59 fps", but better than the old 32–37, because Medium without shadows and MSAA at 0.85 costs about 15 ms on the model, against 18 ms for the old Medium with both at 0.75. This is an estimate.
+- **Feature costs on the RTX 4060 are inconclusive** (`features-rtx4060.json`). The baseline varied between 0.5 and 5.6 ms between toggles, more than any single feature's cost, because of GPU clock changes. All features together fit in under 6 ms of a 16.7 ms frame at 1080p. The audit's HD 5450 isolation stays the evidence for the order.
+- Headless benchmark pages do not capture the cursor. They show the pause menu, which is a safe moment, so the emulated runs drop MSAA during measurement. In real desktop play it happens at the next pause, loading or countdown.
+
+### 13.7 Physical mobile devices (still required)
+
+Nothing in this phase was measured on a phone. Use the section 9 checklist, plus:
+1. With the FPS overlay on, record what Auto settles on after 30 s and after 3 minutes (tier, scale, last change, transition count).
+2. Record whether the scale reaches the 1.25× cap on a fast phone, and how long that takes.
+3. On a slow phone, check that the scale stops at 0.7 rather than oscillating, with no repeated transitions after the first minute.
+4. Background the tab for 10 s and lock and unlock the phone: no transition should follow.
+5. Run a 10-minute session to see whether thermal throttling causes a late downgrade, and whether it recovers.
+6. Repeat with Low and Medium manual presets for comparison.
+
+### 13.8 Commands (this phase)
+
+```
+npm run build
+node tools/tests/adaptive-quality.mjs [--verbose] [--json]   # controller, deterministic (no browser)
+node tools/tests/adaptive-graphics.mjs                       # Auto in the real game (own server, port 3345)
+node tools/performance/env.mjs --out phase-3.18.2a/environment-home.json
+node tools/performance/client.mjs --players 1,8,16 --quality low,medium,high,auto --scenario walk --out phase-3.18.2a/after/client-matrix-720p.json
+node tools/performance/client.mjs --players 1,8,16 --quality low,medium,high,auto --scenario walk --viewport 1920x1080 --out phase-3.18.2a/after/client-matrix-1080p.json
+node tools/performance/client.mjs --emulate hd5450 --players 1,8,16 --quality low,medium,auto --warmup 20 --seconds 20 --out phase-3.18.2a/after/client-emulated-hd5450.json
+node tools/performance/client.mjs --emulate hd5450 --players 16 --quality auto --scenario idle,walk,classic,evening,minimap-expanded,abilities --warmup 20 --seconds 15 --out phase-3.18.2a/after/client-scenarios-emulated.json
+node tools/performance/special.mjs --quality auto --emulate hd5450 --out phase-3.18.2a/after/special-emulated.json
+node tools/performance/client.mjs --mobile --viewport 844x390 --dpr 3 --players 8,16 --quality auto --seconds 15 --out phase-3.18.2a/after/client-mobile-land.json
+node tools/performance/auto-pressure.mjs --out phase-3.18.2a/after/auto-pressure.json
+node tools/performance/features.mjs --out phase-3.18.2a/features-rtx4060.json
+```
+
+The `before/` files came from the same commands run against a build of `02b0c0e`. The repository's server serves `dist/`, so the old build was produced from `git archive 02b0c0e` in a scratch folder, built with `vite build`, and copied into `dist/` for those runs. On the audit machine, add `--emulate` only where a weak GPU is to be modelled; on the real HD 5450, run the same commands without it.

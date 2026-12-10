@@ -1,0 +1,730 @@
+{
+  "options": {
+    "players": "1,8,16",
+    "quality": "low,medium,auto",
+    "scenario": "walk",
+    "warmup": 20,
+    "seconds": 20,
+    "viewport": "1280x720",
+    "dpr": 1,
+    "mobile": false,
+    "cpu": 1,
+    "out": "phase-3.18.2a/before/client-emulated-hd5450.json",
+    "port": 3332,
+    "headed": false,
+    "emulate": "hd5450"
+  },
+  "rows": [
+    {
+      "players": 1,
+      "quality": "low",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 10.36,
+          "measuredMs": 10.3,
+          "iter": 9618,
+          "corrections": 1107
+        }
+      },
+      "remoteRendered": 0,
+      "frames": 1200,
+      "seconds": 20,
+      "fps": {
+        "average": 60,
+        "median": 59.88,
+        "low1pct": 59.49
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 16.8,
+        "p99": 16.8,
+        "longest": 16.9
+      },
+      "framesOver33ms": 0,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 0.78,
+        "max": 0.9
+      },
+      "renderCallMs": {
+        "median": 0.6,
+        "p95": 0.8
+      },
+      "gpuMs": {
+        "median": 10.36,
+        "p95": 10.42,
+        "samples": 499
+      },
+      "drawCalls": {
+        "median": 67,
+        "max": 68
+      },
+      "triangles": {
+        "median": 61212,
+        "max": 61362
+      },
+      "geometries": 159,
+      "textures": 9,
+      "programs": 41,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "autoTier": null,
+      "antialias": false,
+      "shadows": false,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 92.04,
+        "last": 59.97
+      }
+    },
+    {
+      "players": 1,
+      "quality": "medium",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 28.72,
+          "measuredMs": 27.95,
+          "iter": 40732,
+          "corrections": 229
+        }
+      },
+      "remoteRendered": 0,
+      "frames": 699,
+      "seconds": 20.02,
+      "fps": {
+        "average": 34.92,
+        "median": 30.03,
+        "low1pct": 29.83
+      },
+      "frameMs": {
+        "median": 33.3,
+        "p95": 33.4,
+        "p99": 33.5,
+        "longest": 33.7
+      },
+      "framesOver33ms": 135,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 0.76,
+        "max": 0.82
+      },
+      "renderCallMs": {
+        "median": 0.6,
+        "p95": 0.7
+      },
+      "gpuMs": {
+        "median": 28.71,
+        "p95": 29.53,
+        "samples": 100
+      },
+      "drawCalls": {
+        "median": 73,
+        "max": 74
+      },
+      "triangles": {
+        "median": 115706,
+        "max": 115856
+      },
+      "geometries": 175,
+      "textures": 12,
+      "programs": 45,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 81.26,
+        "last": 62.31
+      }
+    },
+    {
+      "players": 1,
+      "quality": "auto",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 18.04,
+          "measuredMs": 17.56,
+          "iter": 44909,
+          "corrections": 347
+        }
+      },
+      "remoteRendered": 0,
+      "frames": 1098,
+      "seconds": 20,
+      "fps": {
+        "average": 54.9,
+        "median": 59.88,
+        "low1pct": 29.92
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 33.4,
+        "longest": 33.5
+      },
+      "framesOver33ms": 22,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 0.69,
+        "max": 0.73
+      },
+      "renderCallMs": {
+        "median": 0.5,
+        "p95": 0.7
+      },
+      "gpuMs": {
+        "median": 17.86,
+        "p95": 19.18,
+        "samples": 156
+      },
+      "drawCalls": {
+        "median": 76,
+        "max": 77
+      },
+      "triangles": {
+        "median": 115630,
+        "max": 115780
+      },
+      "geometries": 176,
+      "textures": 13,
+      "programs": 45,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 83.8,
+        "last": 62.12
+      }
+    },
+    {
+      "players": 8,
+      "quality": "low",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 10.36,
+          "measuredMs": 10.41,
+          "iter": 9639,
+          "corrections": 1097
+        }
+      },
+      "remoteRendered": 7,
+      "frames": 1201,
+      "seconds": 20.02,
+      "fps": {
+        "average": 60,
+        "median": 59.88,
+        "low1pct": 59.52
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 16.8,
+        "p99": 16.8,
+        "longest": 16.8
+      },
+      "framesOver33ms": 0,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 0.88,
+        "max": 1
+      },
+      "renderCallMs": {
+        "median": 0.6,
+        "p95": 0.8
+      },
+      "gpuMs": {
+        "median": 10.36,
+        "p95": 10.44,
+        "samples": 488
+      },
+      "drawCalls": {
+        "median": 98,
+        "max": 123
+      },
+      "triangles": {
+        "median": 71724,
+        "max": 80572
+      },
+      "geometries": 163,
+      "textures": 10,
+      "programs": 41,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "autoTier": null,
+      "antialias": false,
+      "shadows": false,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 76.75,
+        "last": 61.79
+      }
+    },
+    {
+      "players": 8,
+      "quality": "medium",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 28.72,
+          "measuredMs": 29.67,
+          "iter": 39376,
+          "corrections": 231
+        }
+      },
+      "remoteRendered": 7,
+      "frames": 698,
+      "seconds": 19.98,
+      "fps": {
+        "average": 34.93,
+        "median": 30.03,
+        "low1pct": 24.61
+      },
+      "frameMs": {
+        "median": 33.3,
+        "p95": 33.4,
+        "p99": 33.5,
+        "longest": 83.4
+      },
+      "framesOver33ms": 159,
+      "framesOver50ms": 1,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 1,
+        "max": 1.18
+      },
+      "renderCallMs": {
+        "median": 0.7,
+        "p95": 0.8
+      },
+      "gpuMs": {
+        "median": 28.71,
+        "p95": 29.35,
+        "samples": 100
+      },
+      "drawCalls": {
+        "median": 105,
+        "max": 123
+      },
+      "triangles": {
+        "median": 137058,
+        "max": 146862
+      },
+      "geometries": 176,
+      "textures": 12,
+      "programs": 45,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 64.47,
+        "last": 62.04
+      }
+    },
+    {
+      "players": 8,
+      "quality": "auto",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 18.04,
+          "measuredMs": 18.5,
+          "iter": 43828,
+          "corrections": 347
+        }
+      },
+      "remoteRendered": 7,
+      "frames": 1097,
+      "seconds": 20,
+      "fps": {
+        "average": 54.85,
+        "median": 59.88,
+        "low1pct": 29.92
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 33.4,
+        "longest": 33.5
+      },
+      "framesOver33ms": 26,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 0.95,
+        "max": 1.05
+      },
+      "renderCallMs": {
+        "median": 0.7,
+        "p95": 0.8
+      },
+      "gpuMs": {
+        "median": 17.9,
+        "p95": 19.16,
+        "samples": 155
+      },
+      "drawCalls": {
+        "median": 110,
+        "max": 131
+      },
+      "triangles": {
+        "median": 137358,
+        "max": 148960
+      },
+      "geometries": 175,
+      "textures": 13,
+      "programs": 45,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 84.55,
+        "last": 63.04
+      }
+    },
+    {
+      "players": 16,
+      "quality": "low",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 10.36,
+          "measuredMs": 10.38,
+          "iter": 9605,
+          "corrections": 1121
+        }
+      },
+      "remoteRendered": 15,
+      "frames": 1201,
+      "seconds": 20.02,
+      "fps": {
+        "average": 60,
+        "median": 59.88,
+        "low1pct": 59.52
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 16.8,
+        "p99": 16.8,
+        "longest": 16.8
+      },
+      "framesOver33ms": 0,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 1.11,
+        "max": 1.19
+      },
+      "renderCallMs": {
+        "median": 0.7,
+        "p95": 0.9
+      },
+      "gpuMs": {
+        "median": 10.36,
+        "p95": 10.44,
+        "samples": 498
+      },
+      "drawCalls": {
+        "median": 128,
+        "max": 161
+      },
+      "triangles": {
+        "median": 82428,
+        "max": 93318
+      },
+      "geometries": 158,
+      "textures": 9,
+      "programs": 41,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "low",
+      "autoTier": null,
+      "antialias": false,
+      "shadows": false,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 81.97,
+        "last": 78.56
+      }
+    },
+    {
+      "players": 16,
+      "quality": "medium",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 28.72,
+          "measuredMs": 29.27,
+          "iter": 40456,
+          "corrections": 232
+        }
+      },
+      "remoteRendered": 15,
+      "frames": 700,
+      "seconds": 20,
+      "fps": {
+        "average": 35,
+        "median": 30.03,
+        "low1pct": 29.84
+      },
+      "frameMs": {
+        "median": 33.3,
+        "p95": 33.4,
+        "p99": 33.4,
+        "longest": 33.7
+      },
+      "framesOver33ms": 144,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 1.34,
+        "max": 1.71
+      },
+      "renderCallMs": {
+        "median": 0.9,
+        "p95": 1.1
+      },
+      "gpuMs": {
+        "median": 28.72,
+        "p95": 29.36,
+        "samples": 102
+      },
+      "drawCalls": {
+        "median": 134,
+        "max": 167
+      },
+      "triangles": {
+        "median": 158146,
+        "max": 179648
+      },
+      "geometries": 174,
+      "textures": 12,
+      "programs": 45,
+      "canvas": "1280x720",
+      "renderScale": 1,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 1,
+      "heapMB": {
+        "first": 84.44,
+        "last": 63.73
+      }
+    },
+    {
+      "players": 16,
+      "quality": "auto",
+      "scenario": "walk",
+      "viewport": "1280x720",
+      "dpr": 1,
+      "mobile": false,
+      "cpuThrottle": 1,
+      "emulated": {
+        "model": "emulated AMD HD 5450 (audit isolate.json)",
+        "calibration": {
+          "closedLoop": true,
+          "timer": true
+        },
+        "lastFrame": {
+          "targetMs": 18.04,
+          "measuredMs": 17.93,
+          "iter": 45741,
+          "corrections": 345
+        }
+      },
+      "remoteRendered": 15,
+      "frames": 1096,
+      "seconds": 20.03,
+      "fps": {
+        "average": 54.71,
+        "median": 59.88,
+        "low1pct": 29.94
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 33.4,
+        "longest": 33.4
+      },
+      "framesOver33ms": 33,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 1.31,
+        "max": 1.46
+      },
+      "renderCallMs": {
+        "median": 0.9,
+        "p95": 1
+      },
+      "gpuMs": {
+        "median": 17.91,
+        "p95": 19.07,
+        "samples": 155
+      },
+      "drawCalls": {
+        "median": 141,
+        "max": 176
+      },
+      "triangles": {
+        "median": 158626,
+        "max": 180298
+      },
+      "geometries": 176,
+      "textures": 13,
+      "programs": 45,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 63.01,
+        "last": 64.32
+      }
+    }
+  ]
+}

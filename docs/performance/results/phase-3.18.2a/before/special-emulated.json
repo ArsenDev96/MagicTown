@@ -1,0 +1,197 @@
+{
+  "rows": [
+    {
+      "scenario": "J0 infection, no conversions (control)",
+      "quality": "auto",
+      "players": 16,
+      "frames": 510,
+      "seconds": 10.01,
+      "fps": {
+        "average": 50.93,
+        "median": 59.88,
+        "low1pct": 14.16
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.6,
+        "p99": 51,
+        "longest": 120.5
+      },
+      "framesOver33ms": 30,
+      "framesOver50ms": 9,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.81,
+        "max": 4.34
+      },
+      "renderCallMs": {
+        "median": 1.5,
+        "p95": 7.2
+      },
+      "gpuMs": {
+        "median": 17.81,
+        "p95": 48.16,
+        "samples": 72
+      },
+      "drawCalls": {
+        "median": 150,
+        "max": 184
+      },
+      "triangles": {
+        "median": 167396,
+        "max": 188876
+      },
+      "geometries": 178,
+      "textures": 13,
+      "programs": 45,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 97.86,
+        "last": 69.16
+      }
+    },
+    {
+      "scenario": "J infection conversions (page watches them)",
+      "quality": "auto",
+      "players": 16,
+      "conversionsAttempted": 12,
+      "remotesRendered": 15,
+      "frames": 749,
+      "seconds": 14,
+      "fps": {
+        "average": 53.5,
+        "median": 59.88,
+        "low1pct": 17.13
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 50,
+        "longest": 66.7
+      },
+      "framesOver33ms": 26,
+      "framesOver50ms": 5,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.37,
+        "max": 3.58
+      },
+      "renderCallMs": {
+        "median": 1.2,
+        "p95": 4.5
+      },
+      "gpuMs": {
+        "median": 17.97,
+        "p95": 19.18,
+        "samples": 104
+      },
+      "drawCalls": {
+        "median": 115,
+        "max": 151
+      },
+      "triangles": {
+        "median": 145328,
+        "max": 167396
+      },
+      "geometries": 179,
+      "textures": 13,
+      "programs": 45,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 75.62,
+        "last": 64.19
+      }
+    },
+    {
+      "scenario": "K victory celebration (stage open, confetti)",
+      "quality": "auto",
+      "players": 16,
+      "stage": {
+        "figures": 3,
+        "particles": 0,
+        "capacity": 90,
+        "open": true,
+        "kind": "podium"
+      },
+      "frames": 264,
+      "seconds": 5.03,
+      "fps": {
+        "average": 52.45,
+        "median": 59.88,
+        "low1pct": 19.97
+      },
+      "frameMs": {
+        "median": 16.7,
+        "p95": 33.4,
+        "p99": 50,
+        "longest": 50.1
+      },
+      "framesOver33ms": 12,
+      "framesOver50ms": 2,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "longest": 0
+      },
+      "cpuFrameMs": {
+        "mean": 2.89,
+        "max": 3.49
+      },
+      "renderCallMs": {
+        "median": 0.3,
+        "p95": 2.4
+      },
+      "gpuMs": {
+        "median": 17.9,
+        "p95": 47.56,
+        "samples": 38
+      },
+      "drawCalls": {
+        "median": 51,
+        "max": 51
+      },
+      "triangles": {
+        "median": 32052,
+        "max": 32052
+      },
+      "geometries": 179,
+      "textures": 14,
+      "programs": 47,
+      "canvas": "960x540",
+      "renderScale": 0.75,
+      "features": "medium",
+      "autoTier": null,
+      "antialias": true,
+      "shadows": true,
+      "autoTransitions": null,
+      "effectivePixelRatio": 0.75,
+      "heapMB": {
+        "first": 80.27,
+        "last": 74.47
+      }
+    }
+  ],
+  "emulated": "emulated AMD HD 5450 (audit isolate.json)"
+}

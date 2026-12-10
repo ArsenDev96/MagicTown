@@ -18,6 +18,8 @@ export class RenderContext {
   private scaleOverride: number | null = null;
   /** Size (CSS px) the drawing buffer and camera were last set for. */
   private size = { w: 0, h: 0 };
+  /** WebGL renderers created so far (Phase 3.18.2A diagnostics: Auto recreates it at most once). */
+  created = 0;
   /** Times the buffer was resized (tests). */
   resizes = 0;
 
@@ -54,6 +56,7 @@ export class RenderContext {
     renderer.domElement.className = 'scene-canvas';
     this.container.prepend(renderer.domElement);
     this.renderer = renderer;
+    this.created++;
     this.antialias = antialias;
     this.size = { w: 0, h: 0 }; // a new canvas: size it whatever the last one was
     this.resize();
@@ -72,6 +75,11 @@ export class RenderContext {
     this.camera.updateProjectionMatrix();
     this.resize();
     return recreated;
+  }
+
+  /** The current WebGL context has MSAA (fixed at creation: changing it recreates the renderer). */
+  get hasAntialias(): boolean {
+    return this.antialias === true;
   }
 
   /** Unmasked GPU/renderer string when the browser exposes it. */

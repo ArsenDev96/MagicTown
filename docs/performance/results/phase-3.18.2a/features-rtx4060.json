@@ -1,0 +1,217 @@
+{
+  "options": {
+    "quality": "medium",
+    "viewport": "1920x1080",
+    "players": 8,
+    "seconds": 4,
+    "out": "phase-3.18.2a/features-rtx4060.json",
+    "port": 3337
+  },
+  "sessions": [
+    {
+      "session": "medium antialias as preset",
+      "gpuMs": 1.95,
+      "frameMs": 16.7,
+      "draws": 154,
+      "tris": 169331,
+      "canvas": "1920x1080",
+      "aa": true
+    },
+    {
+      "session": "medium antialias off",
+      "gpuMs": 2.99,
+      "frameMs": 16.7,
+      "draws": 155,
+      "tris": 169271,
+      "canvas": "1920x1080",
+      "aa": false
+    }
+  ],
+  "toggles": [
+    {
+      "session": "medium antialias as preset",
+      "feature": "shadows off (pass and sampling)",
+      "baselineGpuMs": 0.48,
+      "gpuMs": 2.63,
+      "gpuMsSaved": -2.16,
+      "savedPct": -454.31,
+      "baselineDraws": 154,
+      "draws": 122,
+      "baselineTris": 169331,
+      "tris": 147979,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "shadow map 512 (from 1024)",
+      "baselineGpuMs": 2.88,
+      "gpuMs": 2.51,
+      "gpuMsSaved": 0.38,
+      "savedPct": 13.03,
+      "baselineDraws": 106,
+      "draws": 90,
+      "baselineTris": 137303,
+      "tris": 126627,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "shadow map 2048 (from 1024)",
+      "baselineGpuMs": 2.88,
+      "gpuMs": 3.02,
+      "gpuMsSaved": -0.14,
+      "savedPct": -4.72,
+      "baselineDraws": 106,
+      "draws": 122,
+      "baselineTris": 137303,
+      "tris": 147979,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "shadow map re-rendered every frame (dynamic)",
+      "baselineGpuMs": 5.15,
+      "gpuMs": 3.39,
+      "gpuMsSaved": 1.76,
+      "savedPct": 34.2,
+      "baselineDraws": 122,
+      "draws": 220,
+      "baselineTris": 147979,
+      "tris": 210490,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "render scale 0.85",
+      "baselineGpuMs": 5.16,
+      "gpuMs": 4.03,
+      "gpuMsSaved": 1.13,
+      "savedPct": 21.89,
+      "baselineDraws": 112,
+      "draws": 106,
+      "baselineTris": 143191,
+      "tris": 137303,
+      "canvas": "1632x918"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "render scale 0.75",
+      "baselineGpuMs": 2.49,
+      "gpuMs": 4.3,
+      "gpuMsSaved": -1.81,
+      "savedPct": -72.89,
+      "baselineDraws": 103,
+      "draws": 122,
+      "baselineTris": 136265,
+      "tris": 147979,
+      "canvas": "1440x810"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "render scale 0.5",
+      "baselineGpuMs": 2.58,
+      "gpuMs": 2.68,
+      "gpuMsSaved": -0.1,
+      "savedPct": -4.05,
+      "baselineDraws": 106,
+      "draws": 122,
+      "baselineTris": 137303,
+      "tris": 147979,
+      "canvas": "960x540"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "far plane 170 (Low) from 300",
+      "baselineGpuMs": 2.88,
+      "gpuMs": 2.88,
+      "gpuMsSaved": 0,
+      "savedPct": -0.14,
+      "baselineDraws": 122,
+      "draws": 138,
+      "baselineTris": 147979,
+      "tris": 158655,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "texture anisotropy 1",
+      "baselineGpuMs": 3.03,
+      "gpuMs": 2.79,
+      "gpuMsSaved": 0.24,
+      "savedPct": 7.95,
+      "baselineDraws": 147,
+      "draws": 103,
+      "baselineTris": 166235,
+      "tris": 136265,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "Christmas decorations hidden (upper bound of decoration detail)",
+      "baselineGpuMs": 2.42,
+      "gpuMs": 2.72,
+      "gpuMsSaved": -0.3,
+      "savedPct": -12.27,
+      "baselineDraws": 106,
+      "draws": 98,
+      "baselineTris": 137303,
+      "tris": 65339,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "snowfall hidden",
+      "baselineGpuMs": 2.83,
+      "gpuMs": 3.57,
+      "gpuMsSaved": -0.74,
+      "savedPct": -25.98,
+      "baselineDraws": 138,
+      "draws": 105,
+      "baselineTris": 158655,
+      "tris": 137303,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "sky dome hidden",
+      "baselineGpuMs": 4.29,
+      "gpuMs": 4.72,
+      "gpuMsSaved": -0.43,
+      "savedPct": -9.95,
+      "baselineDraws": 106,
+      "draws": 115,
+      "baselineTris": 137303,
+      "tris": 141861,
+      "canvas": "1920x1080"
+    },
+    {
+      "session": "medium antialias as preset",
+      "feature": "remote characters hidden (upper bound of characters incl. accessories)",
+      "baselineGpuMs": 5.3,
+      "gpuMs": 5.62,
+      "gpuMsSaved": -0.32,
+      "savedPct": -6.13,
+      "baselineDraws": 122,
+      "draws": 106,
+      "baselineTris": 147979,
+      "tris": 137303,
+      "canvas": "1920x1080"
+    }
+  ],
+  "evening": [
+    {
+      "session": "medium antialias as preset",
+      "dayGpuMs": 5.53,
+      "eveningGpuMs": 4.26,
+      "addedPct": -22.81,
+      "drawsDay": 138,
+      "drawsEvening": 125
+    }
+  ],
+  "antialias": {
+    "gpuMsWith": 1.95,
+    "gpuMsWithout": 2.99,
+    "savedPct": -53.33,
+    "note": "separate sessions (context attributes are fixed at creation); same room setup and camera"
+  }
+}
