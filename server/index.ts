@@ -15,6 +15,7 @@
  * MAX_PLAYERS (connected pages on the whole server, default 64),
  * MAX_ROOMS (rooms open at once, default 32; each holds 2–16 players, set by its host),
  * ROOM_CLEANUP_MS (a room with nobody connected closes after this long, default 60000),
+ * RESERVATION_MS (a dropped page keeps its place, scores and Infection role this long, default 30000; tests shorten it),
  * SOLO_TESTING (1 = hosts may start alone, `?quickplay` works and the short test round lengths
  *   of shared/rounds.ts are accepted; on by default with --dev, 0 turns it off),
  * MAX_POWERUPS (power-ups lying in each room's town at once, default from shared/powerups.ts),
@@ -52,7 +53,7 @@ const ONLY_KINDS = (process.env.POWERUP_KINDS ?? '').split(',').map((k) => k.tri
 /** Flame Blaster reach (m): balancing knob, sent to clients so the visible flame matches. */
 const FLAME_RANGE = Math.min(FLAME_RANGE_MAX, Math.max(POWERUPS.flame.nozzleAhead + 0.5, Number(process.env.FLAME_RANGE) || POWERUPS.flame.range));
 /** Nickname, appearance, room place and scores are kept for a page that drops and reconnects within this window. */
-const RESERVATION_MS = 30_000;
+const RESERVATION_MS = positive(process.env.RESERVATION_MS, 30_000);
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 
 if (!Number.isInteger(PORT) || PORT <= 0 || PORT > 65535) {

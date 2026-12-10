@@ -99,6 +99,8 @@ class SettingsFields {
   private readonly duration: HTMLSelectElement;
   private readonly durationNote: HTMLElement;
   private readonly testGroup: HTMLOptGroupElement;
+  /** The "Unlimited" round-length choice (hidden in modes without unlimited rounds). */
+  private unlimitedOption: HTMLOptionElement | null = null;
   readonly name: HTMLInputElement;
   private readonly steps: HTMLButtonElement[] = [];
   private enabled = true;
@@ -187,6 +189,7 @@ class SettingsFields {
       const o = document.createElement('option');
       o.value = String(sec);
       o.textContent = durationName(sec);
+      if (sec === UNLIMITED) this.unlimitedOption = o;
       duration.append(o);
     }
     // Short rounds for development and test servers (shown only when the server accepts them).
@@ -231,11 +234,15 @@ class SettingsFields {
     this.range.textContent = `${mode.players.min}–${mode.players.max}`;
     this.steps[0].disabled = !this.enabled || s.maxPlayers <= mode.players.min;
     this.steps[1].disabled = !this.enabled || s.maxPlayers >= mode.players.max;
+    // Infection (Phase 3.17) needs a deadline for the survivors: no unlimited rounds.
+    if (this.unlimitedOption) this.unlimitedOption.hidden = this.unlimitedOption.disabled = !mode.unlimitedRounds;
     this.duration.value = String(s.roundSeconds);
     this.durationNote.textContent =
       s.roundSeconds === UNLIMITED
         ? 'The round goes on until the host ends it.'
-        : mode.rules.teams === 'two-teams'
+        : mode.rules.teams === 'infection'
+          ? 'Survivors win if any alien is still uninfected when the time runs out. The zombies win by infecting everyone.'
+          : mode.rules.teams === 'two-teams'
           ? 'The team with more knockouts when the time runs out wins. Equal totals are a draw.'
           : 'Most knockouts when the time runs out wins. Equal scores share the place.';
     if (document.activeElement !== this.name) this.name.value = s.name;
@@ -711,7 +718,9 @@ export class Lobby {
     name.title = x.name;
     const sub = document.createElement('span');
     sub.className = 'lb-member-sp';
-    sub.textContent = speciesLabel(x.species) + (x.id === room.you ? ' · you' : '');
+    // Infection (Phase 3.17): the role is random and assigned when the round starts, so the lobby shows no species.
+    const roleLater = MODES[room.mode].rules.teams === 'infection' && room.phase !== 'playing';
+    sub.textContent = (roleLater ? 'Role assigned at the start' : speciesLabel(x.species)) + (x.id === room.you ? ' · you' : '');
     main.append(name, sub);
     const tags = document.createElement('div');
     tags.className = 'lb-member-tags';

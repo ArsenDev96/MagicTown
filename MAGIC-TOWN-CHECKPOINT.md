@@ -1,4 +1,4 @@
-# MagicTown (Aliens vs. Zombies) — development checkpoint after Phases 3.16.1–3.16.4
+# MagicTown (Aliens vs. Zombies) — development checkpoint after Phases 3.16.1–3.16.7
 
 **Checkpoint date:** 2026-12-09. **Branch:** `feature/aliens-vs-zombies` (experimental, **not
 merged into `main`**), remote `https://github.com/ArsenDev96/MagicTown.git` (repository name
@@ -128,6 +128,7 @@ committed yet**: waiting for review on a physical phone.
 | **3.16.1–3.16.2** | **Player entry flow (nickname → mode → create/join → species and look in the room, per mode) and mobile support (touch controls, responsive menus, orientation, compact HUD, mobile graphics defaults)** | ✅ **done (working tree, not committed); review and physical-device testing pending** |
 | **3.16.3** | **Immersive mobile display: canvas filling the landscape viewport (safe areas, dvh, ResizeObserver), fullscreen buttons and game-start offer, Home Screen web app (manifest, icons, iOS tags, install guide), compact landscape results** | ✅ **done (working tree, not committed); physical phone review pending** |
 | **3.16.4** | **Seamless mobile browser experience: open and play, no install or fullscreen suggestions; automatic fullscreen inside the first tap towards play (once, silent, never after the player leaves it), Settings toggle; HUD and scoreboard fitted to the height the browser bars leave** | ✅ **done (working tree, not committed); physical phone review pending** |
+| **3.17** | **Infection mode: one server-chosen zombie, conversion by tagging, survivor/infected HUD, zombie and alien wins, reconnect and abort rules, Infection results, mini-map team updates** | ✅ **done (feature branch, not merged); gameplay review pending** |
 
 ---
 
@@ -1407,6 +1408,43 @@ became the modes, lobby, rounds and team mode):
     fewer draw calls.
 
 ---
+
+## 19a. Phases 3.16.5–3.16.6 (species abilities in every mode, movement audio)
+
+Working tree on top of `5ee342d`, **not committed**. Details in `README.md` ("Phase 3.16.5–3.16.6").
+
+- **Abilities.** `kitFor(team, species)` (`shared/abilities.ts`) gives Alien = Energy Pulse + Teleport and Zombie = Swipe + Stomp in every mode; teams only matter in Aliens vs. Zombies. The default axe is removed (model, animation, HUD, help text); equipment expiry restores the species primary. Free-for-All keeps same-species opponents, scoring, rounds and rematches. Touch buttons show the species kit.
+- **Sound (section 9).** Procedural footsteps per species (`alien` light with a futuristic blip, `zombie` heavy and soft with a scuff) and surface (asphalt, grass, gravel, snow, roof), distance-based cadence (walk 1.25 m, sprint 1.55 m, frame-rate independent, no steps in the air or against walls, no bursts after lag), spatial remote steps with a distance low-pass and an 8-voice step group, soundboard "Movement" section (`?soundboard`) for manual listening.
+- **Tests (production server, Low/Medium):** team-mode 153/153, rounds 149/149, species 34/34, audio 72/72, movement-audio 47/47, display 133/133, footsteps (pure) all pass, ffa-species all pass, mobile all pass on a rerun (one lobby-layout check failed once in the first run), snowballs 48/48 on a rerun (the first run missed once on the orb-swap timing, the same family as the documented E-refill timing issue). The documented snowball timing issue and the historical `snowmen`/`atmosphere` failures are unchanged and not resolved here.
+- **Performance** (Low, 8 bots): CPU 2.53 → 3.03 ms/frame, frame 18.8 → 16.7 ms, sound buffers 6.9 → 7.5 MB, peak voices 15 → 9, heap 68 → 56 MB.
+- **Limitations:** surface accuracy depends on the existing `SurfaceMap`; step cadence is not locked to the 0.55 m animation stride; a species change mid-round updates the kit within about 1 s; offline explore has no special without a server.
+
+## 19b. Phase 3.16.7 (tactical mini-map)
+
+Working tree on top of `5ee342d` with the 3.16.5–3.16.6 changes, **not committed**. Details in `README.md` ("Phase 3.16.7").
+
+- **Map.** `src/ui/MiniMap.ts` (compact radar + full map, Canvas 2D), `src/ui/minimap/mapModel.ts` (pure model: north-up conversion, relations, fade, marker plan), `staticMap.ts` (the town's picture drawn once from the surface map and the collision boxes), `miniMapSettings.ts` (Settings: shown, full-map key, default `N`). Local player arrow, team mates always, opponents only as 3-second pings, power-ups from the synchronized state.
+- **Reveal rule (server).** `radar:ping` `[id, x, z, ageMs]` (`shared/protocol.ts`), sent by `server/world.ts` to the actor's opponents only when an offensive action is accepted: primary ability (Energy Pulse, Swipe), Flame Blaster puff, snowball throw, Zombie Stomp, hit or miss. Never for movement, Teleport, or refused/cooldown-blocked/repeated/malformed actions; the position is the server's own. `world:init.radar` carries live pings across a reconnect; pings are scoped to the world (room and round) and cleared on round end, leaving, joining, team change.
+- **Not anti-cheat.** All positions are still replicated to every page, so a modified client can see opponents; hiding them would need area-of-interest filtering (not done).
+- **UI.** Desktop 168 px (top right), landscape phone 100 px, small/portrait 84 px; no overlaps (checked at five sizes); full map by click, tap or `N`; opening releases controls and does not pause the server; Settings can hide the compact map; help panel and README list the key.
+- **Tests (production server):** `minimap.mjs` 153/153 (new), team-mode 153/153, rounds 149/149, species 34/34, mobile 144/144, ffa-species 72/72 on a rerun (one random-power-up flake in the first run). Documented snowball timing issue and historical failures unchanged. Build passes.
+- **Performance:** a redraw ~0.45 ms at 12 Hz (about 0.5 % of a core), frame time and draw calls unchanged, 3.2 MB for the town's picture, nothing runs while hidden.
+- **Screenshots:** `docs/screenshots/phase3/minimap/` (Free-for-All, team mode, revealed and expired opponent, full map, phone landscape and portrait; `*-radar.png` are close-ups of the radar).
+- **Limitations:** see the README section (client-side policy, ~70 ms position lag, picture from collision boxes, character stays vulnerable while the full map is open).
+
+## 19c. Phase 3.17 (Infection mode)
+
+Working tree on top of `5ee342d` with the 3.16.5–3.16.7 changes, **not committed**. Details in `README.md` ("Phase 3.17").
+
+- **Mode.** Infection is playable (card enabled, new description): 3–16 players, 1/3/5/10/15 minutes (default 3, no Unlimited), no joining in progress, reconnect policy unchanged. The server picks one random first zombie (skipped on a rematch while others are eligible; it starts apart from the survivors); both looks are prepared in the lobby; role announcement in the countdown.
+- **Rules.** A zombie's accepted tag converts an alien exactly once (`GameWorld.convert`, team flipped first): zombie species and look, zombie kit, special cooldown and stale ability state reset, radar ping dropped, counts and statistics updated, `player:converted` to the room. No friendly tagging, shield preserved, zombies respawn as zombies. Zombies win when no alien is left (immediately, `Round.complete`); aliens win when the timer ends with an alien left; a conversion at or after the deadline is refused (the clock wins). Host-ended and aborted rounds as before; if no zombie is left after a permanent departure the round is aborted, nobody is promoted.
+- **Reconnect.** Roles are held in the room (`Member.team`) and sent in `world:init`; a reconnect cannot undo a conversion. `RESERVATION_MS` (test env var) shortens the window.
+- **UI.** Survivor and infected chips, role and time replace the team scores; abilities, cooldowns, touch icons and the scoreboard follow the role; conversion burst (`SpeciesFx.convert`), scale pop, one procedural sound; results "ALIENS SURVIVED!" / "THE TOWN IS INFECTED!" with original and final role, time as an alien and who infected whom. Mini-map follows the live team (no stale pings).
+- **Protocol additions.** `player:converted`, `infection:count`, `WorldInit.infection`, `RoundView.infection`, error `round-aborted`, `RoomMemberView.team`.
+- **Tests (production build):** infection 179/179 (new), species 34/34, team-mode 153/153, rounds 149/149, lobby 185/185, ffa-species 72/72, minimap 153/153, mobile 144/144, audio 72/72; typecheck and build clean. First-pass failures were setup errors (power-ups missing on the server used; one obsolete lobby assertion) and one minimap Flame Blaster step that passed on rerun (cause not pinned down). Snowball timing issue and `snowmen`/`atmosphere` failures unchanged.
+- **Performance:** 16 players: server 12.7 % of a core (Infection) / 17.6 % (Free-for-All, includes warm-up), 188 moves/s (13.7 KB/s) per client in both modes, 15/15 conversions at 234 ms median (Swipe wind-up), client frame about 20–21 ms at Low in headless Chrome; 24 conversions over 4 rounds left geometries, textures, programs, audio loops and sound buffers constant and the heap without upward trend.
+- **Screenshots:** `docs/screenshots/phase3/infection/` (14 files: mode card, room creation, waiting lobby, both announcements, both HUDs, conversion, updated mini-map, alien and zombie victory, local conversion, mobile landscape, mobile results).
+- **Limitations:** see the README section (not anti-cheat, one room broadcast per conversion, host-ended winner by counts, grace-period members still count, "apart" start uses the existing respawn points, no late joining or progression).
 
 ## 19. Checkpoint verification
 

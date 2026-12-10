@@ -1,3 +1,4 @@
+import { STEP_SOUNDS } from './footstepSounds';
 import { bell, grains, midiHz, noise, tone } from './synth';
 
 /**
@@ -27,6 +28,13 @@ export interface SoundDef {
   pitch: number;
   vary: number;
   bus?: SoundBus;
+  /**
+   * Voice group (Phase 3.16.6): sounds of one group share a limit (GROUP_MAX in AudioEngine), so
+   * eight players running past can't use up the engine: all footsteps are one group.
+   */
+  group?: 'steps';
+  /** Positional sounds get darker with distance (a low-pass: far footsteps sound far, not just quiet). */
+  darkenFar?: boolean;
   /** Sample rate it is rendered at (bright sounds need more). */
   rate?: number;
   /**
@@ -58,49 +66,8 @@ function whoosh(ctx: BaseAudioContext, out: AudioNode, t: number, from: number, 
 }
 
 export const SOUNDS = {
-  // --- Footsteps (Phase 3.11 §2): four surfaces plus gravel; four variants each. -----------
-  'step-asphalt': def({
-    duration: 0.16, variants: 4, gain: 0.32, max: 8, range: 22, ref: 2, pitch: 0.06,
-    render(ctx, out, _v, r) {
-      noise(ctx, out, 0.002, { gain: 0.55, type: 'bandpass', freq: 1500 + r() * 600, q: 1.1, decay: 0.022, offset: r() * 1.5 });
-      noise(ctx, out, 0.014, { gain: 0.14, type: 'highpass', freq: 4200, decay: 0.012, offset: r() * 1.5 });
-      thump(ctx, out, 0.002, 140 + r() * 30, 0.5, 0.035);
-    },
-  }),
-  'step-grass': def({
-    duration: 0.2, variants: 4, gain: 0.3, max: 8, range: 22, ref: 2, pitch: 0.06,
-    render(ctx, out, _v, r) {
-      grains(ctx, out, 0.004, 0.09, 8 + Math.floor(r() * 4), r, { gain: 0.32, freq: 2800 + r() * 800, spread: 1, q: 0.7, decay: 0.012 });
-      noise(ctx, out, 0, { gain: 0.25, type: 'lowpass', freq: 900, decay: 0.04, offset: r() * 1.5 });
-      thump(ctx, out, 0.002, 110 + r() * 20, 0.3, 0.04);
-    },
-  }),
-  'step-gravel': def({
-    duration: 0.2, variants: 4, gain: 0.3, max: 8, range: 22, ref: 2, pitch: 0.05,
-    render(ctx, out, _v, r) {
-      grains(ctx, out, 0.002, 0.1, 11 + Math.floor(r() * 5), r, { gain: 0.45, freq: 2100 + r() * 500, spread: 0.9, q: 1.6, decay: 0.008 });
-      thump(ctx, out, 0.002, 120 + r() * 20, 0.35, 0.04);
-    },
-  }),
-  'step-snow': def({
-    duration: 0.26, variants: 4, gain: 0.34, max: 8, range: 22, ref: 2, pitch: 0.05,
-    render(ctx, out, _v, r) {
-      // Squeaky crunch: a dense burst of tiny clicks, then a soft compressing "whump".
-      grains(ctx, out, 0.004, 0.15, 20 + Math.floor(r() * 8), r, { gain: 0.36, freq: 1700 + r() * 500, spread: 0.7, q: 1.1, decay: 0.007 });
-      noise(ctx, out, 0.01, { gain: 0.32, type: 'lowpass', freq: 650, decay: 0.06, offset: r() * 1.5 });
-      thump(ctx, out, 0.006, 115 + r() * 15, 0.22, 0.05);
-    },
-  }),
-  'step-roof': def({
-    duration: 0.2, variants: 4, gain: 0.3, max: 8, range: 22, ref: 2, pitch: 0.06,
-    render(ctx, out, _v, r) {
-      // Hollow wooden tap (roof shingles, benches, crates).
-      const f = 230 + r() * 50;
-      tone(ctx, out, 0.002, { type: 'triangle', freq: f, freqTo: f * 0.85, glide: 0.05, gain: 0.45, decay: 0.035 });
-      tone(ctx, out, 0.002, { freq: f * 2.3, gain: 0.12, decay: 0.018 });
-      noise(ctx, out, 0.002, { gain: 0.3, type: 'bandpass', freq: 950 + r() * 200, q: 2.5, decay: 0.025, offset: r() * 1.5 });
-    },
-  }),
+  // --- Footsteps (Phase 3.16.6): per species and surface, see footstepSounds.ts. ----------
+  ...STEP_SOUNDS,
 
   // --- Jumping and landing. ----------------------------------------------------------------
   jump: def({
@@ -395,6 +362,19 @@ export const SOUNDS = {
     },
   }),
 
+  convert: def({
+    duration: 0.7, variants: 3, gain: 0.44, max: 2, range: 34, priority: 4,
+    render(ctx, out, v, r) {
+      // Infection (Phase 3.17): an alien turns into a zombie. A comical, wobbly "bloop-glorp" sliding
+      // down from an electronic chirp to a rubbery grumble, a squelchy puff, and a last small sparkle.
+      tone(ctx, out, 0, { type: 'square', freq: 1320 + v * 60, freqTo: 330, glide: 0.14, gain: 0.1, attack: 0.002, hold: 0.02, decay: 0.05 });
+      tone(ctx, out, 0.08, { type: 'triangle', freq: 330 + r() * 20, freqTo: 120, glide: 0.3, gain: 0.45, attack: 0.01, hold: 0.1, decay: 0.2, vibrato: [15, 0.12] });
+      tone(ctx, out, 0.1, { type: 'sawtooth', freq: 100 + r() * 8, freqTo: 70, glide: 0.3, gain: 0.07, attack: 0.04, hold: 0.12, decay: 0.12, vibrato: [8, 0.06] });
+      noise(ctx, out, 0.06, { gain: 0.22, type: 'lowpass', freq: 900, decay: 0.12, offset: r() * 1.5 });
+      sparkle(ctx, out, 0.38, [84, 79], 0.05, 0.1, r);
+    },
+  }),
+
   // --- Rounds (Phase 3.15): countdown, start, final-time warnings, the end and the winners. ----
   'round-tick': def({
     duration: 0.45, variants: 1, gain: 0.42, max: 2, priority: 5, pitch: 0, vary: 0,
@@ -512,5 +492,4 @@ export const SOUNDS = {
 
 export type SoundId = keyof typeof SOUNDS;
 
-/** Footstep sound per surface. */
-export type StepSurface = 'asphalt' | 'grass' | 'gravel' | 'snow' | 'roof';
+export type { StepSurface } from './footstepSounds';

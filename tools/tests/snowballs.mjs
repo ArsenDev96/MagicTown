@@ -362,9 +362,10 @@ else {
   await A.evaluate(() => document.exitPointerLock());
   await A.waitForFunction(() => window.koreez.powerups().abilities.flame === 0, null, { timeout: 17000 });
   await sleep(700);
-  check('after the Flame Blaster: back to the snowball', (await sb(A)).held === (f0.count > 0 ? 'snowball' : 'axe'), (await sb(A)).held);
+  // Phase 3.16.5: the default axe is gone; Anna is an alien, so what returns is the Energy Pulse's orb.
+  check('after the Flame Blaster: back to the snowball (or, with none left, the alien\'s orb)', (await sb(A)).held === (f0.count > 0 ? 'snowball' : 'orb'), (await sb(A)).held);
 }
-// Empty: the click swings the axe again.
+// Empty: the click uses the species' primary ability again (Phase 3.16.5: the alien's Energy Pulse, not the axe).
 await stand(A, ARENA.x, ARENA.z, 0);
 for (let n = (await sb(A)).count; n > 0; n--) { await A.evaluate(() => window.koreez.throwSnowball(0)); await sleep(600); }
 await sleep(800);
@@ -373,7 +374,7 @@ await capture(A);
 const th1 = sent(A, 'snowball:throw'), sw1 = sent(A, 'player:swing');
 await A.mouse.click(640, 360);
 await sleep(300);
-check('0 snowballs: axe in hand, click swings the axe, nothing thrown', e0.count === 0 && e0.held === 'axe' && sent(A, 'player:swing') === sw1 + 1 && sent(A, 'snowball:throw') === th1, `held ${e0.held}`);
+check('0 snowballs: the orb in hand, click fires the Energy Pulse, nothing thrown', e0.count === 0 && e0.held === 'orb' && sent(A, 'player:swing') === sw1 + 1 && sent(A, 'snowball:throw') === th1, `held ${e0.held}`);
 await A.evaluate(() => document.exitPointerLock());
 
 // --- Resource stability: 20 throws, Winter switches -------------------------------------------------

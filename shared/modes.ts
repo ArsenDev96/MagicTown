@@ -4,14 +4,12 @@
  * non-erasable TypeScript syntax (Node type stripping).
  *
  * A mode is configuration, not code: every room runs the same game engine (server/world.ts) and
- * the mode only says how it is set up. Three modes are planned; Free-for-All (Phase 3.13) and
- * Aliens vs. Zombies (Phase 3.16) are playable. Infection is declared so the lobby, the protocol and
- * the room settings already handle it, but its rules are not implemented yet: `available: false`
- * keeps it out of rooms (the server refuses to create or start one) and the lobby shows it as
- * Coming Soon.
+ * the mode only says how it is set up. Three modes, all playable: Free-for-All (Phase 3.13),
+ * Aliens vs. Zombies (Phase 3.16) and Infection (Phase 3.17). A mode with `available: false` would
+ * stay out of rooms (the server refuses to create or start one) and show as Coming Soon.
  *
  * What the engine reads: player limits, `roundSeconds`, `powerups`, `rules.joinInProgress`,
- * `rules.teams` (two teams: team selection, team species and abilities, shared/abilities.ts),
+ * `rules.teams` (two teams: team selection, team species and abilities, shared/abilities.ts; infection: the same two teams, assigned by the server and changing during the round),
  * `rules.friendlyTagging`, `rules.scoring` / `victory` / `results` through the round controller,
  * and `teams`. `rules.spawns` and `startingZombies` describe Infection's planned rules.
  */
@@ -57,6 +55,8 @@ export interface ModeDefinition {
   players: { min: number; max: number; default: number };
   /** Default round length (s; one of ROUND_DURATIONS in shared/rounds.ts). */
   roundSeconds: number;
+  /** Can the host choose an unlimited round? Infection can't (Phase 3.17): the survivors need a deadline to win. */
+  unlimitedRounds: boolean;
   /** Power-ups in this mode: on or off, and which collectible kinds appear ('all' = the server's choice). */
   powerups: { enabled: boolean; kinds: 'all' | readonly CollectibleKind[] };
   rules: ModeRules;
@@ -78,6 +78,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     available: true,
     players: { min: 2, max: 16, default: 8 },
     roundSeconds: 300,
+    unlimitedRounds: true,
     powerups: { enabled: true, kinds: 'all' },
     rules: {
       teams: 'none',
@@ -100,6 +101,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     available: true,
     players: { min: 2, max: 16, default: 8 },
     roundSeconds: 300,
+    unlimitedRounds: true,
     powerups: { enabled: true, kinds: 'all' },
     rules: {
       teams: 'two-teams',
@@ -118,10 +120,11 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     id: 'infection',
     name: 'Infection',
     tagline: 'Survive or join the zombies.',
-    description: 'One zombie starts, everyone else is an alien. Tagged aliens join the zombies until no one is left or time runs out.',
-    available: false,
+    description: 'One zombie. Everyone else must survive. Get tagged and join the infected.',
+    available: true,
     players: { min: 3, max: 16, default: 8 },
     roundSeconds: 180,
+    unlimitedRounds: false,
     powerups: { enabled: true, kinds: 'all' },
     rules: {
       teams: 'infection',

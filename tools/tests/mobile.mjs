@@ -191,7 +191,7 @@ head('1 entry: nickname, Play, Settings');
   check('Play: the game modes, no species step', await waitL(M, () => { const l = window.koreez.lobby(); return l.visible && l.screen === 'modes' && l.link === 'connected'; }, null, 10000));
   await waitL(M, () => window.koreez.lobby().cards.every((c) => c.art), null, 20000);
   const l = await L(M);
-  check('three modes: FFA and AvZ available, Infection Coming soon', l.cards.map((c) => `${c.id}:${c.available}`).join() === 'free-for-all:true,aliens-vs-zombies:true,infection:false');
+  check('three modes, all available (Infection since Phase 3.17)', l.cards.map((c) => `${c.id}:${c.available}`).join() === 'free-for-all:true,aliens-vs-zombies:true,infection:true');
   check('portrait: modes fit', (await fits(M, ['#lb-to-join', '.lb-card[data-mode="free-for-all"] .lb-card-btn'])).length === 0);
   await shot(M, '02-modes-portrait.png');
 }
@@ -286,7 +286,7 @@ head('3 FFA: choose a species, customize, ready');
 head('4 AvZ: teams decide the species; looks follow the team');
 let avzCode = '';
 {
-  check('Infection: roles assigned by the server (prepared, not playable)', (await K(M, () => window.koreez.characterPolicy('infection'))) === 'assigned');
+  check('Infection: roles assigned by the server', (await K(M, () => window.koreez.characterPolicy('infection'))) === 'assigned');
   await M.tap('.lb-card[data-mode="aliens-vs-zombies"] .lb-card-btn');
   await M.evaluate(() => { const s = document.getElementById('lb-create-duration'); s.value = '180'; s.dispatchEvent(new Event('change', { bubbles: true })); });
   await M.tap('#lb-create-fields .lb-step[aria-label="More players"]');
@@ -757,7 +757,7 @@ head('15 FFA gameplay in landscape, and the returning player');
     await M.tap('#lb-solo');
     check('solo FFA round on the phone', await waitL(M, () => window.koreez.round().controller, null, 15000));
     const t = await IN(M);
-    check('FFA: no special button (no team kit), primary is the attack', !t.buttons.special.shown && t.buttons.primary.shown, JSON.stringify({ s: t.buttons.special.shown, p: t.buttons.primary.label }));
+    check('FFA: the species kit on the touch buttons (special shown, primary is the species attack)', t.buttons.special.shown && t.buttons.primary.shown && /Energy Pulse|Swipe/i.test(t.buttons.primary.label || ''), JSON.stringify({ s: t.buttons.special.shown, p: t.buttons.primary.label }));
     await sleep(600);
     await F.down(1, 120, 290);
     await F.move(1, 150, 240, 3);

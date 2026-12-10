@@ -48,6 +48,9 @@ import { Lobby } from './ui/Lobby';
 import { PortraitStudio } from './ui/Portraits';
 import { RoundUi } from './ui/RoundUi';
 import { SettingsSheet } from './ui/SettingsSheet';
+import { MiniMap, type MapSources } from './ui/MiniMap';
+import { MiniMapSettingsStore } from './ui/minimap/miniMapSettings';
+import { buildStaticMap } from './ui/minimap/staticMap';
 import { characterPolicy } from './ui/characterPolicy';
 import { ABILITY_ICON } from './ui/teamIcons';
 import { iconSvg } from './fx/powerupArt';
@@ -67,7 +70,8 @@ import { FX } from './world/atmosphere/glowFx';
 import { Snowfall } from './world/atmosphere/Snowfall';
 import { SettingToggle } from './ui/SettingToggle';
 import { AudioSettingsStore } from './audio/audioSettings';
-import { GameAudio } from './audio/GameAudio';
+import { GameAudio, stepMix } from './audio/GameAudio';
+import type { StepSurface } from './audio/sounds';
 import { SOUNDS, type SoundId } from './audio/sounds';
 import { AudioSettingsPanel, bindMuteButton } from './ui/AudioSettingsPanel';
 import { loadTownWithFallback, MissingAssetError, setTextureAnisotropy, type Town } from './world/Town';
@@ -163,6 +167,7 @@ async function start(): Promise<void> {
   document.documentElement.classList.toggle('standalone', device.standalone);
   // Settings screen (Phase 3.16.2): graphics, town look, touch controls, display, audio in one place.
   const touchStore = new TouchSettingsStore();
+  const miniStore = new MiniMapSettingsStore();
   const settingsSheet = new SettingsSheet(app, {
     quality: () => ({
       mode,
@@ -179,7 +184,7 @@ async function start(): Promise<void> {
     },
     fps: () => hud.fpsVisible,
     toggleFps: () => hud.toggleFps(),
-  }, touchStore, audioStore, device, display);
+  }, touchStore, audioStore, device, display, miniStore);
   const openSettings = () => {
     if (mouse.locked) document.exitPointerLock();
     settingsSheet.open();
@@ -311,7 +316,35 @@ async function start(): Promise<void> {
   const capture = () => {
     if (!input.touchUi) mouse.capture();
   };
-  mouse.onLockChange = (locked) => hud.setLockHint(lockHintOn() && !locked && !roundUi.resultsShown);
+  mouse.onLockChange = (locked) => hud.setLockHint(lockHintOn() && !locked && !roundUi.resultsShown && !minimap.expanded);
+  // Tactical mini-map (Phase 3.16.7): a radar centred on us and a full-town overview; opening the
+  // overview releases held keys, touches and the mouse, closing it hands them back.
+  const minimap = new MiniMap(app, miniStore, {
+    onOpen: () => {
+      input.keyboard.releaseAll();
+      input.touch.reset();
+      if (mouse.locked) document.exitPointerLock();
+      hud.setLockHint(false);
+    },
+    onClose: () => {
+      input.keyboard.releaseAll();
+      hud.setLockHint(lockHintOn() && playing && !mouse.locked && !roundUi.resultsShown);
+      capture();
+    },
+  });
+  minimap.setWorld(buildStaticMap(town.collision, town.surfaces, { minX: town.heightfield.minX, minZ: town.heightfield.minZ, maxX: town.heightfield.maxX, maxZ: town.heightfield.maxZ }));
+  minimap.available = () => playing && !welcome.visible && !roundUi.resultsShown && !settingsSheet.visible;
+  /** Power-ups lying in the town with their places, for the map (the same synchronized state as the 3D ones). */
+  const miniPowerups = new Map<number, { kind: string; x: number; z: number }>();
+  const miniSelf = { x: 0, z: 0, yaw: 0 };
+  const miniSources: MapSources = {
+    self: null,
+    myTeam: null,
+    forEachPlayer: (visit) => remotes.forEachMarker(visit),
+    radar: new Map(),
+    powerups: miniPowerups,
+    now: 0,
+  };
   input.onTouchUiChange = (on) => {
     app.classList.toggle('touch-ui', on);
     hud.setLockHint(lockHintOn() && playing && !mouse.locked && !roundUi.resultsShown);
@@ -639,7 +672,7 @@ async function start(): Promise<void> {
     onRemoteRespawn: (_id, x, z) => audio.respawn({ x, y: town.heightfield.sample(x, z), z }, false),
     onRemoteSwing: (id) => {
       const blaster = remotes.hasAbility(id, 3, performance.now() / 1000);
-      const primary = remotes.kitOf(id)?.primary ?? 'axe';
+      const primary = remotes.kitOf(id)?.primary ?? 'energy-pulse';
       audio.remoteSwing(() => remotes.positionOf(id), blaster, primary);
       if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, remotes.stateOf(id)));
     },
@@ -650,7 +683,27 @@ async function start(): Promise<void> {
       if (!k) return;
       hud.snowToast(ms > 0 ? `${SPECIALS[k].name} ready in ${Math.ceil(ms / 1000)} s` : `Can't ${k === 'teleport' ? 'teleport there' : 'stomp now'}`, true);
     },
-    onPowerupsReset: (list) => collectibles.sync(list),
+    // Infection (Phase 3.17): the server converted someone. Everything about the new role is already in
+    // the network layer (team, look, kit, roster, radar); this shows it: the swapped species with a short
+    // squash-and-pop, a green burst, one sound, and the line in the feed.
+    onConverted: (id, by, mine) => {
+      const p = mine ? state.position : remotes.positionOf(id);
+      if (mine) {
+        applyTeam(net.you?.look);
+        character.convertPop();
+        hud.snowToast('You joined the infected!');
+        hud.feed(`${nameOf(by)} infected you`, true);
+      } else {
+        hud.feed(by === net.you?.id ? `You infected ${nameOf(id)}! ★` : `${nameOf(by)} infected ${nameOf(id)}`, by === net.you?.id);
+      }
+      if (p) speciesFx.convert(p.x, p.y, p.z);
+      audio.convert(mine, p ? { x: p.x, y: p.y + 1, z: p.z } : null);
+    },
+    onPowerupsReset: (list) => {
+      collectibles.sync(list);
+      miniPowerups.clear();
+      for (const c of list) miniPowerups.set(c[0], { kind: c[1], x: c[2], z: c[4] });
+    },
     onSnowmenReset: (list) => christmas.snowmen.reset(list),
     onSnowman: (id, elapsedMs) => void christmas.snowmen.knock(id, elapsedMs),
     // Snowballs (Phase 3.10).
@@ -674,10 +727,14 @@ async function start(): Promise<void> {
       if (mine) hud.snowToast('Snowballs refilled!');
       audio.refill(mine, s);
     },
-    onPowerupSpawned: (c) => collectibles.add(c),
+    onPowerupSpawned: (c) => {
+      collectibles.add(c);
+      miniPowerups.set(c[0], { kind: c[1], x: c[2], z: c[4] });
+    },
     onPowerupTaken: (id, was, by, ability, durationMs) => {
       // Heard at the pickup spot (the taker's interpolated position can still lag behind).
       const spot = collectibles.list.get(id);
+      miniPowerups.delete(id);
       collectibles.collect(id, performance.now() / 1000);
       audio.powerup(ability, was, by === net.you?.id, spot ? { x: spot.x, y: spot.y, z: spot.z } : remotes.positionOf(by));
       const name = POWERUP_NAMES[ability];
@@ -946,6 +1003,7 @@ async function start(): Promise<void> {
     state.special = null;
     state.specialTime = NO_SWING;
     specialWasCooling = false;
+    net.clearRadar(); // a team change: the opponents' pings no longer apply (Phase 3.16.7)
   };
   let specialWasCooling = false;
   /**
@@ -1142,7 +1200,7 @@ async function start(): Promise<void> {
     const game = net.game;
     const customizing = welcome.editing;
     const waiting = frozen();
-    controller.enabled = playing && !game.down && !customizing && !waiting;
+    controller.enabled = playing && !game.down && !customizing && !waiting && !minimap.expanded;
     state.down = game.down;
     state.protectTime = Math.max(0, game.protectUntil - now);
     // Power-ups (server-timed): the controller eases into and out of the speed boost itself.
@@ -1238,19 +1296,29 @@ async function start(): Promise<void> {
     }
     // Rounds (Phase 3.15): time left, countdown, warnings, score and place.
     const myTeam = teamNow();
-    roundUi.update(cpuStart, net.status === 'connected' ? (net.me ?? null) : null, roundScores, net.count, myTeam && net.teamScores ? { scores: net.teamScores, mine: myTeam } : null);
+    // Infection (Phase 3.17): the status (survivors, infected, our role) replaces the team scores.
+    const infectionOn = !!myTeam && rooms.room?.mode === 'infection';
+    roundUi.update(
+      cpuStart, net.status === 'connected' ? (net.me ?? null) : null, roundScores, net.count,
+      myTeam && !infectionOn && net.teamScores ? { scores: net.teamScores, mine: myTeam } : null,
+      infectionOn && net.infection ? { ...net.infection, mine: myTeam } : null,
+    );
     // Species abilities (Phase 3.16): team, primary and special with cooldowns; a chime when Q is ready.
     const specialLeft = net.specialLeft(now);
-    hud.setKit(myTeam ? {
+    // Every mode (Phase 3.16.5): in Free-for-All the bar shows our species' abilities, no team.
+    const inGame = playing && !offlineExplore;
+    hud.setKit(inGame ? {
       team: myTeam,
+      species: myTeam ? TEAM_SPECIES[myTeam] : look.species,
       primary: kit.primary,
       special: kit.special,
       primaryLeft: abilityLeft[3] > 0 ? 0 : Math.max(0, controller.tuning.swingCooldown - state.swingTime),
       specialLeft,
       equipment: abilityLeft[3] > 0 ? 'blaster' : net.snow > 0 ? 'snowball' : null,
+      infection: infectionOn,
     } : null);
-    const cooling = !!myTeam && !!kit.special && specialLeft > 0;
-    if (specialWasCooling && !cooling && myTeam && !game.down) audio.specialReady();
+    const cooling = inGame && specialLeft > 0;
+    if (specialWasCooling && !cooling && inGame && !game.down) audio.specialReady();
     specialWasCooling = cooling;
     // The results card frees the cursor for its buttons; after it, "Click to play" again.
     const results = roundUi.resultsShown;
@@ -1265,7 +1333,7 @@ async function start(): Promise<void> {
     // Pause menu while the cursor is free (desktop) or opened from the room button (or the touch
     // pause button), and the Customize button, during the game.
     if (mouse.locked) menuForced = false;
-    const menu = playing && !welcome.visible && !resultsShown && ((lockHintOn() && !mouse.locked) || menuForced);
+    const menu = playing && !welcome.visible && !resultsShown && !minimap.expanded && ((lockHintOn() && !mouse.locked) || menuForced);
     if (menu !== escMenu.shown) {
       escMenu.shown = menu;
       escMenu.el.hidden = !menu;
@@ -1279,7 +1347,7 @@ async function start(): Promise<void> {
     }
     // Touch controls (Phase 3.16.2): up during the game when touch is the way of playing, away
     // under menus, the customization screen and the results (hiding them ends every touch).
-    const touchOn = input.touchUi && playing && !welcome.visible && !menu && !resultsShown && !settingsSheet.visible;
+    const touchOn = input.touchUi && playing && !welcome.visible && !menu && !resultsShown && !settingsSheet.visible && !minimap.expanded;
     input.touch.setActive(touchOn);
     if (touchOn) {
       // The buttons show what they do now; their DOM changes only when that changes.
@@ -1289,7 +1357,7 @@ async function start(): Promise<void> {
           : net.snow > 0 ? { kind: 'snowball', icon: '', label: 'Throw', badge: String(net.snow) }
             : { kind: 'ability', icon: ABILITY_ICON[kit.primary], label: PRIMARIES[kit.primary].name, badge: null },
       );
-      input.touch.setSpecial(myTeam && kit.special ? {
+      input.touch.setSpecial(inGame && kit.special ? {
         icon: ABILITY_ICON[kit.special],
         label: SPECIALS[kit.special].name,
         cd: Math.min(1, specialLeft / (SPECIALS[kit.special].cooldownMs / 1000)),
@@ -1309,6 +1377,15 @@ async function start(): Promise<void> {
       rotateHint.shown = rotate;
       rotateHint.el.hidden = !rotate;
     }
+    // Mini-map (Phase 3.16.7): radar pings only live during the round's play phase; then one redraw
+    // at its own rate (nothing at all while it is hidden).
+    if (waiting && net.radar.size) net.clearRadar();
+    miniSelf.x = state.position.x; miniSelf.z = state.position.z; miniSelf.yaw = state.yaw;
+    miniSources.self = miniSelf;
+    miniSources.myTeam = myTeam;
+    (miniSources as { radar: MapSources['radar'] }).radar = net.radar;
+    miniSources.now = now;
+    minimap.update(miniSources, playing && !welcome.visible && !resultsShown && !settingsSheet.visible);
     const showBoard = playing && !welcome.visible && input.scoreboardHeld;
     if (showBoard !== scoreboardShown) {
       scoreboardShown = showBoard;
@@ -1320,7 +1397,8 @@ async function start(): Promise<void> {
       hud.renderScoreboard(
         [...net.roster.values()].map((r) => ({ ...r, swatch: bodySwatch(r.body) })),
         net.you?.id ?? null,
-        teamNow() ? net.teamScores ?? [0, 0] : null,
+        infectionOn && net.infection ? [net.infection.survivors, net.infection.infected] : teamNow() ? net.teamScores ?? [0, 0] : null,
+        infectionOn,
       );
     }
 
@@ -1377,6 +1455,7 @@ async function start(): Promise<void> {
       team: net.team,
       kit: net.kit,
       teamScores: net.teamScores,
+      infection: net.infection,
       specialLeft: net.specialLeft(),
       swingCooldown: controller.tuning.swingCooldown,
       state: { primary: state.primary, special: state.special, specialTime: state.specialTime, swingTime: state.swingTime },
@@ -1430,6 +1509,16 @@ async function start(): Promise<void> {
         safe: { top: css.getPropertyValue('--sat').trim(), right: css.getPropertyValue('--sar').trim(), bottom: css.getPropertyValue('--sab').trim(), left: css.getPropertyValue('--sal').trim() },
       };
     },
+    /** Mini-map (Phase 3.16.7): what it shows now, the raw radar pings, and ways to drive it in tests. */
+    minimap: () => minimap.describe(),
+    minimapOpen: () => minimap.open(),
+    minimapClose: () => minimap.close(true),
+    minimapSettings: (patch?: { shown?: boolean; key?: string }) => {
+      if (patch) miniStore.update(patch);
+      return { ...miniStore.settings };
+    },
+    minimapPoint: (x: number, y: number) => minimap.fullPointToWorld(x, y),
+    radar: () => [...net.radar].map(([id, r]) => ({ id, x: r.x, z: r.z, age: performance.now() / 1000 - r.at })),
     /** The character policy (Phase 3.16.1) of a mode: choose / team / assigned. */
     characterPolicy: (id: keyof typeof MODES) => characterPolicy(MODES[id]),
     /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
@@ -1547,6 +1636,25 @@ async function start(): Promise<void> {
       const d = SOUNDS[id];
       return audio.engine.spatial(x, y, z, d.ref, d.range, { gain: 0, pan: 0, dist: 0 });
     },
+    /** The mix of one local footstep (gain, rate) of a species, walking or sprinting (Phase 3.16.6). */
+    stepMix: (species: SpeciesId, sprint: boolean) => stepMix(species, { sprint, foot: 0, speed: sprint ? 6.5 : 4.2, weight: 1 }, true),
+    /** Plays eight steps of a species on a surface at the walking or sprinting cadence (the soundboard's). */
+    previewSteps: (species: SpeciesId, surface: StepSurface, sprint: boolean, count = 8) => audio.previewSteps(species, surface, sprint, count),
+    /** Level, length and frequency content of a rendered sound (analysis.ts, loaded on demand). */
+    analyzeSound: async (id: SoundId) => (await import('./audio/analysis')).analyze(await audio.engine.variantsOf(id)),
+    /** RMS (dBFS) of the music loop playing now (before its channel volume), for comparing levels with the effects. */
+    musicLevel: () => {
+      const b = audio.music.playingBuffer;
+      if (!b) return { rmsDb: -99, seconds: 0 };
+      let sum = 0, n = 0;
+      for (let c = 0; c < b.numberOfChannels; c++) {
+        const d = b.getChannelData(c);
+        for (let i = 0; i < d.length; i += 7) { sum += d[i] * d[i]; n++; }
+      }
+      return { rmsDb: Math.round(20 * Math.log10(Math.sqrt(sum / Math.max(1, n)) + 1e-9) * 10) / 10, seconds: b.duration };
+    },
+    /** Sounds playing now, by id. */
+    voicesBy: () => audio.engine.activeBy(),
     /** Footstep surface at (x, z), standing at height y (default: the ground). */
     surfaceAt: (x: number, z: number, y?: number) => audio.surfaceAt(x, y ?? town.heightfield.sample(x, z), z),
     surfaceCounts: () => ({ ...town.surfaces.counts }),

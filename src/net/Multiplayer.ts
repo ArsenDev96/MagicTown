@@ -1,6 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { RESPAWN_POINTS } from '../../shared/respawn-points';
-import { SPECIALS, SPECIES_ABILITIES, TEAM_SPECIES, isSpecialId, isTeamId, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
+import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
@@ -13,6 +13,8 @@ import {
   type MoveMessage,
   type PlayerId,
   type PlayerInfo,
+  type RadarMessage,
+  RADAR_REVEAL_MS,
   type ServerToClientEvents,
   type SnowHitMessage,
   type SnowmanMessage,
@@ -77,6 +79,11 @@ export interface MultiplayerHooks {
    * no (our cooldown is corrected already).
    */
   onSpecial?(msg: UsedMessage, mine: boolean): void;
+  /**
+   * Infection (Phase 3.17): player `id` was converted into a zombie by `by` (the server said so,
+   * once per player). `mine`: it is us. The team, look, roster and radar are already updated.
+   */
+  onConverted?(id: PlayerId, by: PlayerId, mine: boolean): void;
   onSpecialRefused?(readyInMs: number): void;
 }
 
@@ -169,8 +176,17 @@ export class Multiplayer {
    */
   teamScores: [number, number] | null = null;
   specialReadyAt = 0;
+  /** Infection (Phase 3.17): survivors and infected as the server counts them (null in other modes). */
+  infection: { survivors: number; infected: number } | null = null;
   /** Our special-ability use counter (the server ignores repeats). */
   private specialSeq = 0;
+  /**
+   * Radar (Phase 3.16.7): where each opponent last took an accepted offensive action, as the server
+   * said (id → x, z and the local time of the action, s). Only ever filled by the server's radar:ping
+   * (and world:init after a reconnect); it is forgotten with the world, the round's play phase and on
+   * any team change, and the mini-map only shows entries younger than RADAR_REVEAL_MS.
+   */
+  readonly radar = new Map<PlayerId, { x: number; z: number; at: number }>();
   /** Our saved look of each species (Phase 3.16), sent in the handshake: a team mode uses the team's one. */
   private savedLooks: [Look, Look] | null = null;
   /** The latest snowball hit, so the knockout that follows it can say "with a snowball". */
@@ -247,6 +263,9 @@ export class Multiplayer {
       const ts = msg.teamScores;
       this.teamScores = Array.isArray(ts) && ts.length === 2 ? [ts[0], ts[1]] : null;
       this.specialReadyAt = t + Math.max(0, msg.you.special ?? 0) / 1000;
+      this.radar.clear();
+      if (Array.isArray(msg.radar)) for (const m of msg.radar) this.noteRadar(m, t);
+      this.setInfection(msg.infection);
       this.hooks.onWelcome(msg.you, !this.joined);
       this.joined = true;
       this.force = true; // publish our real position right away
@@ -269,6 +288,7 @@ export class Multiplayer {
     socket.on('player:left', (id) => {
       this.stats.received++;
       this.remotes.remove(id);
+      this.radar.delete(id);
       if (this.roster.delete(id)) this.rosterVersion++;
     });
     socket.on('player:ko', (m) => {
@@ -385,6 +405,44 @@ export class Multiplayer {
       }
       this.hooks.onSpecial?.(m, mine);
     });
+    socket.on('player:converted', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 5) return;
+      const [id, by, wire, survivors, infected] = m;
+      const look = parseLook(wire);
+      if (typeof id !== 'number' || !look) return;
+      this.setInfection([survivors, infected]);
+      const mine = id === this.you?.id;
+      const r = this.roster.get(id);
+      if (r) {
+        r.team = 'zombies';
+        r.body = look.body;
+      }
+      const by2 = this.roster.get(by);
+      if (by2) by2.ko++;
+      this.rosterVersion++;
+      if (mine && this.you) {
+        // Our new role: the zombie's team, look and kit, a fresh special, nothing left of the alien's equipment.
+        this.you.team = 'zombies';
+        this.you.look = wire;
+        this.specialReadyAt = 0;
+        this.abilities.until.fill(0);
+        this.snow = 0;
+        this.radar.clear(); // our opponents are the aliens now
+      } else {
+        this.remotes.convert(id, look); // team, look and label; a stale ping of theirs goes
+        this.radar.delete(id);
+      }
+      this.hooks.onConverted?.(id, by, mine);
+    });
+    socket.on('infection:count', (m) => {
+      this.stats.received++;
+      this.setInfection(m);
+    });
+    socket.on('radar:ping', (m) => {
+      this.stats.received++;
+      this.noteRadar(m, now());
+    });
     socket.on('ability:ready', (ms) => {
       this.stats.received++;
       if (typeof ms !== 'number' || !Number.isFinite(ms)) return;
@@ -495,6 +553,8 @@ export class Multiplayer {
     this.lastSnowHit = { victim: -1, at: 0 };
     this.teamScores = null;
     this.specialReadyAt = 0;
+    this.infection = null;
+    this.radar.clear();
     this.last.x = NaN; // the next game publishes our position at once
     if (was) {
       this.hooks.onPowerupsReset([]);
@@ -502,6 +562,25 @@ export class Multiplayer {
       this.hooks.onSnowballsReset?.([]);
     }
     this.setStatus(this.stopped ? 'offline' : 'connecting');
+  }
+
+  private setInfection(c: unknown): void {
+    if (Array.isArray(c) && c.length === 2 && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[0] >= 0 && c[1] >= 0) this.infection = { survivors: c[0], infected: c[1] };
+    else this.infection = null;
+  }
+
+  /** Keeps a radar ping (validated; never our own). */
+  private noteRadar(m: RadarMessage, t: number): void {
+    if (!Array.isArray(m) || m.length < 4) return;
+    const [id, x, z, ageMs] = m;
+    if (typeof id !== 'number' || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(ageMs) || id === this.you?.id) return;
+    if (ageMs >= RADAR_REVEAL_MS) return;
+    this.radar.set(id, { x, z, at: t - Math.max(0, ageMs) / 1000 });
+  }
+
+  /** Forgets every radar ping (the round stopped being played, or our team changed). */
+  clearRadar(): void {
+    this.radar.clear();
   }
 
   private handshake(): HandshakeAuth {
@@ -553,10 +632,12 @@ export class Multiplayer {
     return isTeamId(this.you?.team) ? this.you.team : null;
   }
 
-  /** Our abilities in this game: the team's species abilities, or the axe and no special. */
-  get kit(): { primary: PrimaryId; special: SpecialId | null } {
-    const team = this.team;
-    return team ? SPECIES_ABILITIES[TEAM_SPECIES[team]] : { primary: 'axe', special: null };
+  /**
+   * Our abilities (Phase 3.16.5): the team's species abilities in a team mode, otherwise those of the
+   * species we play (our own look): in every mode, offline too (the special needs the server).
+   */
+  get kit(): { primary: PrimaryId; special: SpecialId } {
+    return kitFor(this.team, this.look.species);
   }
 
   /** Seconds until our special ability is ready (0 = ready), and its full cooldown (s). */
@@ -565,8 +646,7 @@ export class Multiplayer {
   }
 
   specialCooldown(): number {
-    const k = this.kit.special;
-    return k ? SPECIALS[k].cooldownMs / 1000 : 0;
+    return SPECIALS[this.kit.special].cooldownMs / 1000;
   }
 
   /**

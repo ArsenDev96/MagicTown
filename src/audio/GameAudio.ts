@@ -9,7 +9,10 @@ import { Ambience, type AmbienceId } from './Ambience';
 import { AudioEngine } from './AudioEngine';
 import type { AudioSettingsStore } from './audioSettings';
 import { Music } from './Music';
+import { STEP_TUNING, StepTracker, type StepEvent } from './footsteps';
+import { stepId } from './footstepSounds';
 import { SOUNDS, type SoundId, type StepSurface } from './sounds';
+import type { SpeciesId } from '../../shared/cosmetics.ts';
 
 /** The sound of each primary ability (Phase 3.16). */
 const PRIMARY_SOUND: Record<PrimaryId, SoundId> = { axe: 'swing', 'energy-pulse': 'pulse', 'zombie-swipe': 'swipe' };
@@ -33,8 +36,18 @@ export interface AudioCharacter {
 
 /** Remote footsteps, jumps and landings farther than this (m) aren't even looked at. */
 const REMOTE_MOVE_RANGE = 24;
+/**
+ * Footstep mix (Phase 3.16.6). Our own steps are the reference (1.0); other players' are a little
+ * lower before distance (they are also panned, darkened and attenuated), so ours stay the clearest.
+ * Sprinting lands harder. Each species has its own base pitch.
+ */
+const STEP_LEVEL = { local: 1, remote: 0.85, sprint: 1.14 };
+const STEP_PITCH: Record<SpeciesId, number> = { alien: 1.03, zombie: 0.96 };
 /** Landings softer than this (m/s down) make no sound (stepping off a kerb). */
 const LAND_MIN_SPEED = 2.2;
+
+/** Footsteps are rendered first: the player's own species on the common surfaces, then the rest. */
+const STEP_FIRST: SoundId[] = (['alien', 'zombie'] as const).flatMap((sp) => (['asphalt', 'grass', 'snow', 'roof', 'gravel'] as const).map((su) => stepId(sp, su)));
 
 const PICKUP: Record<AbilityKind, SoundId> = {
   speed: 'pickup-speed',
@@ -43,16 +56,18 @@ const PICKUP: Record<AbilityKind, SoundId> = {
   flame: 'flame-get',
 };
 
-const STEP: Record<StepSurface, SoundId> = {
-  asphalt: 'step-asphalt',
-  grass: 'step-grass',
-  gravel: 'step-gravel',
-  snow: 'step-snow',
-  roof: 'step-roof',
-};
+/** Level and pitch of one footstep (the same for the game and the soundboard). */
+export function stepMix(species: SpeciesId, step: StepEvent, local: boolean): { gain: number; rate: number } {
+  return {
+    gain: (local ? STEP_LEVEL.local : STEP_LEVEL.remote) * (step.sprint ? STEP_LEVEL.sprint : 1) * step.weight,
+    // Sprinting steps are a little higher; the two feet differ by a hair.
+    rate: STEP_PITCH[species] * (step.sprint ? 1.05 : 1) * (step.foot === 0 ? 1 : 1.015),
+  };
+}
 
 interface Counters {
-  steps: number;
+  /** Footstep timing from the distance travelled (footsteps.ts); jumps and landings still use the animation's counters. */
+  tracker: StepTracker;
   jumps: number;
   landings: number;
   seen: number;
@@ -64,13 +79,15 @@ export class GameAudio {
   readonly ambience: Ambience;
   /** Christmas Town shown: snowy surfaces crunch. */
   private winter = false;
-  private readonly local: Counters = { steps: 0, jumps: 0, landings: 0, seen: 0 };
+  private readonly local: Counters = { tracker: new StepTracker(), jumps: 0, landings: 0, seen: 0 };
+  private lastClock = 0;
+  private dt = 0;
   private readonly remote = new Map<number, Counters>();
   private readonly abilitiesWas = [0, 0, 0, 0];
   private frame = 0;
   /** Footsteps played (local by surface, remote in total) and the last surface (tests). */
-  readonly steps: Record<StepSurface | 'remote', number> & { last: StepSurface | '' } = {
-    asphalt: 0, grass: 0, gravel: 0, snow: 0, roof: 0, remote: 0, last: '',
+  readonly steps: Record<StepSurface | 'remote' | 'alien' | 'zombie' | 'sprint', number> & { last: StepSurface | ''; lastSpecies: SpeciesId | ''; lastSprint: boolean } = {
+    asphalt: 0, grass: 0, gravel: 0, snow: 0, roof: 0, remote: 0, alien: 0, zombie: 0, sprint: 0, last: '', lastSpecies: '', lastSprint: false,
   };
 
   constructor(
@@ -94,7 +111,7 @@ export class GameAudio {
 
   /** Renders every effect in the background (footsteps first); call once the game is loaded. */
   prepare(): void {
-    void this.engine.prepareAll(['step-asphalt', 'step-grass', 'step-snow', 'step-roof', 'step-gravel', 'jump', 'land', 'land-snow', 'swing', 'toss', 'snow-puff', 'round-tick', 'round-go', 'pulse', 'swipe', 'teleport-out', 'teleport-in', 'stomp']);
+    void this.engine.prepareAll([...STEP_FIRST, 'jump', 'land', 'land-snow', 'swing', 'toss', 'snow-puff', 'round-tick', 'round-go', 'pulse', 'swipe', 'teleport-out', 'teleport-in', 'stomp']);
   }
 
   /** The look changed (Winter / Evening Mode): ambience and music crossfade to its preset. */
@@ -135,11 +152,19 @@ export class GameAudio {
     e.setListener(ear.x, ear.y, ear.z, lookYaw);
     const live = e.live;
     this.frame++;
+    // Time between frames (s), from the page's clock: a pause (hidden tab, lag spike) shows up as a
+    // long frame, which the footstep timing treats as a restart, never as steps to catch up.
+    const clock = performance.now() / 1000;
+    this.dt = this.lastClock === 0 ? 0 : clock - this.lastClock;
+    this.lastClock = clock;
 
     if (local) {
       if (this.local.seen === 0) {
         // First frame in the game: count from here.
-        Object.assign(this.local, { steps: local.character.steps, jumps: local.character.jumps, landings: local.character.landings });
+        Object.assign(this.local, { jumps: local.character.jumps, landings: local.character.landings });
+        this.local.tracker.reset();
+      } else if (this.local.seen < this.frame - 1) {
+        this.local.tracker.reset(); // we were out of the game for a while
       }
       this.local.seen = this.frame;
       this.character(local, this.local, true, live, abilities[1] > 0);
@@ -148,7 +173,7 @@ export class GameAudio {
       let k = this.remote.get(c.id);
       if (!k) {
         // First seen: start counting from here (nothing that happened before plays now).
-        k = { steps: c.character.steps, jumps: c.character.jumps, landings: c.character.landings, seen: this.frame };
+        k = { tracker: new StepTracker(), jumps: c.character.jumps, landings: c.character.landings, seen: this.frame };
         this.remote.set(c.id, k);
       }
       k.seen = this.frame;
@@ -175,25 +200,10 @@ export class GameAudio {
   /** Footsteps, jumps and landings of one character, from its animation's counters. */
   private character(c: AudioCharacter, k: Counters, local: boolean, play: boolean, superJump: boolean): void {
     const ch = c.character, s = c.state, p = s.position;
-    if (ch.steps !== k.steps) {
-      k.steps = ch.steps;
-      if (play) {
-        const surface = this.surfaceAt(p.x, p.y, p.z);
-        const speed = Math.hypot(s.velocity.x, s.velocity.z);
-        const sprint = speed > 5.2;
-        const ok = this.engine.play(STEP[surface], {
-          local, at: p, gain: sprint ? 1.25 : speed < 2.5 ? 0.7 : 1, rate: sprint ? 1.08 : 1,
-        });
-        if (ok) {
-          if (local) {
-            this.steps[surface]++;
-            this.steps.last = surface;
-          } else {
-            this.steps.remote++;
-          }
-        }
-      }
-    }
+    // Footsteps: from the ground distance travelled while standing on something (not in the air, not
+    // knocked out). The tracker is fed every frame, even when too far or muted, so it never stores up.
+    const step = k.tracker.update(p.x, p.z, !s.airborne && !s.down, this.dt);
+    if (step && play) this.footstep(c, step, local);
     if (ch.jumps !== k.jumps) {
       k.jumps = ch.jumps;
       if (play) this.engine.play(superJump || s.vy > 9 ? 'jump-super' : 'jump', { local, at: p });
@@ -204,6 +214,38 @@ export class GameAudio {
         const snow = this.surfaceAt(p.x, p.y, p.z) === 'snow';
         this.engine.play(snow ? 'land-snow' : 'land', { local, at: p, gain: Math.min(1.2, 0.5 + ch.landSpeed / 12) });
       }
+    }
+  }
+
+  /**
+   * Soundboard (Phase 3.16.6): `count` steps of a species on a surface, walking or sprinting, at the
+   * game's own cadence (STEP_TUNING strides at walking and sprinting speed) and mix, as the local player.
+   */
+  previewSteps(species: SpeciesId, surface: StepSurface, sprint: boolean, count = 8): void {
+    const speed = sprint ? 6.5 : 4.2;
+    const gap = (sprint ? STEP_TUNING.sprintStride : STEP_TUNING.walkStride) / speed;
+    for (let i = 0; i < count; i++) {
+      const step: StepEvent = { sprint, foot: i % 2 === 0 ? 1 : 0, speed, weight: 1 };
+      this.engine.play(stepId(species, surface), { local: true, delay: i * gap, ...stepMix(species, step, true) });
+    }
+  }
+
+  /** One footstep: the sound of this species on this surface, from where the feet are. */
+  private footstep(c: AudioCharacter, step: StepEvent, local: boolean): void {
+    const p = c.state.position;
+    const species = c.character.species;
+    const surface = this.surfaceAt(p.x, p.y, p.z);
+    const ok = this.engine.play(stepId(species, surface), { local, at: p, ...stepMix(species, step, local) });
+    if (!ok) return;
+    if (local) {
+      this.steps[surface]++;
+      this.steps.last = surface;
+      this.steps.lastSpecies = species;
+      this.steps.lastSprint = step.sprint;
+      this.steps[species]++;
+      if (step.sprint) this.steps.sprint++;
+    } else {
+      this.steps.remote++;
     }
   }
 
@@ -230,6 +272,12 @@ export class GameAudio {
     } else {
       this.engine.play('stomp', mine ? { local: true } : { at: from });
     }
+  }
+
+  /** Infection (Phase 3.17): a player became a zombie: one brief sound, ours or positional. Voices are limited (the sound's own cap). */
+  convert(mine: boolean, at: { x: number; y: number; z: number } | null): void {
+    if (mine) this.engine.play('convert', { local: true });
+    else if (at) this.engine.play('convert', { at });
   }
 
   /** Our special ability is ready again. */

@@ -4,6 +4,7 @@ import type { DeviceInfo } from '../core/device';
 import { QUALITY_MODES, type QualityMode } from '../core/quality';
 import { AudioSettingsPanel } from './AudioSettingsPanel';
 import type { DisplayUi } from './DisplayUi';
+import { keyLabel, validMapKey, type MiniMapSettingsStore } from './minimap/miniMapSettings';
 
 export interface SettingsSheetHooks {
   /** The graphics choice now and a short description of what Auto picked. */
@@ -34,6 +35,7 @@ export class SettingsSheet {
     audio: AudioSettingsStore,
     device: DeviceInfo,
     display: DisplayUi,
+    minimap?: MiniMapSettingsStore,
   ) {
     const root = this.root;
     root.id = 'settings';
@@ -63,6 +65,14 @@ export class SettingsSheet {
             <label class="st-slider"><span>Camera sensitivity</span><input type="range" id="st-sens" step="0.05" /><output id="st-sens-v"></output></label>
             <label class="st-slider"><span>Joystick dead zone</span><input type="range" id="st-dead" step="0.01" /><output id="st-dead-v"></output></label>
             <p class="st-note">Left side of the screen: move. Right side: drag to turn the camera. Buttons on the right: attack, special, jump, sprint and interact.</p>
+          </section>
+          <section class="st-sec" aria-labelledby="st-map">
+            <h3 id="st-map">Mini-map</h3>
+            <div class="st-row">
+              <label class="st-check"><input type="checkbox" id="st-minimap" /> Show the mini-map</label>
+              <button type="button" id="st-mapkey" class="cz-btn" title="Choose the key that opens the full map">Full map key: <b id="st-mapkey-v">N</b></button>
+            </div>
+            <p class="st-note" id="st-mapnote">Tap or click the mini-map (or press its key) for the full town map. Opponents only show for 3 seconds where they attacked.</p>
           </section>
           <section class="st-sec" aria-labelledby="st-disp">
             <h3 id="st-disp">Display</h3>
@@ -135,6 +145,8 @@ export class SettingsSheet {
       row.prepend(fs);
       display.bindButton(fs);
     }
+    if (minimap) this.bindMiniMap(minimap);
+    else root.querySelector('#st-map')!.closest('section')!.remove();
     const panel = new AudioSettingsPanel(root.querySelector('#st-audio')!, null, audio);
     panel.setOpen(true);
 
@@ -149,6 +161,46 @@ export class SettingsSheet {
         e.stopPropagation();
         this.close();
       }
+    }, true);
+  }
+
+  /** The mini-map's two settings (Phase 3.16.7): shown or hidden, and the key of the full map (the next key pressed). */
+  private bindMiniMap(store: MiniMapSettingsStore): void {
+    const box = this.root.querySelector<HTMLInputElement>('#st-minimap')!;
+    const btn = this.root.querySelector<HTMLButtonElement>('#st-mapkey')!;
+    const val = this.root.querySelector<HTMLElement>('#st-mapkey-v')!;
+    const note = this.root.querySelector<HTMLElement>('#st-mapnote')!;
+    const base = note.textContent ?? '';
+    let waiting = false;
+    const stop = () => {
+      waiting = false;
+      btn.classList.remove('waiting');
+      val.textContent = keyLabel(store.settings.key);
+    };
+    store.subscribe((s) => {
+      box.checked = s.shown;
+      if (!waiting) val.textContent = keyLabel(s.key);
+    });
+    box.addEventListener('change', () => store.update({ shown: box.checked }));
+    btn.addEventListener('click', () => {
+      waiting = true;
+      btn.classList.add('waiting');
+      val.textContent = 'press a key…';
+      note.textContent = 'Press a letter or number key that the game does not use. Esc cancels.';
+    });
+    document.addEventListener('keydown', (e) => {
+      if (!waiting) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') note.textContent = base;
+      else if (validMapKey(e.code)) {
+        store.update({ key: e.code });
+        note.textContent = base;
+      } else {
+        note.textContent = `${keyLabel(e.code)} is already used by the game. Pick another key.`;
+        return;
+      }
+      stop();
     }, true);
   }
 

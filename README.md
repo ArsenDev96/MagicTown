@@ -1,4 +1,4 @@
-# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds, 3.16 Aliens vs. Zombies team mode and species abilities, 3.16.1–3.16.2 player entry flow and mobile support, 3.16.3 immersive mobile display, 3.16.4 seamless mobile browser experience)
+# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds, 3.16 Aliens vs. Zombies team mode and species abilities, 3.16.1–3.16.2 player entry flow and mobile support, 3.16.3 immersive mobile display, 3.16.4 seamless mobile browser experience, 3.16.5–3.16.6 species abilities in every mode and better movement audio, 3.16.7 tactical mini-map, 3.17 Infection mode)
 
 A lightweight 3D browser experience: play as a one-eyed alien or a friendly zombie in an existing
 low-poly town with a third-person camera. Players meet in rooms: one creates a room in the
@@ -101,8 +101,8 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 | `Esc` | Release the mouse and show the pause menu: **Back to the game** / **Customize character** / **Leave room**; the host also has **End game: everyone back to the lobby** |
 | **Room ABCDE** (top right) | Show the pause menu with the room actions (also on touch screens) |
 | `C` (or **Customize**, top right) | Change your appearance during the game (**⇄ Change species** switches species); **Apply** shows it to everyone, **Cancel** / `Esc` keeps the old one |
-| Left click (captured) | Swing the axe; hitting a player in front of you tags them. In Aliens vs. Zombies: **Energy Pulse** (aliens) or **Zombie Swipe** (zombies). With a Flame Blaster: puff the flame. Carrying snowballs: throw one |
-| `Q` | Aliens vs. Zombies only: **Teleport** (aliens, a short hop where the camera looks; 6 s cooldown) or **Zombie Stomp** (zombies, a ground ring that tags nearby opponents; 8 s cooldown) |
+| Left click (captured) | Your species' primary ability (Phase 3.16.5, every mode): **Energy Pulse** (aliens) or **Zombie Swipe** (zombies); hitting a player in front of you tags them. The woodcutter axe is gone. With a Flame Blaster: puff the flame. Carrying snowballs: throw one |
+| `Q` | Your species' special ability (every mode since Phase 3.16.5): **Teleport** (aliens, a short hop where the camera looks; 6 s cooldown) or **Zombie Stomp** (zombies, a ground ring that tags nearby opponents; 8 s cooldown) |
 | `E` near a snow pile / supply crate | Refill to 5 snowballs (or click/tap the prompt) |
 | Hold `Tab` | Scoreboard |
 | Touch a floating power-up | Collect it (Speed Boost, Super Jump, Protection Shield or Mystery Box) |
@@ -111,6 +111,7 @@ If no map loads, the app shows a "Town model missing" message instead of a subst
 | Fullscreen (Phases 3.16.3–3.16.4) | Automatic on phones and tablets whose browser has it (Android, iPad): the entry card's Play tap also goes fullscreen, once. Leave it any way (back gesture, Esc) and it isn't asked for again in that tab. Optional **Fullscreen** toggle in **Settings** wherever the browser has it (not iPhone Safari, which keeps its bars) |
 | `F` | Toggle FPS / rendering stats |
 | `M` (or 🔊, top right) | Mute / unmute all sound |
+| `N` (configurable) or click / tap the mini-map | Full town map (Esc, `N` or Close to leave it) |
 | **Audio** (welcome screen) / **Audio settings** (pause menu) | Master, effects, music and ambience volumes, Mute all, Restore defaults (remembered) |
 | `H` | Hide / show the controls help |
 
@@ -4947,6 +4948,139 @@ The 3.16.3 screenshots of the removed UI (`12-install-tip`, `14-fullscreen-offer
 - **No orientation lock.** Fullscreen doesn't lock landscape; portrait stays playable, with the
   rotate suggestion.
 
+## Phase 3.16.5–3.16.6 — species abilities in every mode and better movement audio
+
+### Species abilities in every mode
+
+The default axe is gone from normal play. `kitFor(team, species)` in `shared/abilities.ts` is the single source of the kit, used by the server (`server/world.ts`) and both clients:
+
+| Mode | Alien | Zombie |
+|---|---|---|
+| Free-for-All | Energy Pulse + Teleport | Swipe + Stomp |
+| Aliens vs. Zombies | the same; the team fixes the species | the same |
+
+- In Free-for-All the species decides the kit and the look, **not** a team: same-species players are opponents, and individual scoring, respawn, timers, rankings and rematches are unchanged. Team rules apply only in Aliens vs. Zombies.
+- Changing species in a Free-for-All round swaps the kit (the server re-derives it from the new look; the special cooldown resets if the special changes; it can lag up to 1 s by the look rate limit).
+- Equipment priority is unchanged (Flame Blaster, then snowballs, then the primary). When the blaster expires or the snowballs run out, the species primary is restored (an orb in hand for the Energy Pulse), never an axe. Shield, speed boost, super jump and mystery boxes are untouched.
+- The axe model is removed from `PlayerCharacter`; the `'axe'` id stays in the shared definitions only for the Flame Blaster pace. Respawn, rematch, reconnect and equipment changes never bring it back (`ffa-species.mjs` checks the scene).
+- HUD: Free-for-All shows "You are an Alien/a Zombie", the primary, the special with its cooldown and the temporary equipment. On phones the existing touch buttons show the species special and primary labels and icons automatically.
+
+### Movement audio
+
+**Diagnosis** (old build measured against the new one): the old steps were short low thuds with most energy below 200 Hz, which phone speakers do not reproduce, plus a low-level, near-identical 5-sound set, cadence tied to the 0.55 m animation stride (too many steps per second and bursts after lag), no per-species identity, and no voice limit for steps (many players could fill the voice pool). Volume was only part of it.
+
+**Design** (`src/audio/footstepSounds.ts`, `footsteps.ts`, `analysis.ts`):
+- Every step is an original procedural buffer, rendered once and cached: a contact tick, a body thud with a harmonic above 200 Hz so small speakers play it, a soft weight cushion, a surface texture and a soft saturator. Each step has several variants with per-layer random pitch, level and timing, and consecutive steps differ.
+- Alien: lighter and quicker, a tiny rising blip. Zombie: heavier and softer, a second flop and a scuff (clumsy). Both remain footsteps; neither is louder than the abilities.
+- Surfaces (from the existing `SurfaceMap`, no new collision queries): asphalt/pavement, grass, gravel, snow and roof/solid objects.
+- Timing is by distance travelled in a pure `StepTracker`: walk stride 1.25 m, sprint stride 1.55 m (sprint switches on above 5.4 m/s, off below 4.9). It stops when still, never steps in the air, makes nothing when pushing against a wall, is frame-rate independent (15–240 fps) and resets after lag, a tab switch or a teleport (at most one step per frame). Physics are unchanged.
+- Remote steps are spatial, 15% quieter than the local player's, darkened with distance (a low-pass), culled beyond their range and limited to 8 simultaneous step voices (`group: 'steps'`). No network traffic is added: remote steps come from the positions already received.
+- Mixing: steps sit below the abilities and above the ambience, under the existing master, effects and music settings and mute; no clipping.
+
+**Manual audio review:** open the game with `?soundboard`, enter the game, then use the "Movement" section: 20 buttons, `<species> walk|sprint · <surface>`. Compare walk against sprint, alien against zombie and the surfaces without starting a round. Also `window.koreez.previewSteps(species, surface, sprint)` and `window.koreez.stepMix(...)`.
+
+### Tests and performance
+
+New: `ffa-species.mjs`, `footsteps.mjs`, `movement-audio.mjs` (47 checks). Updated: `audio.mjs` (the intermittent sprint check, which depended on a wall-clock window against the animation, was replaced by steady-run median intervals, sprint-flag counters and `stepMix` determinism), `team-mode.mjs` (the old Free-for-All axe assertions), `snowballs.mjs` (restore to the orb), `mobile.mjs` (Free-for-All shows the species kit). See `tools/tests/README.md` for results.
+
+Performance (Low quality, 8 bots circling, Chrome): CPU per frame 2.53 → 3.03 ms, frame 18.8 → 16.7 ms, one-time render time 1.2 → 1.4 s, sound buffers 6.9 → 7.5 MB (54 buffers), peak voices 15 → 9, heap 68 → 56 MB. Adaptive graphics are unchanged.
+
+Limitations: surfaces are only as accurate as the `SurfaceMap`; audio cadence is deliberately not locked to the 0.55 m animation stride (the animation and sound can drift slightly); the offline explore mode has no special without a server; the snowball E-refill timing race and the unrelated historical failures documented earlier remain (in this run `snowballs.mjs` passed 48/48 on a rerun after one 'swapping' timing miss; the mobile lobby-layout check also failed once and passed on rerun).
+
+## Phase 3.16.7 — tactical mini-map
+
+A circular radar in the corner of the screen and a full-town overview behind it, on desktop and
+phones, in every mode. Canvas 2D only: the 3D scene is never drawn a second time and no map service
+is used.
+
+**What it shows.**
+
+| Marker | Shown | Look |
+|---|---|---|
+| You | always | white arrow pointing the way the character faces; the map is **north-up** (north = the way the spawn faces) and always centred on you |
+| Team mates | always, wherever they are, while they are in the game (pinned to the rim when out of view; a knocked-out one is faded; a player who left is gone) | green dot with a small facing tick, the same for both species |
+| Opponents | **never by position**; only as a ping (below) | red dot with an expanding ring, fading out |
+| Power-ups | while they lie in the town and inside the view | the same icons as in the game (shield, speed, jump, flame, mystery); removed when collected, back when the replacement spawns |
+
+**Opponent pings.** Walking, sprinting, jumping, collecting power-ups and Teleport never show an
+opponent. The server shows one only when it **accepts an offensive action**, hit or miss:
+
+- the alien Energy Pulse and the Zombie Swipe (the species' primary), a Flame Blaster puff, a snowball throw, and the Zombie Stomp (when it starts).
+
+The marker appears at the place of the action for **3 seconds** (full strength for 1.2 s, with a
+ring that expands during the first second, then a smooth fade) and **does not follow the opponent**.
+Another accepted action moves it and restarts the 3 seconds. Refused actions send nothing: a
+cooldown-blocked swing or special, a repeated or malformed message, a throw with no snowballs, an
+action while knocked out, before the start or after the end of the round.
+
+**Rules by mode.** Free-for-All: everyone else is an opponent (species decides nothing), so a
+same-species player is revealed like any other. Aliens vs. Zombies: team mates always, opponents by
+ping. Teams are read live (`relationOf` in `src/ui/minimap/mapModel.ts` on the page, `opponents()` in
+`server/world.ts`), so a team that changes during a game (the later Infection mode) needs no special case
+(Infection, Phase 3.17, relies on exactly this).
+
+**Protocol.** One small server → client event, `radar:ping` = `[player id, x, z, ageMs]` (`RadarMessage`
+in `shared/protocol.ts`), sent **only to the actor's opponents** in the actor's world (a per-socket send,
+about 20 bytes, only when an offensive action is accepted). The position is the server's own last
+accepted one for the actor; a client can not send a reveal (the server has no such handler). `world:init`
+carries the pings still showing (`radar`, with their ages) so a reconnect inside the 3 seconds keeps
+them. The page times them with the age it was told, on its own clock. Pings are forgotten when the
+world is left, when the round stops being played (results, the next round's start), when the player leaves or
+joins a room, when the player's team changes, and for a player who leaves. They are never carried between rooms or
+rounds: every round has its own world and Socket.IO channel.
+
+**Visibility policy is not anti-cheat.** The map only decides what an honest page draws. The server
+still replicates every player's position to every page (`player:moved`), so a modified client can read
+opponents' positions regardless of this map. Hiding them from the network would be a networking
+redesign (area-of-interest filtering), outside this phase.
+
+**Full map.** Click or tap the mini-map, or press **N** (configurable, see below). It shows the whole
+town with the same markers and the same rules, a clear **Close** button (also Esc, the key again, or a click
+outside the card), and a short legend. Opening it releases held keys, touches and the mouse, switches the
+movement controls off (so the character stands still, still in the game and still tagable: **the server
+keeps running**) and keeps the pause menu away; closing hands the controls back and recaptures the mouse on a desktop. It is also closed by leaving the game and by the results card.
+
+**Settings.** Settings → Mini-map: *Show the mini-map* (the full map still opens with its key) and
+*Full map key*: press a letter or digit key the game does not use (the game's own keys are refused: W A S D, Q E C F H M, Tab, Space, Esc,
+Shift...). Saved on the device (`avz.minimap.v1`). The help panel shows the current key.
+
+**Layout.** About 168 px on desktop (top right, under the status bar); 100 px on landscape phones, 84 px on small or
+portrait phones (top right inside the safe area; in portrait below the round bar). On touch screens the team tag
+moves to the left of the map. A press on the map never reaches the game (no camera drag, no mouse
+capture, no swing). It overlaps none of the round bar, status bar, team tag, power-up timers, cooldown/special/primary/jump/sprint/interact
+buttons, pause and scoreboard buttons or the joystick (checked in `minimap.mjs` at 1280×720, 844×390, 667×320, 390×844 and 360×640).
+
+**How it is drawn.** `src/ui/minimap/staticMap.ts` paints the town **once at load** (about 3 ms) into one
+960×840 canvas (3 px/m, 3.2 MB): roads from the surface map's asphalt nodes, the 31 roofed collision boxes as
+buildings (the 5 largest brighter), and the walkable boundary. The compact map crops it each update;
+the full map scales it. Markers are redrawn at 12 Hz (`MAP_RATE_HZ`) with pooled marker records
+(no per-update allocation) and nothing at all is drawn or computed while the map is hidden. The model
+(`src/ui/minimap/mapModel.ts`) has no DOM and is tested directly.
+
+**Debug hooks** (`window.koreez`): `minimap()` (what is shown: markers with world and map positions, alpha and age, size, rect, draw cost),
+`radar()` (the raw pings), `minimapOpen()`, `minimapClose()`, `minimapSettings(patch?)`, `minimapPoint(x, y)`.
+
+**Tests** (production build, Low): `minimap.mjs` **153/153**, covering the model, the server's rules with raw clients, and the page. The
+regression suites were run too: `team-mode.mjs` 153/153, `rounds.mjs` 149/149, `species.mjs` 34/34, `mobile.mjs` 144/144 and
+`ffa-species.mjs` 72/72 (it failed one check once, "Zed tags Anna with the Swipe: knocked out", and passed
+72/72 on the rerun; that suite runs on a server with 46 random power-ups, and a shield picked up on the way is the likely cause). The
+documented snowball timing race and the historical `snowmen` / `atmosphere` failures are unchanged. `npm run build` passes.
+
+**Performance** (Low quality, Chrome, headless-software timing, one page): a redraw costs 0.43–0.50 ms on average (slowest 3.1 ms), 12 times a
+second, about 0.5 % of a core. Main-thread time per frame with the map hidden / compact / full: 2.4 / 2.7–2.2 / 2.0 ms (the differences are
+noise); draw calls and triangles are identical (it is a 2D canvas); 60 fps in all cases. Memory: the town's picture is 3.2 MB and the
+sprites a few KB. No dependency and no asset was added; adaptive graphics are unchanged.
+
+**Limitations.**
+
+- Visibility is client-side policy (see above): positions of opponents are still replicated.
+- A ping is at the actor's last *reported* position (movement is sent about 15 times a second), so it can be about 70 ms behind the animation.
+- The compact map shows power-ups only inside its 42 m view and pins only team mates (and pings) to the rim.
+- The map's picture comes from collision boxes: trees, fences and small props are left out on purpose, and porches and barns appear as their boxes.
+- Opening the full map leaves the character standing in the game: it can be tagged meanwhile (by design, the server does not pause).
+- Offline exploring (no server) shows only you and no power-ups.
+- The map key can be a letter or digit key only. Screen sizes below 320 px height were not checked.
+
 ## Known limitations
 
 - Colliders are one oriented box per mesh. L-shaped or open structures (porch
@@ -4998,7 +5132,7 @@ koreez.tuning          // live movement parameters (edit to experiment)
 koreez.ceilingAt(x, z) // ceiling-grid height (Infinity = open sky)
 koreez.net()           // { status, count, you, stats: { sent, received, connects }, remotes: [...] }
 koreez.netDrop()       // drop the connection as a network failure would (it reconnects)
-koreez.swing()         // swing the axe, as a click would (respects the cooldown)
+koreez.swing()         // use the primary ability, as a click would (respects the cooldown; the axe is gone since 3.16.5)
 koreez.welcome()       // { visible, playing, nickname } (Phase 3.4), + editing (customizing in game, Phase 3.8), + step (Phase 3.16.1)
 koreez.input()         // { device, touchUi, shown, stick, sprint, scoreboard, touches, buttons: { rect, label, extra }, presses,
                        //   intent, camera, rotateHint, lockHint, settings } (Phase 3.16.2)
@@ -5028,7 +5162,7 @@ koreez.cosmetics()     // builds every accessory model; triangles per item
 koreez.localCharacter  // the local PlayerCharacter (setAppearance, species, accessoryTop, ...)
 koreez.game()          // knockout state: { down, respawnAt, protectUntil, by, now, roster, locked }
 koreez.powerups()      // { list, abilities (s left), effects, speedMultiplier, jumpHeight, hud } (Phase 3.5),
-                       // + accessory ('axe' | 'blaster' | 'snowball' (3.10) | 'swapping'), flames (live particles, budget, puffs), flaming (Phase 3.6)
+                       // + accessory ('none' | 'orb' (alien primary, 3.16) | 'blaster' | 'snowball' (3.10) | 'swapping'; never an axe since 3.16.5), flames (live particles, budget, puffs), flaming (Phase 3.6)
                        // + flames.range, flameExtent ({ ahead, side } of the live flame, m), flameReach (wall reach a click sends) (Phase 3.6.1)
 koreez.environment()   // { id, built, enabled, triangles, meshes, ... } Christmas Town layer stats (Phase 3.9)
 koreez.setEnvironment('classic')  // or 'christmas'; not saved unless the 2nd argument is true
@@ -5053,7 +5187,120 @@ koreez.playSound('jingle', { x, y, z }?)  // play an effect (at a position, or a
 koreez.audioSpatial(id, x, y, z)  // { gain, pan, dist } a positional sound there would get now
 koreez.surfaceAt(x, z, y?)        // footstep surface there ('asphalt' | 'grass' | 'gravel' | 'snow' | 'roof')
 koreez.surfaceCounts()            // cells per ground kind in the surface map
+koreez.stepMix('alien', sprint)   // { gain, rate } of one local footstep of that species, walking or sprinting (Phase 3.16.6)
+koreez.previewSteps('zombie', 'snow', sprint)  // eight steps at the walking / sprinting cadence, as the soundboard does
+koreez.analyzeSound(id)           // level, length, spectrum and variant differences of a rendered sound (src/audio/analysis.ts)
+koreez.voicesBy()                 // voices playing now, by sound id
+koreez.musicLevel()               // RMS (dBFS) of the music loop playing now
 koreez.audioLevels()   // peak / RMS dBFS of every rendered effect at its play volume
 koreez.audioSeams()    // loop-point check of the music and ambience beds playing now
 koreez.loadAudioFile(url)         // fetch + decode once into the cache; resolves to the duration (s)
 ```
+
+## Phase 3.17 — Infection mode
+
+The third playable mode. **One zombie. Everyone else must survive. Get tagged and join the infected.**
+It reuses the movement, networking, species abilities, mini-map and round lifecycle of the other two
+modes; the server decides everything.
+
+### Rules
+
+| | |
+|---|---|
+| Players | 3–16 (a solo test start is only possible on `SOLO_TESTING` servers) |
+| Round length | 1, 3 (default), 5, 10 or 15 minutes. **No Unlimited** (`ModeDefinition.unlimitedRounds = false`; the lobby hides the choice and the server refuses `roundSeconds: 0`) |
+| Joining | not while a round is on; the reconnect policy (30 s window, `RESERVATION_MS`) is the same as in the other modes |
+| Starting role | **chosen by the server at random** when the round is started; a client can not pick or change it. The waiting lobby says so and lets everyone prepare **both** looks (the saved Alien and Zombie profiles are reused; valid defaults exist, nothing has to be customised) |
+| Start | one zombie, everyone else an alien survivor. The first zombie starts **apart** from the survivors (one of the 6 respawn points farthest from the shared spawn) |
+| Rematch | a new first zombie; the previous one is skipped while another connected player is eligible (`room.lastFirst`, reset when the mode changes) |
+| Abilities | unchanged: Alien Energy Pulse + Teleport, Zombie Swipe + Stomp. No axe, no new mechanics |
+
+**Conversion.** When a zombie's accepted tag (Swipe, Stomp, a snowball or Flame Blaster hit on an alien
+who is not shielded) knocks an alien out, that player is **infected**: `GameWorld.convert()` flips the
+member's team first (so it happens **exactly once**), switches the species and the saved zombie look,
+gives the zombie kit, resets the special cooldown and clears every species-bound state (ability in
+progress, queued look, snowballs, Flame Blaster), forgets the player's radar ping, and emits
+`player:converted [id, by, look, survivors, infected]` to the room. Converted players stay zombies for
+the rest of the round and respawn as zombies. Aliens can still knock zombies out with their abilities;
+nobody can tag a team mate (zombie to zombie, alien to alien). The Protection Shield blocks the
+conversion exactly as it blocks a knockout; shield, speed, jump and mystery box behave as before.
+
+**Winning (server only).**
+- **Zombies win** the moment no eligible alien is left (`afterConversion` completes the round at once; `Round.complete()` ends a round only once).
+- **Aliens win** when the timer runs out with at least one alien. **Ordering at the deadline:** `GameWorld.setPlay(true, endsAt)` stores the round's end; a conversion at or after it is refused, so the clock wins.
+- A host-ended round and the existing aborted-round rules are unchanged (the winner then follows the current counts).
+
+### Presentation
+
+- **Starting-role announcement** in the existing countdown (no blocking screen): "YOU ARE A SURVIVOR / Stay uninfected until time runs out." or "YOU ARE THE FIRST INFECTED / Tag the remaining survivors."
+- **Conversion effect:** a green ground ring, a rising column and 22 sparkles (`SpeciesFx.convert`), a scale pop of the character (`PlayerCharacter.convertPop`, 0.45 s), one original conversion sound (`convert`, three variants, at most 2 voices), a feed line "X joined the infected" and, for you, a notification.
+- **HUD:** the team-score bar becomes survivor and infected chips plus the time and your role; the ability bar, cooldown, touch icons and the help text switch to the zombie kit at once. The scoreboard groups by Survivors / Infected.
+- **Movement audio:** footsteps follow the character's species live, so a conversion changes the step identity with the surface kept.
+
+### Mini-map
+
+Same rules as every mode (`relationOf` reads teams live): you and your team are always shown (the infected see the other zombies, survivors see the other survivors), opponents only as 3-second pings for accepted offensive actions, no pings for Teleport or movement. On conversion the server forgets the converted player's ping, and every page clears or re-reads its relations, so a former team mate never shows as an opponent and no stale ping stays. The full map follows the same rules. Pings stay room- and round-scoped.
+
+### Disconnects and reconnects
+
+- During the grace window the role is kept: a disconnected zombie reconnects as a zombie, a converted player as a zombie, a survivor as a survivor, with the counts, the clock and the statistics unchanged. A reconnect can not undo a conversion (the member's team is the authority; `world:init` carries the role, the look and the counts).
+- After a **permanent departure** the counts are recomputed and announced (`infection:count`). If **no zombie is left** in an active round the round is **aborted** (`room:error 'round-aborted'`, then `round.cancel()`); nobody is promoted silently. If no survivor is left the zombies win.
+- An empty room closes by the existing cleanup rules; infection state lives in the room's `InfectionRound` and is cleared on return to the lobby and when the world closes.
+
+### Results
+
+"ALIENS SURVIVED!" or "THE TOWN IS INFECTED!" with the winning faction, the first infected, total conversions, the final survivor and infected counts and a row per player: **original role** and **final role** (kept apart: a converted player is not shown as having survived as an alien), the time survived as an alien, who infected them and how many players they infected. Play Again, Return to Lobby and Leave Room are the existing actions; no rewards or rankings are stored.
+
+### Protocol (additions)
+
+`player:converted [id, by, look, survivors, infected]`, `infection:count [survivors, infected]` (departures), `WorldInit.infection`, `RoundView.infection` (`InfectionResult`), the error code `round-aborted`, and `RoomMemberView.team` (the role, now exposed in an Infection room). One `room:state` is broadcast per conversion (the rest of the traffic is the existing movement stream). The test-only env var `RESERVATION_MS` shortens the reconnect window.
+
+### Mobile
+
+No new layout. The touch buttons, the cooldown ring and the help text are rebuilt from the kit when the role changes; the Infection chips use the compact round bar, the announcement and results use the existing responsive overlays. Fullscreen, the joystick, the camera area, the mini-map and the pause menu are untouched.
+
+### Tests
+
+`node tools/tests/infection.mjs <production url> <server url> [--shield <url of a server with power-ups>] [--shots docs/screenshots/phase3/infection]` (`--protocol-only` skips the rendered part): see `tools/tests/README.md`.
+
+### Test results (production build, Low/Medium)
+
+| Suite | Result |
+|---|---|
+| `infection.mjs` (new) | 179/179 (protocol and rendered parts), no console errors |
+| species | 34/34 |
+| team-mode | 153/153 |
+| rounds | 149/149 |
+| lobby | 185/185 |
+| ffa-species | 72/72 |
+| minimap | 153/153 |
+| mobile | 144/144 |
+| audio | 72/72 |
+| `tsc --noEmit`, `npm run build` | clean; only the existing chunk-size warning |
+
+Honest notes: in the first pass `rounds.mjs` crashed and `lobby.mjs` failed one check only because I had run them against a server with `MAX_POWERUPS=0` (both need power-ups); on the server with 46 they pass. `lobby.mjs` also held one obsolete assertion (Infection "disabled"), updated for this phase. `minimap.mjs` failed once ("Abel collects the Flame Blaster", a random-power-up dependent step) and passed 153/153 on the rerun; the cause was not pinned down. The documented snowball timing issue and the historical `snowmen`/`atmosphere` failures were not touched and not re-run.
+
+### Performance
+
+Measured with `tools/tests/infection-perf.mjs` (production build, headless Chrome at Low, 16 players, i5-7400 server):
+
+| Measurement | Result |
+|---|---|
+| Server CPU, 16 walking players | Infection 12.7 % of one core; Free-for-All 17.6 % (the Free-for-All run came first, so it includes warm-up; the two are the same order of magnitude) |
+| Network | one player receives about 188 `player:moved`/s, 13.7 KB/s, in both modes; Infection adds only the conversion event, one `room:state` and the counts per conversion |
+| Conversion | 15 of 15 infected in one 16-player round; swing to `player:converted` median 234 ms (the Swipe's wind-up before it lands, plus local latency); the server spent 0.11 s of CPU on the whole run |
+| Client frame time (16 players, Low, software-assisted headless) | 20.4–21.5 ms with 15 remote players; `cpuMs` 2.2–3.0 ms |
+| Mini-map | about 10 redraws per second while shown (counted per 10 s) |
+| Accumulation | 4 rounds × 6 conversions (24 conversions, Play Again between them): geometries 154 → 159 in the first round (the zombie assets, loaded once) and then constant; textures 8, shader programs 40, loops 2, sound buffers 7.67 MB, voices 0–1 all constant; heap 61–91 MB with no upward trend (64–67 MB at the end of each round) |
+
+No dependencies, no new assets (the conversion sound is procedural). Event listeners are registered once (the `player:converted` handler is a single `Multiplayer` handler); the remote character is re-skinned in place on conversion rather than rebuilt, which is why geometry counts stay flat. What was not measured: browser listener counts directly, and mobile hardware.
+
+### Known limitations
+
+- Hiding opponents on the mini-map is **not anti-cheat** (all positions are still replicated).
+- Each conversion broadcasts one `room:state` in addition to the conversion event.
+- A host-ended round names the winner by the counts at that moment.
+- A player in the reconnect grace window still counts as a survivor or zombie, so the zombies' win waits until a disconnected last survivor's window ends.
+- The "apart" start is the farthest of the existing respawn points, not a dedicated spawn; the town map is unchanged.
+- A solo test start gives zero survivors (only on test servers).
+- No persistent progression, no server-side spectating, no late joining.

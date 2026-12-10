@@ -3,12 +3,17 @@
  * the server (which decides). Keep this file free of non-erasable TypeScript syntax (Node type
  * stripping).
  *
- * Every player has a primary ability (left click) and, in team modes, a special ability (Q). Which
- * ones depends on the mode and the player's team, never on the player's word:
+ * Every player has a primary ability (left click) and a special ability (Q). Which ones depends on
+ * the player's species (Phase 3.16.5: in every mode):
  *
- *   Free-for-All        primary: the woodcutter axe (unchanged since Phase 3.0), no special
- *   Aliens vs. Zombies  aliens:  Energy Pulse (primary), Teleport (special)
- *                       zombies: Zombie Swipe (primary), Zombie Stomp (special)
+ *   alien:  Energy Pulse (primary), Teleport (special)
+ *   zombie: Zombie Swipe (primary), Zombie Stomp (special)
+ *
+ * The species is the player's own choice in Free-for-All (the look they play with; the server reads
+ * it from the look it was sent) and the team's in Aliens vs. Zombies. The species never decides
+ * who an opponent is: in Free-for-All everybody (same species too) can tag everybody; only team
+ * modes stop team mates tagging each other. The legacy axe ('axe') is no longer anyone's primary
+ * ability; its definition stays for the Flame Blaster's pace and old tests.
  *
  * All of them are the same abstract arcade tag as the axe: a tag knocks the other player out for a
  * moment and scores one knockout. Nothing is graphic: magic energy, a cartoon arm swipe and a
@@ -116,10 +121,18 @@ export function isTeamId(value: unknown): value is TeamId {
   return value === 'aliens' || value === 'zombies';
 }
 
-/** A player's abilities in a mode: the axe without a team; their team's species abilities otherwise. */
-export function abilitiesFor(mode: ModeDefinition, team: TeamId | null): { primary: PrimaryId; special: SpecialId | null } {
-  if (mode.rules.teams === 'none' || !team) return { primary: 'axe', special: null };
-  return SPECIES_ABILITIES[TEAM_SPECIES[team]];
+/**
+ * A player's abilities (Phase 3.16.5): their team's species abilities in a team mode, otherwise
+ * those of the species they play. One function for the page and the server, so every mode (and
+ * every remote character) agrees.
+ */
+export function kitFor(team: TeamId | null, species: SpeciesId): { primary: PrimaryId; special: SpecialId } {
+  return SPECIES_ABILITIES[team ? TEAM_SPECIES[team] : species];
+}
+
+/** A player's abilities in a mode (see kitFor). */
+export function abilitiesFor(mode: ModeDefinition, team: TeamId | null, species: SpeciesId): { primary: PrimaryId; special: SpecialId } {
+  return kitFor(mode.rules.teams === 'none' ? null : team, species);
 }
 
 export function isSpecialId(value: unknown): value is SpecialId {

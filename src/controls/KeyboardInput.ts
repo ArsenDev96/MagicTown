@@ -33,6 +33,11 @@ export class KeyboardInput {
     this.handlers.set(code, fn);
   }
 
+  /** Forgets every held key (a screen takes over: the full map, Phase 3.16.7). */
+  releaseAll(): void {
+    this.down.clear();
+  }
+
   /** True while the key is held (e.g. Tab for the scoreboard). */
   held(code: string): boolean {
     return this.down.has(code);

@@ -1,7 +1,7 @@
 import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { wrapAngle, type MovedMessage, type PlayerId, type PlayerInfo, type RespawnMessage, type SwungMessage } from '../../shared/protocol';
 import { sanitizeLook, type Look } from '../../shared/cosmetics.ts';
-import { SPECIES_ABILITIES, TEAM_SPECIES, isTeamId, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
+import { isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import { TEAM_ICON, TEAM_NAME } from '../ui/teamIcons';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
@@ -107,7 +107,7 @@ class RemotePlayer {
   throwAt = -NO_SWING;
   /** Team modes (Phase 3.16): team, abilities, and the special shown (local arrival time). */
   team: TeamId | null = null;
-  primary: PrimaryId = 'axe';
+  primary: PrimaryId = 'energy-pulse';
   specialKind: SpecialId | null = null;
   specialAt = -NO_SWING;
 
@@ -179,6 +179,7 @@ class RemotePlayer {
   /** Appearance (Phase 3.8): the character's cosmetics and the label's colour dot. */
   setLook(look: Look): void {
     this.character.setAppearance(look);
+    this.primary = kitFor(this.team, look.species).primary; // the species decides the abilities (Phase 3.16.5)
     this.dot.style.background = bodySwatch(look.body);
   }
 
@@ -188,7 +189,7 @@ class RemotePlayer {
    */
   setTeam(team: TeamId | null): void {
     this.team = team;
-    this.primary = team ? SPECIES_ABILITIES[TEAM_SPECIES[team]].primary : 'axe';
+    this.primary = kitFor(team, this.character.species).primary;
     this.teamIcon.hidden = !team;
     if (team) {
       this.teamIcon.innerHTML = TEAM_ICON[team];
@@ -330,6 +331,11 @@ export class RemotePlayers {
     for (const r of this.players.values()) if (!r.down) visit(r);
   }
 
+  /** Visits every remote player for the mini-map (Phase 3.16.7): displayed position and facing, team, and whether knocked out. */
+  forEachMarker(visit: (id: PlayerId, x: number, z: number, yaw: number, team: TeamId | null, down: boolean) => void): void {
+    for (const [id, r] of this.players) visit(id, r.state.position.x, r.state.position.z, r.state.yaw, r.team, r.down);
+  }
+
   /** A remote player's displayed state (null if unknown): position and facing for effects. */
   stateOf(id: PlayerId): PlayerState | null {
     return this.players.get(id)?.state ?? null;
@@ -377,6 +383,18 @@ export class RemotePlayers {
   /** A remote player changed their appearance (Phase 3.8). The label eases to its new height. */
   setLook(id: PlayerId, look: Look): void {
     this.players.get(id)?.setLook(look);
+  }
+
+  /** Infection (Phase 3.17): a remote player was converted: the zombie team and look, a fresh label and the pop. Order: team first, then the look decides the abilities. */
+  convert(id: PlayerId, look: Look): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    r.setTeam('zombies');
+    r.setLook(look);
+    r.character.convertPop();
+    this.markAlly(r);
+    r.specialKind = null; // the alien's Teleport pose must not carry over
+    r.specialAt = -NO_SWING;
   }
 
   /** Our own team (Phase 3.16): labels say whether each player is a team mate or an opponent. */

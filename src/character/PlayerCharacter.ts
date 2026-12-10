@@ -29,7 +29,6 @@ import { HORN_ROOT, hornModel } from './species/horns';
 import type { Detail } from './species/rigKit';
 import type { RigGeometry } from './species/rigTypes';
 import { buildZombie } from './species/zombieRig';
-import { createWoodcutterAxe } from './WoodcutterAxe';
 
 /**
  * Anything that can visualise a PlayerState. The procedural characters below are the Phase 3.12
@@ -202,15 +201,14 @@ const AIM_YAW = 0.17;
 
 // --- Snowballs (Phase 3.10) ---------------------------------------------------------
 
-/** What the right hand holds: the Flame Blaster wins, then a snowball while any are carried, else the axe. */
 /**
  * What the right hand holds: the axe, the Flame Blaster, a snowball, the alien's energy orb (Energy
  * Pulse, Phase 3.16) or nothing (the Zombie Swipe is the arm itself).
  */
-export type HeldItem = 'axe' | 'blaster' | 'snowball' | 'orb' | 'none';
+export type HeldItem = 'blaster' | 'snowball' | 'orb' | 'none';
 
 /** The hand item that goes with a primary ability (no equipment). */
-const PRIMARY_ITEM: Record<PrimaryId, HeldItem> = { axe: 'axe', 'energy-pulse': 'orb', 'zombie-swipe': 'none' };
+const PRIMARY_ITEM: Record<PrimaryId, HeldItem> = { axe: 'none', 'energy-pulse': 'orb', 'zombie-swipe': 'none' };
 
 // Energy Pulse (alien, Phase 3.16): both hands draw back to the chest while the orb swells, then
 // thrust forward (the pulse leaves at PRIMARIES['energy-pulse'].impactMs), hold, and come back.
@@ -232,6 +230,9 @@ const K_SWIPE_HOP = [0, 0, 0.32, 0.04, 0.5, -0.02, 0.7, 0, 1, 0];
 // STOMP.impactMs (the ring starts there) and a big squash that recovers with a wobble.
 const STOMP_LAND = STOMP.impactMs / 1000;
 const STOMP_TIME = STOMP_LAND + 0.45;
+// Infection (Phase 3.17): the character squashes small and pops back in its new species.
+const CONVERT_TIME = 0.45;
+const K_CONVERT = [0, 1, 0.25, 0.62, 0.5, 1.22, 0.75, 0.96, 1, 1];
 // Teleport: the character pops back in at the destination (scale and a spin).
 const APPEAR_TIME = 0.42;
 const K_APPEAR = [0, 0.05, 0.45, 1.18, 0.7, 0.94, 1, 1];
@@ -321,8 +322,8 @@ export class PlayerCharacter implements CharacterView {
   private orb: Group | null = null;
   /** Team marker ring on the ground (Phase 3.16), built when a team is first set. */
   private teamMarker: Mesh | null = null;
-  private held: HeldItem = 'axe';
-  private prevHeld: HeldItem = 'axe';
+  private held: HeldItem = 'none';
+  private prevHeld: HeldItem = 'none';
   private swap = 1;
   private aim = 0;
   private down = false;
@@ -380,6 +381,8 @@ export class PlayerCharacter implements CharacterView {
   private nextBlink = 2.5;
   /** Seconds since the latest blink started. */
   private blinkAge = 1e3;
+  /** Seconds since an Infection conversion started (CONVERT_TIME and more: none running). */
+  private convertAge = 1e3;
 
   // Personality state (Phase 3.12): springs and idle antics.
   private readonly hornZ: Spring[] = [{ x: 0, v: 0 }, { x: 0, v: 0 }];
@@ -410,9 +413,9 @@ export class PlayerCharacter implements CharacterView {
     this.bodyPivot.add(this.headPivot, this.armL, this.armR);
     this.headPivot.add(...this.hornPivots);
 
-    // Woodcutter axe in the right hand (shared geometry/material; never casts a shadow).
-    this.axePivot.rotation.set(AXE_REST, 0, 0.5); // z: undo the arm's outward splay so the handle stays clear of the body
-    this.axePivot.add(createWoodcutterAxe());
+    // The right hand's anchor (Phase 3.16.5: the woodcutter axe is no longer built or shown; the pivot
+    // stays as the hand position the Flame Blaster and the snowball are placed from).
+    this.axePivot.rotation.set(AXE_REST, 0, 0.5);
     this.armR.add(this.axePivot);
     // Flame Blaster (Phase 3.6) in the same hand, hidden until the power-up is picked up.
     this.blasterPivot.rotation.set(BLASTER_REST, 0, 0.42);
@@ -654,6 +657,11 @@ export class PlayerCharacter implements CharacterView {
     setTeamMarker(this.teamMarker, team);
   }
 
+  /** Infection (Phase 3.17): plays the short squash-and-pop of a conversion (the species is swapped by setAppearance). */
+  convertPop(): void {
+    this.convertAge = 0;
+  }
+
   /** The team shown by the marker (tests). */
   get teamShown(): boolean {
     return !!this.teamMarker?.visible;
@@ -709,7 +717,7 @@ export class PlayerCharacter implements CharacterView {
     const popIn = pop + 0.25 * Math.sin(pop * Math.PI); // swells a little past full size, then settles
     const shrink = 1 - smooth(0, 0.5, this.swap);
     const scaleOf = (item: HeldItem) => (item === this.held ? popIn : item === this.prevHeld ? shrink : 0);
-    for (const [item, pivot] of [['axe', this.axePivot], ['blaster', this.blasterPivot], ['snowball', this.snowballPivot], ['orb', this.orbPivot]] as const) {
+    for (const [item, pivot] of [['blaster', this.blasterPivot], ['snowball', this.snowballPivot], ['orb', this.orbPivot]] as const) {
       const k = scaleOf(item);
       pivot.visible = k > 0.001 && this.showHeldItem;
       pivot.scale.setScalar(Math.max(0.001, k));
@@ -956,6 +964,10 @@ export class PlayerCharacter implements CharacterView {
       const landing = this.stompPose(t);
       wide = wide || t < STOMP_LAND;
       squint = squint || landing;
+    }
+    if (this.convertAge < CONVERT_TIME) {
+      this.convertAge += dt;
+      this.scaled.scale.multiplyScalar(curve(K_CONVERT, Math.min(1, this.convertAge / CONVERT_TIME)));
     }
     if (this.orb && this.orbPivot.visible) {
       // The orb hovers and spins gently in the hand.

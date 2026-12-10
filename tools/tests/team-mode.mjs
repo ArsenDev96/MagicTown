@@ -155,10 +155,12 @@ head('1 rules and balance parameters');
   const a = MODES[AVZ];
   check('Aliens vs. Zombies is playable: two teams, 2–16 players, 5 min, team and individual scoring', a.available && a.rules.teams === 'two-teams' && a.players.min === 2 && a.players.max === 16 && a.roundSeconds === 300 && a.rules.scoring === 'team-and-individual');
   check('no friendly tagging; the higher team total wins', !a.rules.friendlyTagging && a.rules.victory === 'team-knockouts');
-  check('Infection stays Coming Soon', !MODES.infection.available);
+  check('Infection is playable since Phase 3.17 (tools/tests/infection.mjs); Aliens vs. Zombies is unchanged by it', MODES.infection.available && MODES.infection.rules.teams === 'infection' && a.rules.teams === 'two-teams');
   const axe = PRIMARIES.axe;
   check('the axe keeps its Phase 3.0 values (Free-for-All unchanged)', axe.range === TAG_RANGE && Math.abs(axe.halfAngle - TAG_HALF_ANGLE) < 1e-9 && axe.cooldownMs === SWING_COOLDOWN_MS, JSON.stringify(axe));
-  check('Free-for-All: axe and no special; teams: species abilities', JSON.stringify(abilitiesFor(MODES['free-for-all'], 'aliens')) === '{"primary":"axe","special":null}' && abilitiesFor(a, 'aliens').primary === 'energy-pulse' && abilitiesFor(a, 'zombies').special === 'zombie-stomp');
+  // Phase 3.16.5: the species decides the abilities in every mode (it was the axe and no special in Free-for-All before).
+  check('Free-for-All (Phase 3.16.5): the species decides: alien Energy Pulse + Teleport, zombie Swipe + Stomp, a team is ignored', JSON.stringify(abilitiesFor(MODES['free-for-all'], null, 'alien')) === '{"primary":"energy-pulse","special":"teleport"}' && JSON.stringify(abilitiesFor(MODES['free-for-all'], null, 'zombie')) === '{"primary":"zombie-swipe","special":"zombie-stomp"}' && abilitiesFor(MODES['free-for-all'], 'zombies', 'alien').primary === 'energy-pulse');
+  check('teams: the team decides, whatever the look', abilitiesFor(a, 'aliens', 'zombie').primary === 'energy-pulse' && abilitiesFor(a, 'zombies', 'alien').special === 'zombie-stomp');
   check('aliens: Energy Pulse + Teleport; zombies: Zombie Swipe + Zombie Stomp', SPECIES_ABILITIES.alien.primary === 'energy-pulse' && SPECIES_ABILITIES.alien.special === 'teleport' && SPECIES_ABILITIES.zombie.primary === 'zombie-swipe' && SPECIES_ABILITIES.zombie.special === 'zombie-stomp');
   const p = PRIMARIES['energy-pulse'], w = PRIMARIES['zombie-swipe'];
   check('Energy Pulse reaches further and narrower than the axe; the Swipe is wider and shorter than the Pulse', p.range > axe.range && p.halfAngle < axe.halfAngle && w.halfAngle > axe.halfAngle && w.range < p.range);
@@ -456,18 +458,16 @@ head('13 Free-for-All unchanged');
   const [f1, f2] = await room(['Finn', 'Flo'], { mode: 'free-for-all', roundSeconds: 40 });
   await play(f1, [f1, f2]);
   check('no teams or team totals in the game', f1.init.you.team == null && f1.init.teamScores === undefined && f1.me()?.team === null);
+  // Phase 3.16.5: Finn plays an alien (Energy Pulse, 2.6 m, narrow), Flo a zombie. The axe (1.7 m) is gone.
   f1.move(5, 0, 5, 0);
   f2.move(5, 0, 7.3, 0);
   await sleep(150);
-  check('the axe does not reach 2.3 m (as before)', !(await swingAt(f1, f2, 700)));
-  await sleep(SWING_COOLDOWN_MS + 50);
-  f2.move(5, 0, 6, 0);
-  await sleep(150);
   const k = await swingAt(f1, f2);
-  check('the axe tags at 1 m; player:ko has no team totals', !!k && k.length === 5, JSON.stringify(k));
+  check('Free-for-All: the alien\'s Energy Pulse tags 2.3 m ahead (the old axe could not); player:ko has no team totals', !!k && k.length === 5, JSON.stringify(k));
+  await sleep(AGAIN_MS);
   const t0 = Date.now();
   f1.special(5, 0, 9);
-  check('no special ability in Free-for-All', await waitFor(() => f1.since('ability:ready', t0).length === 1, 1000) && f2.since('ability:used', t0).length === 0);
+  check('Free-for-All: the alien has Teleport now', await waitFor(() => f2.since('ability:used', t0).some((e) => e.msg[1] === 'teleport'), 1500));
   f1.close();
   f2.close();
 }
@@ -780,13 +780,15 @@ head('UI 11 back to Free-for-All');
   await A.click('#lb-start');
   check('Free-for-All round', await waitL(A, () => window.koreez.round().state === 'active', null, 12000));
   const ta = await TM(A);
-  check('the axe in hand, its own pace, no special, no team HUD or marker', ta.accessory === 'axe' && Math.abs(ta.swingCooldown - SWING_COOLDOWN_MS / 1000) < 1e-9 && ta.kit.special === null && !ta.hud.shown && !ta.marker && ta.help === null, JSON.stringify({ acc: ta.accessory, cd: ta.swingCooldown, hud: ta.hud.shown, m: ta.marker }));
+  // Phase 3.16.5: the species' own abilities (Anna is an alien here); no team HUD marker or team label.
+  check('Free-for-All: the alien\'s orb in hand (no axe), Energy Pulse pace, Teleport, species bar, no team marker', ta.accessory === 'orb' && Math.abs(ta.swingCooldown - PRIMARIES['energy-pulse'].cooldownMs / 1000) < 1e-9 && ta.kit.special === 'teleport' && ta.hud.shown && !ta.marker && ta.help === 'Q: Teleport', JSON.stringify({ acc: ta.accessory, cd: ta.swingCooldown, hud: ta.hud.shown, m: ta.marker, help: ta.help }));
   check('no team totals in the round bar', (await RD(A)).bar?.teams === null);
   const rs = await A.evaluate(() => window.koreez.net().remotes);
-  check('remote players: axe, no team labels', rs.every((r) => r.primary === 'axe' && r.team === null && !r.ally && !r.foe && !r.marker));
+  check('remote players: the abilities of their species, no team labels', rs.every((r) => r.primary === (r.look.species === 'alien' ? 'energy-pulse' : 'zombie-swipe') && r.team === null && !r.ally && !r.foe && !r.marker), JSON.stringify(rs.map((r) => [r.look.species, r.primary])));
+  const tp0 = (await TM(A)).fx.played.teleportOut;
   await A.evaluate(() => window.koreez.special());
   await sleep(300);
-  check('Q does nothing in Free-for-All', (await TM(A)).fx.played.teleportOut === 1);
+  check('Q teleports in Free-for-All (Phase 3.16.5)', (await TM(A)).fx.played.teleportOut === tp0 + 1);
   await A.click('#esc-end');
 }
 

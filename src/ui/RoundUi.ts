@@ -2,7 +2,7 @@ import { sanitizeLook } from '../../shared/cosmetics.ts';
 import { TEAM_IDS } from '../../shared/abilities.ts';
 import { MODES, type TeamId } from '../../shared/modes.ts';
 import type { RoomView } from '../../shared/rooms.ts';
-import { formatClock, ordinal, placeOf, ROUND_WARNINGS, roundLabel, UNLIMITED, type RoundStanding, type RoundView } from '../../shared/rounds.ts';
+import { formatClock, ordinal, placeOf, ROUND_WARNINGS, roundLabel, UNLIMITED, type InfectionPlayer, type RoundStanding, type RoundView } from '../../shared/rounds.ts';
 import type { RoundCue } from '../audio/GameAudio';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
 import { avatarKey, avatarSpec, type PortraitStudio } from './Portraits';
@@ -13,6 +13,22 @@ export interface TeamScoreView {
   scores: [aliens: number, zombies: number];
   mine: TeamId | null;
 }
+
+/** Infection (Phase 3.17): survivors and infected as the server counts them, and our role. */
+export interface InfectionView {
+  survivors: number;
+  infected: number;
+  mine: TeamId | null;
+}
+
+/** The starting-role announcement shown during the countdown (Infection). */
+const ROLE_TEXT: Record<TeamId, { title: string; sub: string }> = {
+  aliens: { title: 'YOU ARE A SURVIVOR', sub: 'Stay uninfected until time runs out.' },
+  zombies: { title: 'YOU ARE THE FIRST INFECTED', sub: 'Tag the remaining survivors.' },
+};
+
+/** m:ss, whole seconds rounded down (time survived). */
+const mmss = (ms: number) => `${Math.floor(Math.max(0, ms) / 60000)}:${String(Math.floor(Math.max(0, ms) / 1000) % 60).padStart(2, '0')}`;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -137,7 +153,7 @@ export class RoundUi {
    * Every frame while playing: time left, countdown, warnings, and the player's score and place
    * among `scores` (everyone in the game). Touches the DOM only when something shown changes.
    */
-  update(now: number, me: { ko: number } | null, scores: readonly number[], players: number, teams: TeamScoreView | null = null): void {
+  update(now: number, me: { ko: number } | null, scores: readonly number[], players: number, teams: TeamScoreView | null = null, infection: InfectionView | null = null): void {
     const r = this.round;
     if (!r || !this.visible) return;
     const t = this.serverTime(now);
@@ -205,12 +221,35 @@ export class RoundUi {
     }
 
     // Team modes (Phase 3.16): both team totals, ours marked (icon, name and score, not colour alone).
-    const tkey = teams ? `${teams.scores[0]}|${teams.scores[1]}|${teams.mine}` : '';
+    // Infection (Phase 3.17) replaces the team scores with the survivors and the infected (and our role).
+    const tkey = infection ? `inf:${infection.survivors}|${infection.infected}|${infection.mine}` : teams ? `${teams.scores[0]}|${teams.scores[1]}|${teams.mine}` : '';
     if (tkey !== this.teamKey) {
       this.teamKey = tkey;
       const el = $('rb-teams');
-      el.hidden = !teams;
-      if (teams) {
+      el.hidden = !teams && !infection;
+      el.dataset.mode = infection ? 'infection' : '';
+      if (infection) {
+        const chip = (team: TeamId, n: number, label: string, what: string) => {
+          const t = document.createElement('span');
+          t.className = `rb-team team-${team}${infection.mine === team ? ' mine' : ''}`;
+          t.dataset.team = team;
+          t.title = `${n} ${what}${infection.mine === team ? ' (your side)' : ''}`;
+          const icon = document.createElement('span');
+          icon.className = 'rb-team-icon';
+          icon.innerHTML = TEAM_ICON[team];
+          const name = document.createElement('span');
+          name.className = 'rb-team-name';
+          name.textContent = label;
+          const count = document.createElement('b');
+          count.textContent = String(n);
+          t.append(icon, name, count);
+          return t;
+        };
+        const role = document.createElement('span');
+        role.className = `rb-role team-${infection.mine ?? 'aliens'}`;
+        role.textContent = infection.mine === 'zombies' ? 'You: infected' : infection.mine === 'aliens' ? 'You: survivor' : '';
+        el.replaceChildren(chip('aliens', infection.survivors, 'Survivors', 'survivors left'), chip('zombies', infection.infected, 'Infected', 'infected'), role);
+      } else if (teams) {
         const [a, z] = teams.scores;
         const lead: TeamId | null = a > z ? 'aliens' : z > a ? 'zombies' : null;
         el.replaceChildren(
@@ -260,6 +299,13 @@ export class RoundUi {
     if (this.done.has('end')) return;
     this.done.add('end');
     this.cue('end');
+    if (r.infection) {
+      // Infection: a fanfare for the winning side's players (by the role they ended with), confetti for the win.
+      const end = r.infection.players.find((p) => p.id === this.room?.you)?.end ?? null;
+      if (end === r.infection.winner) this.cue('victory');
+      this.confetti();
+      return;
+    }
     if (r.teams) {
       // Team modes: a fanfare when our team wins, the shared tune for a draw, confetti for a win.
       const mine = (r.standings ?? []).find((s) => s.id === this.room?.you)?.team ?? null;
@@ -322,12 +368,29 @@ export class RoundUi {
     } else if (key.startsWith('n:')) {
       big.textContent = key.slice(2);
       small.textContent = 'Get ready…';
+      // Infection (Phase 3.17): the role the server assigned, announced during the countdown (no extra screen).
+      const role = this.myRole();
+      if (role) {
+        const banner = document.createElement('div');
+        banner.className = `round-role team-${role}`;
+        banner.dataset.role = role;
+        banner.append(Object.assign(document.createElement('strong'), { textContent: ROLE_TEXT[role].title }), Object.assign(document.createElement('em'), { textContent: ROLE_TEXT[role].sub }));
+        el.replaceChildren(big, small, banner);
+        return;
+      }
     } else {
       big.textContent = 'Get ready…';
       const n = r?.waitingFor ?? 0;
       small.textContent = n > 0 ? `Waiting for ${n} player${n === 1 ? '' : 's'} to load` : '';
     }
     el.replaceChildren(big, small);
+  }
+
+  /** Our Infection role this round (null: another mode, or not known). */
+  private myRole(): TeamId | null {
+    const room = this.room;
+    if (!room || MODES[room.mode].rules.teams !== 'infection') return null;
+    return room.members.find((m) => m.id === room.you)?.team ?? null;
   }
 
   private alert(text: string, urgent: boolean): void {
@@ -363,12 +426,13 @@ export class RoundUi {
   private renderResults(r: RoundView): void {
     const room = this.room!;
     const host = room.hostId === room.you;
-    const key = JSON.stringify([r.id, r.state, room.hostId, room.you, r.standings, r.teams]);
+    const key = JSON.stringify([r.id, r.state, room.hostId, room.you, r.standings, r.teams, r.infection]);
     if (key === this.resultsKey) return;
     this.resultsKey = key;
-    if (r.teams) this.renderTeamResults(r, r.teams);
+    if (r.infection) this.renderInfectionResults(r, r.infection);
+    else if (r.teams) this.renderTeamResults(r, r.teams);
     else this.renderSoloResults(r);
-    $('rs-teams').hidden = !r.teams;
+    $('rs-teams').hidden = !r.teams && !r.infection;
 
     const elapsed = Math.max(0, r.endedAt - r.goAt);
     const played = elapsed - (elapsed % 1000); // time played counts whole seconds down (the clock counts up)
@@ -378,7 +442,7 @@ export class RoundUi {
     const again = $<HTMLButtonElement>('rs-again');
     const lobby = $<HTMLButtonElement>('rs-lobby');
     again.disabled = lobby.disabled = !host || returning;
-    again.title = host ? (r.teams ? 'A new round with everyone in the room (same teams)' : 'A new round with everyone in the room') : 'Only the host can start a rematch';
+    again.title = host ? (r.infection ? 'A new round: a new first zombie, everyone else an alien' : r.teams ? 'A new round with everyone in the room (same teams)' : 'A new round with everyone in the room') : 'Only the host can start a rematch';
     lobby.title = host ? 'Everyone back to the room’s lobby' : 'Only the host can take the room back to its lobby';
     const hostName = room.members.find((m) => m.id === room.hostId)?.name ?? 'the host';
     $('rs-wait').textContent = returning ? 'Returning to the lobby…' : host ? '' : `Waiting for ${hostName} to play again or return to the lobby…`;
@@ -485,6 +549,101 @@ export class RoundUi {
     $('rs-board').replaceChildren(...rows);
   }
 
+  /**
+   * Infection results (Phase 3.17): the winning side, the first zombie and the totals, then every
+   * player's round: the role they started with and the one they ended with (a converted player did
+   * not survive as an alien), how long they stayed an alien, and whom they infected.
+   */
+  private renderInfectionResults(r: RoundView, inf: NonNullable<RoundView['infection']>): void {
+    const room = this.room!;
+    const me = inf.players.find((p) => p.id === room.you) ?? null;
+    this.kicker(r);
+    const w = inf.winner;
+    $('rs-title').textContent = w === 'aliens' ? 'ALIENS SURVIVED!' : 'THE TOWN IS INFECTED!';
+    $('rs-title').dataset.team = w;
+    const c = inf.conversions;
+    $('rs-sub').textContent = `${inf.first} was the first infected · ${c} conversion${c === 1 ? '' : 's'}${w === 'aliens' ? ` · ${inf.survivors} survivor${inf.survivors === 1 ? '' : 's'} made it to the end` : ''}`;
+    $('rs-teams').replaceChildren(
+      ...(['aliens', 'zombies'] as const).map((team) => {
+        const n = team === 'aliens' ? inf.survivors : inf.infected;
+        const box = document.createElement('div');
+        box.className = `rs-team team-${team}${w === team ? ' win' : ''}${me?.end === team ? ' mine' : ''}`;
+        box.dataset.team = team;
+        const icon = document.createElement('span');
+        icon.className = 'rs-team-icon';
+        icon.innerHTML = TEAM_ICON[team];
+        const name = document.createElement('span');
+        name.className = 'rs-team-name';
+        name.textContent = team === 'aliens' ? 'Survivors' : 'Infected';
+        const score = document.createElement('b');
+        score.className = 'rs-team-score';
+        score.textContent = String(n);
+        const tag = document.createElement('span');
+        tag.className = 'rs-team-tag';
+        tag.textContent = w === team ? '👑 Winner' : '';
+        box.append(icon, name, score, tag);
+        return box;
+      }),
+    );
+    const stars = inf.players.filter((p) => (w === 'aliens' ? p.end === 'aliens' : p.end === 'zombies')).slice(0, 3);
+    this.winnersArt(stars.map((p) => sanitizeLook(p.look)), w === 'zombies' ? ['#c6efb2', '#f2fbe9', '#a6e08a'] : ['#d8c6ff', '#f4f0ff', '#bfa3ff']);
+
+    const you = $('rs-you');
+    you.className = 'rs-you';
+    if (!me) you.textContent = 'You joined after this round ended.';
+    else if (me.start === 'zombies') {
+      you.textContent = `You were the first infected: ${me.conversions} conversion${me.conversions === 1 ? '' : 's'}.${w === 'zombies' ? ' The town is yours!' : ''}`;
+      if (w === 'zombies') you.classList.add('win');
+    } else if (me.end === 'aliens') {
+      you.textContent = `You survived as an alien until the end! (${mmss(me.aliveMs)})`;
+      you.classList.add('win');
+    } else {
+      you.textContent = `You were infected after ${mmss(me.aliveMs)}${me.by ? ` by ${me.by}` : ''}${me.conversions ? ` and infected ${me.conversions} more` : ''}.${w === 'zombies' ? ' The town is infected!' : ''}`;
+      if (w === 'zombies') you.classList.add('win');
+    }
+    $('rs-board').replaceChildren(...inf.players.map((p, i) => this.infectionRow(p, i + 1, room.you)));
+  }
+
+  private infectionRow(p: InfectionPlayer, rank: number, you: number): HTMLElement {
+    const li = document.createElement('li');
+    li.className = `rs-row team-${p.end}${p.id === you ? ' me' : ''}`;
+    li.dataset.team = p.end;
+    li.dataset.start = p.start;
+    li.dataset.end = p.end;
+    li.dataset.rank = String(rank);
+    const badge = document.createElement('span');
+    badge.className = 'rs-rank';
+    badge.append(teamBadge(p.end, null));
+    const look = sanitizeLook(p.look);
+    const av = document.createElement('img');
+    av.className = 'rs-av';
+    av.alt = '';
+    av.style.setProperty('--swatch', bodySwatch(look.body));
+    const key = avatarKey(look);
+    av.dataset.key = key;
+    void this.studio.get(key, avatarSpec(look)).then((url) => {
+      if (av.dataset.key === key) av.src = url;
+    });
+    const name = document.createElement('span');
+    name.className = 'rs-name';
+    const nick = document.createElement('span');
+    nick.className = 'nick';
+    nick.textContent = p.name;
+    nick.title = p.name;
+    const roles = document.createElement('small');
+    const was = p.start === 'zombies' ? 'First infected' : p.end === 'aliens' ? 'Survivor' : `Infected${p.by ? ` by ${p.by}` : ''}`;
+    roles.textContent = `${was}${p.id === you ? ' · you' : p.away ? ' · disconnected' : ''}`;
+    name.append(nick, roles);
+    const alive = document.createElement('span');
+    alive.className = 'rs-score';
+    alive.append(p.start === 'zombies' ? '–' : mmss(p.aliveMs), Object.assign(document.createElement('small'), { textContent: p.start === 'zombies' ? '' : p.end === 'aliens' ? ' alien' : ' as alien' }));
+    const conv = document.createElement('span');
+    conv.className = 'rs-out';
+    conv.textContent = `${p.conversions} infected`;
+    li.append(badge, av, name, alive, conv);
+    return li;
+  }
+
   private renderSoloResults(r: RoundView): void {
     const room = this.room!;
     const list = r.standings ?? [];
@@ -582,14 +741,16 @@ export class RoundUi {
       left: r && r.state === 'active' && r.endsAt ? Math.round(r.endsAt - this.serverTime(performance.now())) : null,
       bar: $('round-bar').hidden ? null : {
         mode: $('rb-mode').textContent, code: $('rb-code').textContent, time: $('rb-time').textContent, timeClass: $('rb-time').className, score: $('rb-score').textContent, rank: $('rb-rank').textContent, players: $('rb-players').textContent,
-        teams: $('rb-teams').hidden ? null : [...$('rb-teams').querySelectorAll<HTMLElement>('.rb-team')].map((t) => ({ team: t.dataset.team, score: Number(t.querySelector('b')?.textContent), mine: t.classList.contains('mine'), lead: t.classList.contains('lead'), text: t.textContent })),
+        infection: $('rb-teams').hidden || $('rb-teams').dataset.mode !== 'infection' ? null : { chips: [...$('rb-teams').querySelectorAll<HTMLElement>('.rb-team')].map((t) => ({ team: t.dataset.team, n: Number(t.querySelector('b')?.textContent), mine: t.classList.contains('mine') })), role: $('rb-teams').querySelector('.rb-role')?.textContent ?? '' },
+        teams: $('rb-teams').hidden || $('rb-teams').dataset.mode === 'infection' ? null : [...$('rb-teams').querySelectorAll<HTMLElement>('.rb-team')].map((t) => ({ team: t.dataset.team, score: Number(t.querySelector('b')?.textContent), mine: t.classList.contains('mine'), lead: t.classList.contains('lead'), text: t.textContent })),
       },
       count: msg('round-count'),
+      role: document.querySelector<HTMLElement>('#round-count .round-role') ? { title: document.querySelector('#round-count .round-role strong')?.textContent ?? '', sub: document.querySelector('#round-count .round-role em')?.textContent ?? '', team: document.querySelector<HTMLElement>('#round-count .round-role')!.dataset.role ?? '' } : null,
       alert: msg('round-alert'),
       results: this.resultsShown
         ? {
             kicker: $('rs-kicker').textContent, title: $('rs-title').textContent, sub: $('rs-sub').textContent, you: $('rs-you').textContent, meta: $('rs-meta').textContent, wait: $('rs-wait').textContent,
-            rows: [...$('rs-board').children].map((li) => ({ rank: Number((li as HTMLElement).dataset.rank), name: li.querySelector('.nick')?.textContent, score: Number(li.querySelector('.rs-score')?.firstChild?.textContent), top: /\bp[123]\b/.test(li.className), me: li.classList.contains('me'), team: (li as HTMLElement).dataset.team ?? null, badge: !!li.querySelector('.team-badge') })),
+            rows: [...$('rs-board').children].map((li) => ({ rank: Number((li as HTMLElement).dataset.rank), name: li.querySelector('.nick')?.textContent, score: Number(li.querySelector('.rs-score')?.firstChild?.textContent), top: /\bp[123]\b/.test(li.className), me: li.classList.contains('me'), team: (li as HTMLElement).dataset.team ?? null, start: (li as HTMLElement).dataset.start ?? null, end: (li as HTMLElement).dataset.end ?? null, note: li.querySelector('.rs-name small')?.textContent ?? '', alive: li.querySelector('.rs-score')?.textContent ?? '', infected: li.querySelector('.rs-out')?.textContent ?? '', badge: !!li.querySelector('.team-badge') })),
             teams: $('rs-teams').hidden ? null : [...$('rs-teams').children].map((b) => ({ team: (b as HTMLElement).dataset.team, score: Number(b.querySelector('.rs-team-score')?.textContent), win: b.classList.contains('win'), mine: b.classList.contains('mine'), tag: b.querySelector('.rs-team-tag')?.textContent })),
             again: !$<HTMLButtonElement>('rs-again').disabled, lobby: !$<HTMLButtonElement>('rs-lobby').disabled, art: !$('rs-art').hidden, confetti: $('rs-confetti').childElementCount,
           }

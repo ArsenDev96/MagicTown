@@ -79,7 +79,7 @@ export function createPlayerState(id: string, x: number, y: number, z: number, y
     blaster: 0,
     snowballs: 0,
     throwTime: NO_SWING,
-    primary: 'axe',
+    primary: 'energy-pulse',
     special: null,
     specialTime: NO_SWING,
   };

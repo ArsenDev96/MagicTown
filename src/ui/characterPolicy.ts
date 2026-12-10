@@ -10,7 +10,7 @@ import type { ModeDefinition, TeamId } from '../../shared/modes.ts';
  * - `choose` (Free-for-All): the player picks Alien or Zombie and customizes that species.
  * - `team` (Aliens vs. Zombies): the team decides the species; changing team shows that species'
  *   saved look (the server keeps one per species).
- * - `assigned` (Infection, not playable yet): the server assigns each player's species when the
+ * - `assigned` (Infection): the server assigns each player's species when the
  *   round starts, so the player prepares both looks and chooses neither.
  */
 export type CharacterPolicy = 'choose' | 'team' | 'assigned';
@@ -46,6 +46,6 @@ export function policyText(policy: CharacterPolicy): string {
     case 'team':
       return 'Your team decides your species. Switching teams loads that species’ saved look.';
     case 'assigned':
-      return 'The server assigns your species when the round starts. Prepare both looks.';
+      return 'Your starting role is picked at random when the round starts: one player begins as the zombie, everyone else as an alien. Prepare both looks.';
   }
 }

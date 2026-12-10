@@ -70,7 +70,7 @@ export class SpeciesFx {
   private nextParticle = 0;
   private live = 0;
   private time = 0;
-  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp', number> = { pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0 };
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert', number> = { pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0 };
 
   constructor(private readonly scene: Object3D) {
     const geos = ringGeometries();
@@ -172,6 +172,19 @@ export class SpeciesFx {
       const speed = 2.2 + Math.random() * 2.6;
       const c = i % 2 ? FX_COLORS.stomp : FX_COLORS.stompEdge;
       this.particle(x + Math.cos(a) * 0.4, y + 0.1, z + Math.sin(a) * 0.4, Math.cos(a) * speed, 2 + Math.random() * 2.5, Math.sin(a) * speed, 0.55 + Math.random() * 0.3, c, 1);
+    }
+  }
+
+  /** Infection (Phase 3.17): a player became a zombie. A short green burst: a ring, a column and sparkles rising and falling. Playful, nothing graphic. */
+  convert(x: number, y: number, z: number): void {
+    this.played.convert++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.2, 1.7, 0.45, FX_COLORS.stomp, 0.95, 0);
+    this.ring('column', x, y + 0.5, z, 0, 0.25, 0.8, 0.4, FX_COLORS.swipe, 0.8, 0);
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + Math.random() * 0.3;
+      const speed = 0.8 + Math.random() * 1.6;
+      const c = i % 3 === 0 ? WHITE : i % 3 === 1 ? FX_COLORS.stomp : FX_COLORS.stompEdge;
+      this.particle(x + Math.cos(a) * 0.3, y + 0.2 + Math.random() * 0.5, z + Math.sin(a) * 0.3, Math.cos(a) * speed, 1.6 + Math.random() * 1.8, Math.sin(a) * speed, 0.5 + Math.random() * 0.3, c, 0.6);
     }
   }
 

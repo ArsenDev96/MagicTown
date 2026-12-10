@@ -58,11 +58,14 @@ interface Voice {
   follow?: () => { x: number; y: number; z: number } | null;
   ref: number;
   range: number;
+  group: string | undefined;
   done: boolean;
 }
 
 /** Most sound effects (incl. ambience one-shots) playing at once. */
 export const MAX_VOICES = 24;
+/** Most voices of one group at once (Phase 3.16.6): all footsteps share eight, local ones first. */
+const GROUP_MAX: Record<string, number> = { steps: 8 };
 /** Ambience one-shots are limited separately (they're never important). */
 const MAX_AMBIENT_VOICES = 3;
 /** Effects are rendered at this rate unless a sound asks for more (mono, short). */
@@ -326,14 +329,28 @@ export class AudioEngine {
     const ambient = def.bus === 'ambience';
     const priority = def.priority + (o.local ? 2 : 0) + (positional ? -Math.min(1.5, dist / 20) : 0);
     // Per-sound limit: the oldest copy makes room.
-    let same = 0, oldest: Voice | null = null, ambientCount = 0;
+    let same = 0, oldest: Voice | null = null, ambientCount = 0, grouped = 0, groupWorst: Voice | null = null;
     for (const v of this.voices) {
       if (v.done) continue;
       if (v.id === id) {
         same++;
         if (!oldest || v.endsAt < oldest.endsAt) oldest = v;
       }
+      if (def.group && v.group === def.group) {
+        grouped++;
+        if (!groupWorst || v.priority < groupWorst.priority || (v.priority === groupWorst.priority && v.endsAt < groupWorst.endsAt)) groupWorst = v;
+      }
       if (SOUNDS[v.id].bus === 'ambience') ambientCount++;
+    }
+    // The group's limit (footsteps): a new voice replaces the least important one of its group, or is skipped.
+    if (def.group && grouped >= (GROUP_MAX[def.group] ?? Infinity) && groupWorst) {
+      if (groupWorst.priority > priority) {
+        this.stats.limited++;
+        return false;
+      }
+      this.stop(groupWorst);
+      this.stats.stolen++;
+      if (groupWorst.id === id) same--;
     }
     if (ambient && ambientCount >= MAX_AMBIENT_VOICES) {
       this.stats.limited++;
@@ -368,7 +385,17 @@ export class AudioEngine {
       const g = c.createGain();
       g.gain.value = gain;
       let p: StereoPannerNode | null = null;
-      src.connect(g);
+      // Far positional footsteps get darker with distance (one low-pass; local sounds stay bright).
+      if (positional && def.darkenFar) {
+        const lp = c.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 12000 * Math.pow(0.16, Math.min(1, dist / def.range));
+        lp.Q.value = 0.5;
+        src.connect(lp).connect(g);
+        src.addEventListener('ended', () => lp.disconnect(), { once: true });
+      } else {
+        src.connect(g);
+      }
       const dest = o.dest ?? (ambient ? this.channels.ambience! : this.channels.sfx!);
       if (positional || pan !== 0 || o.follow) {
         p = c.createStereoPanner();
@@ -380,7 +407,7 @@ export class AudioEngine {
       const v: Voice = {
         id, src, gain: g, pan: p, base: def.gain * (o.gain ?? 1), priority,
         endsAt: c.currentTime + (o.delay ?? 0) + buf.duration / rate, follow: positional ? o.follow : undefined,
-        ref: def.ref, range: def.range, done: false,
+        ref: def.ref, range: def.range, group: def.group, done: false,
       };
       src.onended = () => this.release(v);
       src.start(c.currentTime + Math.max(0, o.delay ?? 0));
@@ -530,6 +557,18 @@ export class AudioEngine {
     return p;
   }
 
+  /** The rendered variants of a sound (waits for the render), for the analysis tools. */
+  async variantsOf(id: SoundId): Promise<readonly AudioBuffer[]> {
+    return this.buffers.get(id) ?? this.prepare(id);
+  }
+
+  /** Voices playing now (not finished), by sound id. */
+  activeBy(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const v of this.voices) if (!v.done) out[v.id] = (out[v.id] ?? 0) + 1;
+    return out;
+  }
+
   /** Rendered level of every cached sound at its play gain: peak and RMS (dBFS), length (s), variants. */
   levels(): Record<string, { peakDb: number; rmsDb: number; seconds: number; variants: number }> {
     const out: Record<string, { peakDb: number; rmsDb: number; seconds: number; variants: number }> = {};
@@ -551,7 +590,7 @@ export class AudioEngine {
     return out;
   }
 
-  describe(): EngineStats & { fileFetches: number; channels: Record<string, number>; sampleRate: number; contextState: string; paused: boolean; hidden: boolean } {
+  describe(): EngineStats & { fileFetches: number; channels: Record<string, number>; sampleRate: number; contextState: string; time: number; paused: boolean; hidden: boolean } {
     let bytes = 0;
     for (const list of this.buffers.values()) for (const b of list) bytes += b.length * b.numberOfChannels * 4;
     const ch = this.channels;
@@ -571,6 +610,7 @@ export class AudioEngine {
       },
       sampleRate: this.ctx?.sampleRate ?? 0,
       contextState: this.ctx?.state ?? 'none',
+      time: Math.round((this.ctx?.currentTime ?? 0) * 1000) / 1000,
       paused: this.paused,
       hidden: this.hidden,
     };

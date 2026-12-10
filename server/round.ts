@@ -110,6 +110,13 @@ export class Round {
     return true;
   }
 
+  /** The mode's own rules ended the round (Infection: no survivors left): results follow, outcome `completed`. Once only. */
+  complete(): boolean {
+    if (this.state !== 'active') return false;
+    this.finish('completed');
+    return true;
+  }
+
   /** Host: results → the lobby. */
   returnToLobby(): boolean {
     if (this.state !== 'results') return false;

@@ -175,20 +175,36 @@ await sleep(150);
 let st1 = (await au(A)).steps;
 await sleep(1200);
 let st2 = (await au(A)).steps;
-check('walking on asphalt: asphalt footsteps, about 7 a second (one per foot)', st1.asphalt - st0.asphalt >= 8 && st1.asphalt - st0.asphalt <= 15 && st1.last === 'asphalt', JSON.stringify({ steps: st1.asphalt - st0.asphalt }));
+// Phase 3.16.6: footsteps follow the distance travelled (about every 1.25 m walking: ~3.4 a second), not the
+// animation's 7.6 foot plants a second. 1.6 s of walking (minus the first 0.15 s) is 4–6 steps.
+check('walking on asphalt: asphalt footsteps, about 3.4 a second', st1.asphalt - st0.asphalt >= 3 && st1.asphalt - st0.asphalt <= 8 && st1.last === 'asphalt', JSON.stringify({ steps: st1.asphalt - st0.asphalt }));
+check('the steps are the player\'s species on that surface (alien, asphalt)', st1.lastSpecies === 'alien' && st1.alien - st0.alien === st1.asphalt - st0.asphalt, JSON.stringify({ species: st1.lastSpecies }));
 check('footsteps stop when the player stops', st2.asphalt === st1.asphalt, JSON.stringify({ after: st2.asphalt - st1.asphalt }));
 // Sprint: faster and a little louder.
 await stand(A, asphalt.x, asphalt.z, 0);
-let tW = await now(A);
-await hold(A, ['KeyW'], 1000);
-const walkRecent = await recent(A, 'step-asphalt', tW);
+// Sprint vs. walk. The Phase 3.11 check compared two one-second windows that included the sprint's
+// ramp-up and the jitter in the ±10 % random volume of each play, so it failed now and then. The
+// cadence itself is verified exactly in footsteps.mjs; here the page's use of it is checked over
+// steady runs (the first 0.8 s of each are skipped) with intervals, flags and the mix function,
+// none of which depends on random volume.
+const stepRun = async (keys, ms) => {
+  await stand(A, asphalt.x, asphalt.z - 2, 0);
+  const sp0 = (await au(A)).steps.sprint;
+  const t0 = await now(A);
+  await hold(A, keys, ms);
+  // Every local step of the run, whatever it was on (a sprint leaves the 6 m asphalt strip).
+  const list = (await A.evaluate((since) => window.koreez.audio().recent.filter((r) => r.id.startsWith('step-') && r.local && r.t >= since), t0 + 800));
+  const sprintSteps = (await au(A)).steps.sprint - sp0;
+  const iv = list.slice(1).map((r, i) => (r.t - list[i].t) / 1000).sort((p, q) => p - q);
+  return { n: list.length, median: iv[Math.floor(iv.length / 2)], sprintSteps };
+};
+const walkRun = await stepRun(['KeyW'], 2400);
 await sleep(300);
-await stand(A, asphalt.x, asphalt.z, 0);
-const tS = await now(A);
-await hold(A, ['ShiftLeft', 'KeyW'], 1000);
-const sprintRecent = await recent(A, 'step-asphalt', tS);
-const avg = (l) => l.reduce((s, r) => s + r.gain, 0) / Math.max(1, l.length);
-check('sprinting: faster and louder footsteps', sprintRecent.length > walkRecent.length && avg(sprintRecent) > avg(walkRecent) * 1.1, JSON.stringify({ walk: [walkRecent.length, +avg(walkRecent).toFixed(3)], sprint: [sprintRecent.length, +avg(sprintRecent).toFixed(3)] }));
+const sprintRun = await stepRun(['ShiftLeft', 'KeyW'], 2400);
+check('sprinting: a faster cadence than walking (median step interval at least 10 % shorter)', walkRun.n >= 3 && sprintRun.n >= 3 && sprintRun.median < walkRun.median * 0.9, JSON.stringify({ walk: walkRun, sprint: sprintRun }));
+check('sprint steps are flagged sprint (and walking ones are not)', sprintRun.sprintSteps >= sprintRun.n && walkRun.sprintSteps === 0, JSON.stringify({ walk: walkRun.sprintSteps, sprint: sprintRun.sprintSteps }));
+const mixW = await A.evaluate(() => window.koreez.stepMix('alien', false)), mixS = await A.evaluate(() => window.koreez.stepMix('alien', true));
+check('sprinting is louder and higher than walking in the mix (deterministic)', mixS.gain > mixW.gain * 1.1 && mixS.rate > mixW.rate, JSON.stringify({ walk: mixW, sprint: mixS }));
 // Jump in place: no footsteps in the air; one jump, one landing.
 await sleep(500);
 const pj0 = await played(A);
@@ -203,20 +219,20 @@ check('jump: one jump and one landing sound, no footsteps while airborne', dj.ju
 // Grass, roof.
 await stand(A, grass.x, grass.z, 0);
 st0 = (await au(A)).steps;
-await hold(A, ['KeyW'], 900);
+await hold(A, ['KeyW'], 1700); // Phase 3.16.6: ~3.4 steps a second (was 7.6): longer walks
 st1 = (await au(A)).steps;
 check('walking on grass: grass footsteps', st1.grass - st0.grass >= 4 && st1.last === 'grass', JSON.stringify({ grass: st1.grass - st0.grass, last: st1.last }));
 await stand(A, 29.8, 30.5, Math.PI / 2, 6.0);
 st0 = (await au(A)).steps;
-await hold(A, ['KeyW'], 700);
+await hold(A, ['KeyW'], 1100);
 st1 = (await au(A)).steps;
-check('walking on a roof: roof footsteps', st1.roof - st0.roof >= 3 && st1.last === 'roof', JSON.stringify({ roof: st1.roof - st0.roof, last: st1.last, y: (await A.evaluate(() => window.koreez.player().position.y)).toFixed(2) }));
+check('walking on a roof: roof footsteps', st1.roof - st0.roof >= 2 && st1.last === 'roof', JSON.stringify({ roof: st1.roof - st0.roof, last: st1.last, y: (await A.evaluate(() => window.koreez.player().position.y)).toFixed(2) }));
 // Winter Mode: snow on grass, sidewalks and roofs; the road stays asphalt.
 await A.evaluate(() => window.koreez.setEnvironment('christmas'));
 const win = await A.evaluate(([g, s]) => ({ grass: window.koreez.surfaceAt(g.x, g.z), road: window.koreez.surfaceAt(s.x, s.z), roof: window.koreez.surfaceAt(29.8, 30.5, 6.0) }), [grass, asphalt]);
 await stand(A, grass.x, grass.z, 0);
 st0 = (await au(A)).steps;
-await hold(A, ['KeyW'], 900);
+await hold(A, ['KeyW'], 1700);
 st1 = (await au(A)).steps;
 check('Winter Mode: snow footsteps on snowy ground and roofs, asphalt on the cleared road', win.grass === 'snow' && win.roof === 'snow' && win.road === 'asphalt' && st1.snow - st0.snow >= 4 && st1.last === 'snow', JSON.stringify({ ...win, snowSteps: st1.snow - st0.snow }));
 await A.evaluate(() => window.koreez.setEnvironment('classic'));
@@ -260,20 +276,21 @@ pb0 = await played(B);
 let tb = await now(B);
 await A.evaluate(() => window.koreez.swing());
 await sleep(700);
-const sw = await recent(B, 'swing', tb);
+// Phase 3.16.5: A plays an alien in Free-for-All now, so the swing is the Energy Pulse, not the axe's whoosh.
+const sw = await recent(B, 'pulse', tb);
 check('a remote swing is heard once, attenuated and on the right', sw.length === 1 && sw[0].positional && sw[0].pan > 0.2 && sw[0].dist > 3 && sw[0].dist < 5, JSON.stringify(sw));
 await stand(A, 4, 12, 0);
 tb = await now(B);
 await A.evaluate(() => window.koreez.swing());
 await sleep(700);
-const sw2 = await recent(B, 'swing', tb);
+const sw2 = await recent(B, 'pulse', tb);
 check('… and on the left when the player is on the left', sw2.length === 1 && sw2[0].pan < -0.2, JSON.stringify(sw2));
 // Footsteps of a nearby remote player.
 const sr0 = (await au(B)).steps.remote;
 await capture(A);
-await hold(A, ['KeyW'], 1200);
+await hold(A, ['KeyW'], 2000);
 await sleep(300);
-check('a nearby remote player\'s footsteps are heard', (await au(B)).steps.remote - sr0 >= 5, `${(await au(B)).steps.remote - sr0} steps`);
+check('a nearby remote player\'s footsteps are heard', (await au(B)).steps.remote - sr0 >= 4, `${(await au(B)).steps.remote - sr0} steps`);
 // Far away: not played at all.
 await stand(A, 0, 12 + 45, 0);
 await sleep(400);
@@ -448,9 +465,9 @@ check('reconnect: music and ambience untouched (same loops, no restart, no dupli
   JSON.stringify({ loops: [ar0.engine.loops, ar1.engine.loops], switches: [ar0.music.switches, ar1.music.switches, ar0.ambience.switches, ar1.ambience.switches] }));
 const srA = ar1.steps.remote;
 await capture(B);
-await hold(B, ['KeyW'], 1000);
+await hold(B, ['KeyW'], 2000);
 await sleep(300);
-check('after reconnecting, remote players are heard again', (await au(A)).steps.remote - srA >= 4, `${(await au(A)).steps.remote - srA} steps`);
+check('after reconnecting, remote players are heard again', (await au(A)).steps.remote - srA >= 3, `${(await au(A)).steps.remote - srA} steps`);
 check('reconnect plays no stray sounds (no respawn, knockout or pickup cues)', !Object.keys(diff(ar0.played, ar1.played)).some((k) => /respawn|ko-|pickup|flame-get|snowman|scoop/.test(k)), JSON.stringify(diff(ar0.played, ar1.played)));
 
 // --- 14. Persistence across a refresh ------------------------------------------------------------------

@@ -199,7 +199,7 @@ export interface PlayerInfo {
   snow?: number;
   /** Team modes (Phase 3.16): the player's team; null or missing in Free-for-All. */
   team?: TeamId | null;
-  /** Team modes (Phase 3.16): ms until the player's special ability is ready (0 = ready). */
+  /** ms until the player's special ability is ready (0 = ready); in every mode since Phase 3.16.5 (team modes only before). */
   special?: number;
 }
 
@@ -243,6 +243,27 @@ export type SnowHitMessage = [id: number, victim: PlayerId, x: number, y: number
 /** Player `id` refilled at supply point `supply` and now carries `count` snowballs (Phase 3.10). */
 export type RefilledMessage = [id: PlayerId, supply: number, count: number];
 
+/**
+ * Radar ping (Phase 3.16.7): an opponent's accepted offensive action (a primary ability, a Flame
+ * Blaster puff, a Zombie Stomp or a snowball throw, hit or miss) happened at (x, z), `ageMs` ago:
+ * [player id, x, z, ms since the action]. Sent by the server only to the actor's opponents, in the
+ * actor's world; the position is the server's own last accepted one for the actor, never the client's word.
+ * Movement-only abilities (Teleport) never produce one.
+ */
+export type RadarMessage = [id: PlayerId, x: number, z: number, ageMs: number];
+
+/** How long a radar ping stays on the map (ms). */
+export const RADAR_REVEAL_MS = 3000;
+
+/**
+ * Infection (Phase 3.17): a zombie tagged an alien, who is a zombie from now on: [player id, the
+ * zombie who tagged them, the converted player's zombie look, survivors left, infected]. Sent to
+ * everyone in the world (the converted player included) exactly once per player and round.
+ */
+export type ConvertedMessage = [id: PlayerId, by: PlayerId, look: LookWire, survivors: number, infected: number];
+/** Infection: how many aliens (survivors) and zombies (infected) the round has, as the server counts them. */
+export type InfectionCount = [survivors: number, infected: number];
+
 export interface WorldInit {
   you: PlayerInfo;
   /** Everyone else currently connected. */
@@ -258,6 +279,10 @@ export interface WorldInit {
   snowballs?: ThrownMessage[];
   /** Team modes (Phase 3.16): the team totals so far, [aliens, zombies]; missing in Free-for-All. */
   teamScores?: [aliens: number, zombies: number];
+  /** Radar pings (Phase 3.16.7) of this player's opponents that are still showing (a reconnect keeps them); missing from older servers. */
+  radar?: RadarMessage[];
+  /** Infection (Phase 3.17): survivors and infected so far; missing in other modes. */
+  infection?: InfectionCount;
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -309,6 +334,9 @@ export interface ServerToClientEvents {
   'room:error': (error: RoomError) => void;
   'ability:used': (msg: UsedMessage) => void;
   'ability:ready': (readyInMs: number) => void;
+  'radar:ping': (msg: RadarMessage) => void;
+  'player:converted': (msg: ConvertedMessage) => void;
+  'infection:count': (msg: InfectionCount) => void;
 }
 
 export interface ClientToServerEvents {

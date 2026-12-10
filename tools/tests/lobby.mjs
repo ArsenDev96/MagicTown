@@ -104,7 +104,8 @@ check('three modes, Free-for-All first', JSON.stringify(MODE_IDS) === JSON.strin
   check('Free-for-All: playable, 2–16 players, 5 min, individual scoring', f.available && f.players.min === 2 && f.players.max === 16 && f.roundSeconds === 300 && f.rules.scoring === 'individual' && f.rules.teams === 'none');
   // Phase 3.16: Aliens vs. Zombies became playable (it was "coming soon" until Phase 3.15).
   check('Aliens vs. Zombies: playable, two teams, 2–16, 5 min, no friendly tagging', a.available && a.rules.teams === 'two-teams' && a.teams.length === 2 && a.players.min === 2 && a.players.max === 16 && a.roundSeconds === 300 && !a.rules.friendlyTagging);
-  check('Infection: coming soon, 3–16, 3 min, one starting zombie', !i.available && i.players.min === 3 && i.players.max === 16 && i.roundSeconds === 180 && i.rules.startingZombies === 1);
+  // Phase 3.17: Infection became playable (it was "coming soon" until Phase 3.16.7).
+  check('Infection: playable, 3–16, 3 min, one starting zombie, no unlimited rounds', i.available && i.players.min === 3 && i.players.max === 16 && i.roundSeconds === 180 && i.rules.startingZombies === 1 && !i.unlimitedRounds);
   check('every mode defines players, round, power-ups, rules and results', MODE_IDS.every((id) => { const m = MODES[id]; return m.players.default >= m.players.min && m.players.default <= m.players.max && m.roundSeconds > 0 && m.powerups && m.rules.victory && m.rules.results && m.rules.spawns; }));
 }
 
@@ -142,8 +143,13 @@ head('2 creation');
   r = await avz.req('room:leave');
   check('and left again', r.ok && avz.room === null, JSON.stringify(r));
   avz.close();
-  r = await H.req('room:create', { mode: 'infection' });
-  check('Infection cannot be created yet', !r.ok && r.code === 'mode-unavailable', r.code);
+  // Phase 3.17: Infection can be created (it was refused as coming soon before); its rules are in infection.mjs.
+  const inf = await client('Inga');
+  r = await inf.req('room:create', { mode: 'infection' });
+  check('Infection can be created (Phase 3.17)', r.ok && inf.room?.mode === 'infection' && inf.room.roundSeconds === 180, JSON.stringify(r));
+  r = await inf.req('room:leave');
+  check('and left again', r.ok && inf.room === null);
+  inf.close();
   r = await H.req('room:create', { mode: 'deathmatch' });
   check('unknown mode refused', !r.ok && r.code === 'bad-settings', r.code);
   for (const max of [1, 17, 2.5, '8']) {
@@ -264,8 +270,8 @@ head('8 host only');
   // Phase 3.15: round lengths are 1, 3, 5, 10, 15 minutes or unlimited (4 minutes was used here before).
   r = await H.req('room:settings', { name: 'Snow Fort', maxPlayers: 10, roundSeconds: 180 });
   check('the host changes name, capacity and round length; everyone sees them', r.ok && (await waitFor(() => G.room.name === 'Snow Fort' && G.room.maxPlayers === 10 && G.room.roundSeconds === 180)));
-  r = await H.req('room:settings', { mode: 'infection' });
-  check('switching to a coming-soon mode refused', !r.ok && r.code === 'mode-unavailable' && H.room.mode === 'free-for-all', r.code);
+  r = await H.req('room:settings', { mode: 'deathmatch' });
+  check('switching to an unknown mode is refused', !r.ok && r.code === 'bad-settings' && H.room.mode === 'free-for-all', r.code);
   r = await H.req('room:settings', { hostId: G.room.you, phase: 'playing' });
   await sleep(100);
   check('client claims (host, phase) are ignored', r.ok && H.room.hostId === H.room.you && H.room.phase === 'waiting');
@@ -533,16 +539,19 @@ head('1 mode selection (UI)');
   check('not in a game yet', !l.playing && l.room === null && (await A.evaluate(() => window.koreez.net().status)) !== 'connected');
   check('three cards in order', l.cards.map((c) => c.id).join() === 'free-for-all,aliens-vs-zombies,infection');
   check('Free-for-All can be created', l.cards[0].available && l.cards[0].enabled && /create/i.test(l.cards[0].button));
-  // Phase 3.16: Aliens vs. Zombies too; Infection stays "Coming soon".
+  // Phase 3.16: Aliens vs. Zombies too; Phase 3.17: Infection (it said "Coming soon" before).
   check('Aliens vs. Zombies can be created (Phase 3.16)', l.cards[1].available && l.cards[1].enabled && /create/i.test(l.cards[1].button));
-  check('Infection says Coming soon and cannot be chosen', [l.cards[2]].every((c) => !c.available && !c.enabled && /coming soon/i.test(c.button)));
+  check('Infection can be created (Phase 3.17)', [l.cards[2]].every((c) => c.available && c.enabled && /create/i.test(c.button)));
   const cardText = await A.evaluate(() => [...document.querySelectorAll('.lb-card')].map((c) => c.textContent.replace(/\s+/g, ' ')));
   check('cards show name, description, players and duration', /Free-for-All.*2–16 players.*5 min/.test(cardText[0]) && /Aliens vs\. Zombies.*Two teams.*2–16 players.*5 min/.test(cardText[1]) && /Infection.*3–16 players.*3 min/.test(cardText[2]), cardText.map((t) => t.slice(0, 60)).join(' | '));
-  check('availability badges', /available/i.test(cardText[0]) && /available/i.test(cardText[1]) && !/coming soon/i.test(cardText[1]) && /coming soon/i.test(cardText[2]));
+  check('availability badges: all three are Available, none says Coming soon', cardText.every((t) => /available/i.test(t) && !/coming soon/i.test(t)));
+  check('the Infection card says "One zombie. Everyone else must survive. Get tagged and join the infected."', /One zombie\. Everyone else must survive\. Get tagged and join the infected\./.test(cardText[2]));
   check('profile bar shows the nickname and species', (await text(A, '#lb-name')) === 'Anna' && /alien/i.test(await text(A, '#lb-species')));
   await shot(A, '02-modes.png');
-  await A.click('.lb-card[data-mode="infection"] .lb-card-btn', { force: true }).catch(() => {});
-  check('clicking a coming-soon card does nothing', (await L(A)).screen === 'modes');
+  await A.click('.lb-card[data-mode="infection"] .lb-card-btn');
+  check('choosing the Infection card opens its room creation (3–16 players, no Unlimited)', (await L(A)).screen === 'create' && await A.evaluate(() => { const o = document.querySelector('#lb-create-duration option[value="0"]'); return o.hidden && o.disabled; }));
+  await A.click('#lb-create-back');
+  check('and Back returns to the modes', await waitL(A, () => window.koreez.lobby().screen === 'modes'));
 }
 
 head('2 creation (UI)');
@@ -551,7 +560,7 @@ let code = '';
   await A.click('.lb-card[data-mode="free-for-all"] .lb-card-btn');
   check('Create room screen', (await L(A)).screen === 'create');
   const seg = await A.evaluate(() => [...document.querySelectorAll('#lb-create-fields .lb-seg-btn')].map((b) => ({ m: b.dataset.mode, d: b.disabled, c: b.getAttribute('aria-checked') })));
-  check('mode selector: Free-for-All chosen, Aliens vs. Zombies selectable (Phase 3.16), Infection disabled', seg.length === 3 && seg[0].c === 'true' && !seg[0].d && !seg[1].d && seg[2].d, JSON.stringify(seg));
+  check('mode selector: Free-for-All chosen, Aliens vs. Zombies and Infection selectable (Phase 3.17)', seg.length === 3 && seg[0].c === 'true' && !seg[0].d && !seg[1].d && !seg[2].d, JSON.stringify(seg));
   check('defaults: 8 players, 5 minutes', (await A.inputValue('#lb-create-max')) === '8' && (await A.inputValue('#lb-create-duration')) === '300');
   await A.fill('#lb-create-name', 'A name that is far too long for it');
   await A.press('#lb-create-name', 'Tab');
