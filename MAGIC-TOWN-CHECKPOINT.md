@@ -1446,6 +1446,19 @@ Working tree on top of `5ee342d` with the 3.16.5–3.16.7 changes, **not committ
 - **Screenshots:** `docs/screenshots/phase3/infection/` (14 files: mode card, room creation, waiting lobby, both announcements, both HUDs, conversion, updated mini-map, alien and zombie victory, local conversion, mobile landscape, mobile results).
 - **Limitations:** see the README section (not anti-cheat, one room broadcast per conversion, host-ended winner by counts, grace-period members still count, "apart" start uses the existing respawn points, no late joining or progression).
 
+## 19d. Phase 3.18 (victory animations and round awards)
+
+Working tree on top of `22b5709`, **not committed**. Details in `README.md` ("Phase 3.18").
+
+- **Celebration.** The results of all three modes open with a short, skippable celebration drawn by the game's own renderer into the results card (no second WebGL context): an FFA podium (shared ranks and fewer than three players handled, ties never invent a winner), alien (purple/cyan) and zombie (green/orange) faction victories with the MVP and team score, a neutral draw, and two Infection presentations from the authoritative original/final roles. Procedural gestures per species (`src/character/gestures.ts`, reusable later; no emote wheel). Skippable by button, stage click or Enter/Space/Esc; navigation buttons are visible from the first frame; reduced motion shows a static result; reconnects and re-renders show the details silently; a host-ended or aborted round gets only the end sound and a label.
+- **Statistics (server).** Per-session tallies from validated events: power-ups, accepted teleports, shield blocks (Swipe/Pulse/Stomp), validated distance (11 m/s budget, jumps and cheats credit nothing) and 24 m map areas; plus the existing scores, conversions and Infection survival time. No new per-frame traffic; they ride on the end-of-round `RoundView`.
+- **Awards.** MVP, Speedster (>=100 m), Explorer (>=8 areas), Collector (>=1), Shield Master (>=1), Teleport Master (>=3), Infection Master (>=1), Last Survivor (aliens won, one never-converted original alien). Deterministic ties (value, score, fewer outs, name, id), no zero-value awards, at most three per player, only for completed rounds.
+- **Audio.** `win-alien`, `win-zombie`, `win-draw`, `award-reveal`, through the normal effects bus.
+- **Tests (production build).** `results.mjs` (new, 115 checks: award rules, celebration plans, server statistics and awards with raw clients, host-ended and isolated rooms, rendered desktop/phone/reduced motion, four rematches without resource growth). See `tools/tests/README.md` for the focused regression results.
+- **Performance.** No extra WebGL context; the stage reuses the game's geometry and materials (a bounded 90-particle pool, at most 6 characters). Four celebrations in a row held geometries at 173-174, textures at 13 and shader programs at 47, and closing the stage leaves 0 live particles (found and fixed: the pool used to keep its last confetti after closing).
+- **Screenshots:** `docs/screenshots/phase3/victory/` (11 files).
+- **Limitations:** shield blocks do not count flame or snowball hits; distance and areas are rate-limited server positions, not anti-cheat; the stage shows at most 6 characters; nothing is persistent.
+
 ## 19. Checkpoint verification
 
 **Phase 3.16.4** (checked in the working tree, on top of `64e4702` and the 3.16.1–3.16.3 changes):

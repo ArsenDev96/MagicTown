@@ -763,7 +763,8 @@ async function start(): Promise<void> {
   let nameNoticeRoom = '';
   // Rounds (Phase 3.15): the round bar, countdown, warnings and results (one for the page).
   const roundUi = new RoundUi(studio, {
-    cue: (cue) => audio.round(cue),
+    cue: (cue, flavor) => audio.round(cue, flavor),
+    lowFx: () => features === 'low',
     onAgain: async () => {
       const reply = await rooms.rematch();
       if (!reply.ok) roundUi.notice(reply.message);
@@ -1280,6 +1281,7 @@ async function start(): Promise<void> {
     ctx.renderer.render(scene, camera);
     welcome.renderPreview(ctx.renderer, dt); // customization preview, only while that screen is open
     lobby.renderPreview(ctx.renderer, dt); // the room lobby's character (Phase 3.16.1)
+    roundUi.celebration.stage.render(ctx.renderer, dt); // the results celebration (Phase 3.18), only while it plays
     remotes.updateLabels(camera, dt);
     auto?.sample(rawDt);
 
@@ -1620,6 +1622,9 @@ async function start(): Promise<void> {
     },
     /** Audio (Phase 3.11): engine state and counters, music, ambience, footsteps, what played. */
     audio: () => audio.describe(),
+    /** The results celebration (Phase 3.18): what it shows, skip, and replay. */
+    celebration: () => roundUi.celebration.describe(),
+    celebrationSkip: () => roundUi.celebration.skip(),
     audioSettings: () => ({ ...audioStore.settings }),
     setAudio: (patch: Partial<Record<'master' | 'sfx' | 'music' | 'ambience', number>> & { muted?: boolean; defaults?: boolean }) => {
       if (patch.defaults) audioStore.restoreDefaults();

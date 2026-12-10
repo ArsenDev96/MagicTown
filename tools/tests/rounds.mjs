@@ -799,7 +799,9 @@ head('UI 7 shared first place');
   const ra = (await RD(A)).results, rb = (await RD(B)).results;
   check('both share 1st; the others 3rd', ra.rows.map((r) => r.rank).join() === '1,1,3,3' && ra.rows.slice(0, 2).map((r) => r.name).sort().join() === 'Anna,Zed');
   check('each winner reads "You share first place!"', /share first/i.test(ra.you) && /share first/i.test(rb.you));
-  check('shared-win cue for both winners', (await RD(A)).cues.includes('2:shared') && (await RD(B)).cues.includes('2:shared'));
+  // Phase 3.18: a round the host ended early is not celebrated (the standings stay accurate): only the end sound plays.
+  { const ca = (await RD(A)).cues, cb = (await RD(B)).cues;
+    check('ended by the host: no shared-win fanfare, only the end sound', ['2:shared', '2:victory'].every((c) => !ca.includes(c) && !cb.includes(c)) && ca.includes('2:end') && cb.includes('2:end'), JSON.stringify([ca, cb])); }
   await waitL(A, () => window.koreez.round().results.art, null, 8000);
   await sleep(600);
   await shot(A, '07-shared-first.png');

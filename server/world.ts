@@ -81,6 +81,7 @@ import {
 } from '../shared/protocol.ts';
 import { RESPAWN_POINTS } from '../shared/respawn-points.ts';
 import { SPAWN_POINTS as TOWN_SPAWNS } from '../shared/protocol.ts';
+import { AREA_CELL, DISTANCE_BURST, EMPTY_STATS, MOVE_JUMP, MOVE_SPEED_CAP, type PlayerStats } from '../shared/awards.ts';
 import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
@@ -170,7 +171,23 @@ export interface PlayerRecord {
   specialReadyAt: number;
   specialSeq: number;
   stompTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Round statistics (Phase 3.18): kept across a reconnect, measured only from validated events. */
+  tally: Tally;
 }
+
+/** What the server measures for one player over one round (see shared/awards.ts). */
+interface Tally {
+  powerups: number;
+  teleports: number;
+  blocked: number;
+  distance: number;
+  cells: Set<number>;
+  /** When the last accepted move arrived (ms; 0 = none yet) and the distance still creditable (m, see MOVE_SPEED_CAP). */
+  lastAt: number;
+  budget: number;
+}
+
+const newTally = (): Tally => ({ powerups: 0, teleports: 0, blocked: 0, distance: 0, cells: new Set(), lastAt: 0, budget: DISTANCE_BURST });
 
 /** What a page keeps when it drops and reconnects (or refreshes) within the reconnect window. */
 interface Reservation {
@@ -223,6 +240,8 @@ export class GameWorld {
   /** Socket.IO room holding exactly this world's sockets. */
   readonly channel: string;
   private readonly reservations = new Map<string, Reservation>();
+  /** Round statistics by session (Phase 3.18): they survive a reconnect and die with the world. */
+  private readonly tallies = new Map<string, Tally>();
   private readonly collectibles = new Map<number, Collectible>();
   private nextCollectibleId = 1;
   /** Snowmen (Phase 3.9.5): when each one was knocked over (Date.now()); decoration only, no score. */
@@ -348,6 +367,7 @@ export class GameWorld {
       team, primary: kit.primary, special: kit.special,
       // A special's cooldown keeps running while away (a reconnect never resets it).
       specialReadyAt: reserved?.specialReadyAt ?? 0, specialSeq: -1, stompTimer: undefined,
+      tally: this.tallyFor(e.session ?? `#${e.id}`),
     };
     this.players.set(e.id, rec);
     // Knocked out when the page dropped: still out for the rest of the countdown, then a normal
@@ -416,6 +436,7 @@ export class GameWorld {
     this.players.clear();
     this.reveals.clear();
     this.reservations.clear();
+    this.tallies.clear();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     clearInterval(this.flightTimer);
@@ -513,6 +534,7 @@ export class GameWorld {
     if (!move || move[0] <= info.seq) return; // malformed or out of date
     if (rec.respawnAt > 0) return; // knocked out: can't move until respawned
     const [seq, x, y, z, yaw, vx, vz, vy] = move;
+    this.measure(rec, x, z);
     info.seq = seq; info.x = x; info.y = y; info.z = z; info.yaw = yaw; info.vx = vx; info.vz = vz; info.vy = vy;
     const msg: MovedMessage = [info.id, seq, x, y, z, yaw, vx, vz, vy];
     this.others(rec).emit('player:moved', msg);
@@ -571,6 +593,7 @@ export class GameWorld {
       const dy = y - oy;
       if (d > TELEPORT.distance + TELEPORT.slack || dy > TELEPORT.maxRise || dy < -TELEPORT.maxDrop) return refuse();
       info.x = x; info.y = y; info.z = z; info.vx = 0; info.vz = 0; info.vy = 0;
+      rec.tally.teleports++;
     } else {
       rec.stompTimer = setTimeout(() => this.resolveStomp(rec), STOMP.impactMs);
       this.reveal(rec, now); // offensive: shows where the stomp started (a Teleport never does)
@@ -589,9 +612,12 @@ export class GameWorld {
     const a = rec.info;
     const hits: PlayerRecord[] = [];
     for (const p of this.players.values()) {
-      if (p === rec || !this.canTag(rec, p, now)) continue;
+      if (p === rec) continue;
+      const tag = this.canTag(rec, p, now);
+      if (!tag && !this.shielded(rec, p, now)) continue;
       if (Math.hypot(p.info.x - a.x, p.info.z - a.z) > STOMP.radius || Math.abs(p.info.y - a.y) > STOMP.maxRise) continue;
-      hits.push(p);
+      if (tag) hits.push(p);
+      else p.tally.blocked++; // the ring reached a shielded foe
     }
     for (const p of hits) this.knockout(rec, p, now);
   }
@@ -613,6 +639,7 @@ export class GameWorld {
     const ability: AbilityKind = c.kind === 'mystery' ? ABILITY_KINDS[Math.floor(Math.random() * ABILITY_KINDS.length)] : c.kind;
     const durationMs = POWERUPS[ability].durationMs;
     rec.abilityUntil[ABILITY_INDEX[ability]] = now + durationMs; // picking it up again restarts it; never stacks
+    rec.tally.powerups++;
     const msg: TakenMessage = [cid, info.id, ability, durationMs];
     this.emit('powerup:taken', msg);
     this.scheduleCollectible(c.spot);
@@ -809,15 +836,25 @@ export class GameWorld {
     const maxRise = axe ? 1.2 : def.maxRise;
     let best: PlayerRecord | null = null;
     let bestD = axe ? TAG_RANGE : def.range;
+    let stopped: PlayerRecord | null = null; // the nearest shielded foe the swing reached (Phase 3.18 statistic)
+    let stoppedD = Infinity;
     for (const p of this.players.values()) {
-      if (p === rec || !this.canTag(rec, p, now)) continue;
+      if (p === rec) continue;
+      const tag = this.canTag(rec, p, now);
+      if (!tag && !this.shielded(rec, p, now)) continue;
       const dx = p.info.x - a.x, dz = p.info.z - a.z;
       const d = Math.hypot(dx, dz);
-      if (d > bestD || Math.abs(p.info.y - a.y) > maxRise) continue;
+      if (d > (tag ? bestD : axe ? TAG_RANGE : def.range) || Math.abs(p.info.y - a.y) > maxRise) continue;
       if (d > 0.3 && (dx * fx + dz * fz) / d < minDot) continue; // behind or beside the swinger
+      if (!tag) {
+        if (d < stoppedD) { stopped = p; stoppedD = d; }
+        continue;
+      }
       best = p;
       bestD = d;
     }
+    // Counted when the shield stood between the swing and its target: the shielded player was nearer than whoever was hit (or nobody was).
+    if (stopped && (!best || stoppedD <= bestD)) stopped.tally.blocked++;
     if (best) this.knockout(rec, best, now);
   }
 
@@ -875,6 +912,49 @@ export class GameWorld {
       bestD = ahead;
     }
     return best;
+  }
+
+  /** `p` is an opponent in play whose Protection Shield (and nothing else) makes them untaggable now (Phase 3.18: counted when an attack reaches one). */
+  private shielded(by: PlayerRecord, p: PlayerRecord, now: number): boolean {
+    if (p.respawnAt !== 0 || p.protectUntil > now || p.abilityUntil[SHIELD] <= now) return false;
+    return !(this.teamMode && !this.mode.rules.friendlyTagging && by.team !== null && by.team === p.team);
+  }
+
+  /** The round's tally for a session (a reconnect keeps it), created on first use. */
+  private tallyFor(key: string): Tally {
+    let t = this.tallies.get(key);
+    if (!t) this.tallies.set(key, (t = newTally()));
+    return t;
+  }
+
+  /**
+   * Accepted movement (Phase 3.18): the horizontal distance between two consecutive accepted positions, credited from a
+   * budget that refills at MOVE_SPEED_CAP m/s (so no stream of messages adds more than a person could run), never for a
+   * jump (the server's own respawns and teleports, lag spikes), and adding the map cell to the areas visited.
+   */
+  private measure(rec: PlayerRecord, x: number, z: number): void {
+    const now = Date.now();
+    const t = rec.tally;
+    const info = rec.info;
+    if (info.seq >= 0 && t.lastAt > 0) {
+      const dt = Math.min(1, (now - t.lastAt) / 1000);
+      t.budget = Math.min(DISTANCE_BURST, t.budget + MOVE_SPEED_CAP * dt);
+      const step = Math.hypot(x - info.x, z - info.z);
+      if (step <= MOVE_JUMP + MOVE_SPEED_CAP * dt) {
+        const credit = Math.min(step, t.budget);
+        t.budget -= credit;
+        t.distance += credit;
+        if (credit > 0) t.cells.add((Math.floor(x / AREA_CELL) + 100) * 1000 + Math.floor(z / AREA_CELL) + 100);
+      }
+    }
+    t.lastAt = now;
+  }
+
+  /** What the round measured for a player (their record if in the game, else the kept tally), as sent with the results. */
+  statsOf(rec: PlayerRecord | null, session: string | null): PlayerStats {
+    const t = rec ? rec.tally : session ? this.tallies.get(session) : undefined;
+    if (!t) return { ...EMPTY_STATS };
+    return { powerups: t.powerups, teleports: t.teleports, blocked: t.blocked, distance: Math.floor(t.distance), areas: t.cells.size };
   }
 
   /**

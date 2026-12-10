@@ -64,6 +64,7 @@ import {
 } from '../shared/rooms.ts';
 import { infectionWinner, rankByScore, teamWinner, UNLIMITED, type InfectionPlayer, type InfectionResult, type RoundView, type TeamResult } from '../shared/rounds.ts';
 import type { InfectionCount } from '../shared/protocol.ts';
+import { computeAwards, EMPTY_STATS, type AwardId, type PlayerStats } from '../shared/awards.ts';
 import { Round, type RoundTiming } from './round.ts';
 import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig, type WorldHooks } from './world.ts';
 
@@ -155,6 +156,9 @@ interface Standing {
   rank: number;
   away: boolean;
   team: TeamId | null;
+  /** Phase 3.18: what the world measured, and the awards (set when the round ends). */
+  stats: PlayerStats;
+  awards: AwardId[];
 }
 
 export interface LobbyOptions {
@@ -739,9 +743,15 @@ export class Lobby {
     const list: Omit<Standing, 'rank'>[] = [];
     for (const m of room.members) {
       const s = m.player ? { ko: m.player.info.ko, out: m.player.info.out } : world?.reserved(m.session);
-      if (s) list.push({ member: m, name: m.name, look: this.lookOf(m), score: s.ko, out: s.out, away: !m.conn, team: m.team });
+      if (s) list.push({ member: m, name: m.name, look: this.lookOf(m), score: s.ko, out: s.out, away: !m.conn, team: m.team, stats: world?.statsOf(m.player, m.session) ?? { ...EMPTY_STATS }, awards: [] });
     }
     room.standings = rankByScore(list);
+    this.finishRound(room, round, world);
+    this.assignAwards(room, round);
+  }
+
+  /** The mode's result (Infection roles, team totals, or the Free-for-All winners) is logged and kept. */
+  private finishRound(room: Room, round: Round, world: GameWorld | null): void {
     if (room.infection) return this.infectionFinished(room, round);
     // Team modes (Phase 3.16): the totals the world kept (including knockouts of players who left).
     if (world?.teamMode) {
@@ -750,8 +760,27 @@ export class Lobby {
       this.log(room, `round ${round.id} ${round.outcome}: aliens ${scores.aliens}, zombies ${scores.zombies} (${room.teamResult.winner === 'draw' ? 'draw' : `${room.teamResult.winner} win`})`);
       return;
     }
-    const top = room.standings.filter((x) => x.rank === 1);
+    const top = (room.standings ?? []).filter((x) => x.rank === 1);
     this.log(room, `round ${round.id} ${round.outcome}: ${top.length ? `${top.map((x) => x.name).join(' & ')} ${top.length > 1 ? 'share first place' : 'wins'} with ${top[0].score}` : 'no players'}`);
+  }
+
+  /**
+   * Awards (Phase 3.18): decided here from what the world measured and the final result, once, when the round ends;
+   * the rules are in shared/awards.ts. Only a round that ran its course gets any.
+   */
+  private assignAwards(room: Room, round: Round): void {
+    const standings = room.standings;
+    if (!standings) return;
+    const inf = room.infection;
+    const players = standings.map((s) => {
+      const st = inf?.stats.get(s.member);
+      return { id: s.member.id, name: s.name, score: s.score, out: s.out, rank: s.rank, team: s.team, start: st?.start ?? null, conversions: st?.conversions ?? 0, stats: s.stats };
+    });
+    const mode = room.settings.mode;
+    const winner = room.infectionResult?.winner ?? room.teamResult?.winner ?? null;
+    const awards = computeAwards({ mode, outcome: round.outcome ?? 'cancelled', winner, players });
+    for (const s of standings) s.awards = awards.get(s.member.id) ?? [];
+    if (awards.size) this.log(room, `awards: ${standings.filter((s) => s.awards.length).map((s) => `${s.name} ${s.awards.join('+')}`).join(', ')}`);
   }
 
   /** `returning` is over: the room's waiting lobby again. */
@@ -828,7 +857,7 @@ export class Lobby {
     return {
       id: r.id, state: r.state, seconds: r.seconds, serverNow: Date.now(), goAt: r.goAt, endsAt: r.endsAt, endedAt: r.endedAt,
       outcome: r.outcome, waitingFor: r.waitingFor,
-      standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away, team: x.team })) ?? null,
+      standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away, team: x.team, stats: { ...x.stats }, awards: [...x.awards] })) ?? null,
       teams: room.teamResult ? { scores: { ...room.teamResult.scores }, winner: room.teamResult.winner } : null,
       infection: room.infectionResult ? { ...room.infectionResult, players: room.infectionResult.players.map((p) => ({ ...p })) } : null,
     };

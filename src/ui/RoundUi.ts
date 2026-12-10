@@ -1,10 +1,13 @@
+import { AWARDS, type AwardId, type PlayerStats } from '../../shared/awards.ts';
 import { sanitizeLook } from '../../shared/cosmetics.ts';
 import { TEAM_IDS } from '../../shared/abilities.ts';
 import { MODES, type TeamId } from '../../shared/modes.ts';
 import type { RoomView } from '../../shared/rooms.ts';
 import { formatClock, ordinal, placeOf, ROUND_WARNINGS, roundLabel, UNLIMITED, type InfectionPlayer, type RoundStanding, type RoundView } from '../../shared/rounds.ts';
-import type { RoundCue } from '../audio/GameAudio';
+import type { RoundCue, RoundFlavor } from '../audio/GameAudio';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
+import { Celebration } from './Celebration';
+import { planCelebration } from './celebrationPlan';
 import { avatarKey, avatarSpec, type PortraitStudio } from './Portraits';
 import { TEAM_ICON, TEAM_NAME, teamBadge } from './teamIcons';
 
@@ -40,7 +43,9 @@ const CONFETTI = ['#ffd23f', '#ff8a1f', '#8a4fe0', '#7cc35a', '#4fb3ff', '#ff5e8
 
 export interface RoundUiHooks {
   /** Plays a round sound (the game's audio: volumes and mute apply). */
-  cue(cue: RoundCue): void;
+  cue(cue: RoundCue, flavor?: RoundFlavor): void;
+  /** Low graphics (Phase 3.18): the celebration uses fewer particles. */
+  lowFx?(): boolean;
   /** Results buttons. */
   onAgain(): void;
   onLobby(): void;
@@ -77,6 +82,10 @@ export class RoundUi {
   private resultsKey = '';
   private alertTimers: number[] = [];
   private confettiTimer = 0;
+  /** Phase 3.18: the results celebration, the rounds already celebrated, and whether this results screen followed a live end. */
+  readonly celebration: Celebration;
+  private readonly celebrated = new Set<number>();
+  private liveEnd = false;
   /** Recent cues (tests). */
   readonly cues: string[] = [];
 
@@ -87,6 +96,8 @@ export class RoundUi {
     $('rs-again').addEventListener('click', () => this.hooks.onAgain());
     $('rs-lobby').addEventListener('click', () => this.hooks.onLobby());
     $('rs-leave').addEventListener('click', () => this.hooks.onLeave());
+    this.celebration = new Celebration({ cue: (c, f) => this.cue(c, f), low: () => this.hooks.lowFx?.() ?? false });
+    $('rs-replay').addEventListener('click', () => this.replay());
   }
 
   /** Movement and actions wait: before GO, and after the end. */
@@ -281,10 +292,10 @@ export class RoundUi {
     return this.round ? this.round.serverNow + (now - this.receivedAt) : 0;
   }
 
-  private cue(cue: RoundCue): void {
+  private cue(cue: RoundCue, flavor?: RoundFlavor): void {
     this.cues.push(`${this.roundId}:${cue}`);
     if (this.cues.length > 40) this.cues.shift();
-    this.hooks.cue(cue);
+    this.hooks.cue(cue, flavor);
   }
 
   private go(now: number): void {
@@ -299,18 +310,21 @@ export class RoundUi {
     if (this.done.has('end')) return;
     this.done.add('end');
     this.cue('end');
+    this.liveEnd = true;
+    // Phase 3.18: a round the host ended early has no winner's celebration: the end sound and the standings only.
+    if (r.outcome === 'host-ended') return;
     if (r.infection) {
       // Infection: a fanfare for the winning side's players (by the role they ended with), confetti for the win.
       const end = r.infection.players.find((p) => p.id === this.room?.you)?.end ?? null;
-      if (end === r.infection.winner) this.cue('victory');
+      if (end === r.infection.winner) this.cue('victory', r.infection.winner === 'aliens' ? 'alien' : 'zombie');
       this.confetti();
       return;
     }
     if (r.teams) {
-      // Team modes: a fanfare when our team wins, the shared tune for a draw, confetti for a win.
+      // Team modes: the winning faction's tune when our team wins, the draw's tune for a draw, confetti for a win.
       const mine = (r.standings ?? []).find((s) => s.id === this.room?.you)?.team ?? null;
-      if (r.teams.winner === 'draw') this.cue('shared');
-      else if (mine === r.teams.winner) this.cue('victory');
+      if (r.teams.winner === 'draw') this.cue('shared', 'draw');
+      else if (mine === r.teams.winner) this.cue('victory', r.teams.winner === 'aliens' ? 'alien' : 'zombie');
       if (r.teams.winner !== 'draw') this.confetti();
       return;
     }
@@ -321,6 +335,9 @@ export class RoundUi {
   }
 
   private clear(): void {
+    this.celebration.stop();
+    this.celebrated.clear();
+    this.liveEnd = false;
     this.roundId = -1;
     this.done.clear();
     this.sawCountdown = false;
@@ -433,6 +450,8 @@ export class RoundUi {
     else if (r.teams) this.renderTeamResults(r, r.teams);
     else this.renderSoloResults(r);
     $('rs-teams').hidden = !r.teams && !r.infection;
+    this.renderPersonal(r);
+    this.presentation(r);
 
     const elapsed = Math.max(0, r.endedAt - r.goAt);
     const played = elapsed - (elapsed % 1000); // time played counts whole seconds down (the clock counts up)
@@ -446,6 +465,93 @@ export class RoundUi {
     lobby.title = host ? 'Everyone back to the room’s lobby' : 'Only the host can take the room back to its lobby';
     const hostName = room.members.find((m) => m.id === room.hostId)?.name ?? 'the host';
     $('rs-wait').textContent = returning ? 'Returning to the lobby…' : host ? '' : `Waiting for ${hostName} to play again or return to the lobby…`;
+  }
+
+  private reducedMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  private myAwards(r: RoundView): AwardId[] {
+    return (r.standings ?? []).find((s) => s.id === this.room?.you)?.awards ?? [];
+  }
+
+  /**
+   * How the results are first shown (Phase 3.18): a round seen ending live gets the celebration (skippable, with its tune);
+   * a page that came back into the results, reduced motion, a host-ended round and a round nobody can honestly be
+   * celebrated for start on the details. Once per round: re-rendering never restarts it or repeats its sounds.
+   */
+  private presentation(r: RoundView): void {
+    const plan = planCelebration(r);
+    const note = $('rs-note');
+    note.hidden = r.outcome !== 'host-ended';
+    if (!note.hidden) note.textContent = 'The host ended this round early: these are the standings as they stood, with no celebration or awards.';
+    $<HTMLButtonElement>('rs-replay').hidden = !plan || this.reducedMotion();
+    if (this.celebrated.has(r.id)) return;
+    this.celebrated.add(r.id);
+    if (plan && !this.reducedMotion() && this.liveEnd) this.celebration.start(plan, { audio: true, awards: this.myAwards(r) });
+    else $('results').dataset.view = 'details';
+  }
+
+  /** The celebration again (silent), from the button in the details. */
+  private replay(): void {
+    const r = this.round;
+    const plan = r ? planCelebration(r) : null;
+    if (!r || !plan || this.reducedMotion()) return;
+    this.celebration.start(plan, { audio: false, awards: this.myAwards(r) });
+  }
+
+  /** Your own round: the numbers the server measured and the awards you earned (Phase 3.18). */
+  private renderPersonal(r: RoundView): void {
+    const box = $('rs-personal');
+    const me = (r.standings ?? []).find((s) => s.id === this.room?.you) ?? null;
+    if (!me) {
+      box.hidden = true;
+      return;
+    }
+    const inf = r.infection?.players.find((p) => p.id === me.id) ?? null;
+    const chip = (icon: string, label: string, value: string, dim = false): HTMLElement => {
+      const li = document.createElement('li');
+      li.className = `rs-stat${dim ? ' dim' : ''}`;
+      li.dataset.stat = label;
+      li.append(Object.assign(document.createElement('span'), { className: 'rs-stat-icon', textContent: icon }), Object.assign(document.createElement('b'), { textContent: value }), Object.assign(document.createElement('small'), { textContent: label }));
+      return li;
+    };
+    const s: PlayerStats = me.stats;
+    const stats: HTMLElement[] = [];
+    if (inf) {
+      stats.push(chip('🎭', 'Role', `${inf.start === 'zombies' ? 'Zombie' : 'Alien'} → ${inf.end === 'zombies' ? 'Zombie' : 'Alien'}`));
+      stats.push(chip('🧟', 'Infected', String(inf.conversions), inf.conversions === 0));
+      if (inf.start === 'aliens') stats.push(chip('⏱', 'Alien for', mmss(inf.aliveMs)));
+    } else {
+      stats.push(chip('🎯', 'Knockouts', String(me.score), me.score === 0));
+      stats.push(chip('💫', 'Times out', String(me.out), me.out === 0));
+    }
+    stats.push(chip('⭐', 'Power-ups', String(s.powerups), s.powerups === 0));
+    stats.push(chip('🌀', 'Teleports', String(s.teleports), s.teleports === 0));
+    stats.push(chip('🔰', 'Shield blocks', String(s.blocked), s.blocked === 0));
+    stats.push(chip('👟', 'Distance', `${s.distance} m`, s.distance === 0));
+    stats.push(chip('🧭', 'Areas', String(s.areas), s.areas === 0));
+    $('rs-stats').replaceChildren(...stats);
+    const awards = me.awards.map((id) => {
+      const def = AWARDS[id];
+      const li = document.createElement('li');
+      li.className = 'rs-award';
+      li.dataset.award = id;
+      li.title = def.text;
+      li.append(Object.assign(document.createElement('span'), { className: 'rs-award-icon', textContent: def.icon }), Object.assign(document.createElement('b'), { textContent: def.name }), Object.assign(document.createElement('small'), { textContent: def.text }));
+      return li;
+    });
+    $('rs-awards').replaceChildren(...awards);
+    $('rs-awards').hidden = awards.length === 0;
+    box.hidden = false;
+  }
+
+  /** Small award icons for a leaderboard row. */
+  private badges(awards: readonly AwardId[]): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'rs-badges';
+    for (const id of awards) el.append(Object.assign(document.createElement('i'), { textContent: AWARDS[id].icon, title: AWARDS[id].name }));
+    return el;
   }
 
   private kicker(r: RoundView): void {
@@ -633,7 +739,8 @@ export class RoundUi {
     const roles = document.createElement('small');
     const was = p.start === 'zombies' ? 'First infected' : p.end === 'aliens' ? 'Survivor' : `Infected${p.by ? ` by ${p.by}` : ''}`;
     roles.textContent = `${was}${p.id === you ? ' · you' : p.away ? ' · disconnected' : ''}`;
-    name.append(nick, roles);
+    const earned = this.round?.standings?.find((s) => s.id === p.id)?.awards ?? [];
+    name.append(nick, ...(earned.length ? [this.badges(earned)] : []), roles);
     const alive = document.createElement('span');
     alive.className = 'rs-score';
     alive.append(p.start === 'zombies' ? '–' : mmss(p.aliveMs), Object.assign(document.createElement('small'), { textContent: p.start === 'zombies' ? '' : p.end === 'aliens' ? ' alien' : ' as alien' }));
@@ -718,6 +825,7 @@ export class RoundUi {
     if (team) name.prepend(teamBadge(team, null));
     name.append(nick);
     const note = s.id === you ? 'you' : s.away ? 'disconnected' : '';
+    if (s.awards?.length) name.append(this.badges(s.awards));
     if (note) name.append(Object.assign(document.createElement('small'), { textContent: note }));
     const score = document.createElement('span');
     score.className = 'rs-score';
@@ -752,6 +860,8 @@ export class RoundUi {
             kicker: $('rs-kicker').textContent, title: $('rs-title').textContent, sub: $('rs-sub').textContent, you: $('rs-you').textContent, meta: $('rs-meta').textContent, wait: $('rs-wait').textContent,
             rows: [...$('rs-board').children].map((li) => ({ rank: Number((li as HTMLElement).dataset.rank), name: li.querySelector('.nick')?.textContent, score: Number(li.querySelector('.rs-score')?.firstChild?.textContent), top: /\bp[123]\b/.test(li.className), me: li.classList.contains('me'), team: (li as HTMLElement).dataset.team ?? null, start: (li as HTMLElement).dataset.start ?? null, end: (li as HTMLElement).dataset.end ?? null, note: li.querySelector('.rs-name small')?.textContent ?? '', alive: li.querySelector('.rs-score')?.textContent ?? '', infected: li.querySelector('.rs-out')?.textContent ?? '', badge: !!li.querySelector('.team-badge') })),
             teams: $('rs-teams').hidden ? null : [...$('rs-teams').children].map((b) => ({ team: (b as HTMLElement).dataset.team, score: Number(b.querySelector('.rs-team-score')?.textContent), win: b.classList.contains('win'), mine: b.classList.contains('mine'), tag: b.querySelector('.rs-team-tag')?.textContent })),
+            note: $('rs-note').hidden ? '' : $('rs-note').textContent, view: $('results').dataset.view ?? '', replay: !$('rs-replay').hidden,
+            personal: $('rs-personal').hidden ? null : { stats: [...$('rs-stats').children].map((li) => ({ k: (li as HTMLElement).dataset.stat, v: li.querySelector('b')?.textContent })), awards: [...$('rs-awards').children].map((li) => (li as HTMLElement).dataset.award) },
             again: !$<HTMLButtonElement>('rs-again').disabled, lobby: !$<HTMLButtonElement>('rs-lobby').disabled, art: !$('rs-art').hidden, confetti: $('rs-confetti').childElementCount,
           }
         : null,

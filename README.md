@@ -5304,3 +5304,63 @@ No dependencies, no new assets (the conversion sound is procedural). Event liste
 - The "apart" start is the farthest of the existing respawn points, not a dedicated spawn; the town map is unchanged.
 - A solo test start gives zero survivors (only on test servers).
 - No persistent progression, no server-side spectating, no late joining.
+
+## Phase 3.18 — victory animations and round awards
+
+Working tree on top of `22b5709`, **not committed**. The round results of all three modes are now a short, skippable celebration followed by the existing detailed results; the server measures a few extra statistics and decides a handful of awards. Nothing is stored between rounds.
+
+### The celebration
+
+- **Where it is drawn.** In the results card, a transparent rectangle (`#rs-stage`) that the game's **own renderer** fills after the town (scissor and viewport, the same technique as the customization preview). There is no second WebGL context. Characters are the game's normal `PlayerCharacter` rigs with each player's saved look (`src/ui/ResultsStage.ts`); the layout of who stands where is a pure function (`src/ui/celebrationPlan.ts`, unit-tested) and the timeline lives in `src/ui/Celebration.ts`.
+- **Free-for-All.** A three-step podium: first place raised in the middle, second on the left, third on the right, with each character's name, place and score. Shared ranks share a step (two thirds stand side by side); fewer than three players use only the steps they need; a tie for first shows "Shared first place!", never a single winner; a round nobody scored in has no winner. Players beyond the podium are counted as "+N more" and listed in the details.
+- **Aliens vs. Zombies.** The winning faction (alien: purple and cyan, alien tune; zombie: green and orange, zombie tune), the final team score and the **MVP** in front, with a small group of the winners behind (at most five in all). A draw is neutral (both factions, the draw tune, no MVP).
+- **Infection.** Alien victory: the surviving aliens and how many there are. Zombie victory: the starting zombie, the leading converter and the infection count. Roles are the authoritative **original and final** roles from the server, so a converted player is never shown as a survivor.
+- **Gestures** (`src/character/gestures.ts`, reusable by a future gesture/emote system; there is **no emote wheel**). Alien: cheer, bounce, pose, dance. Zombie: shuffle, raise, clumsy, pose. They are procedural poses applied on top of the normal character rig; the winner gets the long one, the others a shorter one.
+- **Timeline and skipping.** The stage opens with a confetti burst; awards are revealed one at a time from 1.9 s, every 1.3 s (a chime each); after 6.5 s the card moves on to the detailed results by itself. The **Skip ▸ Results** button, a click on the stage, or Enter/Space/Esc skips at any time. **Play again / Return to lobby / Leave room are visible from the first frame** and never wait for the animation. A "Celebration" button on the details view replays the stage silently.
+- **When it plays.** Only for a round that ended while the page was watching. A page that comes back into the results (reconnect), a re-render, or a host-ended round goes straight to the details: the celebration and its sound run once per round (`celebrated`), never again after a reconnect or re-render. **Reduced motion** (`prefers-reduced-motion`) shows a static result with no stage and no particles.
+- **Host-ended and aborted rounds** are labelled ("ended early by the host") and get only the end sound: no victory fanfare, no confetti, no podium, no trophy, no awards. The standings and statistics are still exact.
+- **Audio.** New original procedural sounds in `src/audio/sounds.ts`: `win-alien`, `win-zombie`, `win-draw`, `award-reveal`; the Free-for-All winner keeps the existing fanfare. They go through the normal effects bus, so mute and the volume sliders apply.
+
+### Statistics (server-authoritative)
+
+`GameWorld` keeps a small tally per session from events it already validates; no page submits a total and there are **no new per-frame messages** (the statistics ride on the existing `RoundView` at the end of the round).
+
+| Statistic | Measured from |
+|---|---|
+| Score, knockouts, times out | accepted tags (unchanged) |
+| Conversions (Infection) | `GameWorld.convert` |
+| Survival time (Infection) | round clock, from the start until converted |
+| Power-ups | accepted pickups |
+| Teleports | accepted Teleports only |
+| Shield blocks | an attack stopped by a Protection Shield: Swipe / Energy Pulse and Stomp |
+| Distance | accepted movement messages, rate-limited: a budget refills at 11 m/s (burst 3 m); a step longer than 4 m plus the elapsed budget is a jump or a cheat and credits nothing |
+| Areas | distinct 24 m map cells, credited only together with validated distance |
+
+### Awards
+
+Awards are shown only for a round that ran its course. Each needs a minimum, so nobody gets one for zero. Ties break the same way for every award: the larger value, then the higher score, then fewer times knocked out, then the nickname (natural order), then the id. A player shows at most **three** awards, kept in this priority: MVP, Last Survivor, Infection Master, Shield Master, Teleport Master, Collector, Speedster, Explorer.
+
+| Award | Eligibility |
+|---|---|
+| MVP | Free-for-All: every rank-1 player with a score above 0 (the existing winner rule, so a tie shares it). Teams: the best scorer of the winning team (none in a draw or with 0 points). None in Infection |
+| Last Survivor | Infection, aliens won, exactly one player is an alien who **started** as an alien and was never converted |
+| Infection Master | Infection, most conversions, at least 1 |
+| Shield Master | most shield blocks, at least 1 |
+| Teleport Master | most accepted Teleports, at least 3 |
+| Collector | most power-ups, at least 1 |
+| Speedster | most validated distance, at least 100 m |
+| Explorer | most map cells, at least 8 |
+
+The personal results show your placement or team result, your statistics, your awards (and in Infection your original and final role), above the existing complete leaderboard, which shows each player's awards as small badges.
+
+### Tests
+
+- `node tools/tests/results.mjs <production url> <server url> [--shield <url>] [--shots DIR] [--pure] [--protocol-only]` — see `tools/tests/README.md`.
+
+### Limitations
+
+- Shield blocks are counted for Swipe / Energy Pulse and Stomp, not for the Flame Blaster or snowballs; Survival time exists only in Infection.
+- Distance and Areas trust the server's accepted positions with the rate limit above, not collision data; a modified client can still move legally fast. The awards are for fun and are not anti-cheat.
+- The 3D stage shows at most 6 characters (a podium whose shared ranks would exceed 6 trims the lower steps first); everybody else is in the details.
+- Awards and statistics are lost when the room is left (nothing is stored). No emote wheel, no persistence.
+- The celebration plays once per page and round; leaving and rejoining a finished round opens the details.

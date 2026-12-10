@@ -21,6 +21,7 @@
  */
 
 import type { LookWire } from './cosmetics.ts';
+import type { AwardId, PlayerStats } from './awards.ts';
 import type { TeamId } from './modes.ts';
 
 /** Round lengths the host can choose (s); 0 = unlimited (until the host ends it). */
@@ -64,6 +65,9 @@ export interface RoundStanding {
   away: boolean;
   /** Their team (team modes, Phase 3.16); null in Free-for-All. */
   team: TeamId | null;
+  /** Phase 3.18: what the server measured this round, and the awards earned (at most three; none unless the round was completed). */
+  stats: PlayerStats;
+  awards: AwardId[];
 }
 
 /**

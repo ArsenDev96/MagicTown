@@ -437,6 +437,48 @@ export const SOUNDS = {
       sparkle(ctx, out, 0.75, [86, 91, 93], 0.1, 0.14, r);
     },
   }),
+  // --- Results celebrations (Phase 3.18): original, short, one per faction. ------------------
+  'win-alien': def({
+    duration: 1.9, variants: 1, gain: 0.46, max: 1, priority: 6, pitch: 0, vary: 0,
+    render(ctx, out, _v, r) {
+      // Alien: a playful futuristic run: a gliding sine up the scale with a shimmering chord and sparkle on top.
+      [72, 76, 79, 84].forEach((m, i) => tone(ctx, out, i * 0.1, { freq: midiHz(m - 12), freqTo: midiHz(m), glide: 0.07, gain: 0.26, attack: 0.008, hold: 0.06, decay: 0.05, type: 'sine', vibrato: [9, 0.01] }));
+      tone(ctx, out, 0.42, { freq: midiHz(88), freqTo: midiHz(91), glide: 0.25, gain: 0.22, attack: 0.02, hold: 0.45, decay: 0.4, type: 'triangle', vibrato: [7, 0.012] });
+      [76, 83, 88, 95].forEach((m, i) => bell(ctx, out, 0.42 + i * 0.02, midiHz(m), 0.2, 1.0, [[1, 1], [2.76, 0.25], [5.4, 0.1]], (i - 1.5) * 0.35));
+      sparkle(ctx, out, 0.62, [91, 95, 100, 103], 0.08, 0.1, r);
+    },
+  }),
+  'win-zombie': def({
+    duration: 1.9, variants: 1, gain: 0.46, max: 1, priority: 6, pitch: 0, vary: 0,
+    render(ctx, out) {
+      // Zombie: a goofy, wobbly little brass tune that sags and recovers, with soft thuds for a shuffle.
+      [[55, 0.0], [57, 0.22], [60, 0.44]].forEach(([m, t]) => tone(ctx, out, t, { freq: midiHz(m), freqTo: midiHz(m) * 0.96, glide: 0.18, gain: 0.3, attack: 0.02, hold: 0.12, decay: 0.1, type: 'sawtooth', vibrato: [6, 0.03] }));
+      tone(ctx, out, 0.7, { freq: midiHz(64), freqTo: midiHz(62), glide: 0.5, gain: 0.3, attack: 0.03, hold: 0.55, decay: 0.45, type: 'sawtooth', vibrato: [5, 0.045] });
+      [0.1, 0.32, 0.54, 0.76, 0.98].forEach((t, i) => thump(ctx, out, t, i % 2 ? 90 : 110, 0.42, 0.09));
+      bell(ctx, out, 0.7, midiHz(76), 0.12, 0.8, [[1, 1], [2, 0.2]], 0.2);
+    },
+  }),
+  'win-draw': def({
+    duration: 1.6, variants: 1, gain: 0.42, max: 1, priority: 6, pitch: 0, vary: 0,
+    render(ctx, out, _v, r) {
+      // A draw: two answering notes that settle on a calm, open fifth (nobody's tune).
+      tone(ctx, out, 0, { freq: midiHz(67), gain: 0.28, attack: 0.01, hold: 0.18, decay: 0.12, type: 'triangle' });
+      tone(ctx, out, 0.22, { freq: midiHz(64), gain: 0.28, attack: 0.01, hold: 0.18, decay: 0.12, type: 'triangle' });
+      [60, 67].forEach((m, i) => tone(ctx, out, 0.5, { freq: midiHz(m), gain: 0.26, attack: 0.02, hold: 0.55, decay: 0.45, type: 'triangle', vibrato: [5, 0.004 * (i + 1)] }));
+      bell(ctx, out, 0.5, midiHz(79), 0.14, 0.9, [[1, 1], [2, 0.2]], 0);
+      sparkle(ctx, out, 0.7, [84, 88], 0.12, 0.07, r);
+    },
+  }),
+  'award-reveal': def({
+    duration: 0.6, variants: 2, gain: 0.4, max: 2, priority: 5, pitch: 0.03, vary: 0.05,
+    render(ctx, out, v, r) {
+      // A bright two-note chime when an award is shown.
+      const base = 79 + v * 2;
+      bell(ctx, out, 0, midiHz(base), 0.3, 0.45, [[1, 1], [2.01, 0.3], [3.98, 0.1]], -0.15);
+      bell(ctx, out, 0.09, midiHz(base + 5), 0.3, 0.5, [[1, 1], [2.01, 0.3], [3.98, 0.1]], 0.15);
+      sparkle(ctx, out, 0.12, [base + 12, base + 16], 0.06, 0.06, r);
+    },
+  }),
 
   // --- Ambience one-shots (played on the ambience channel). ---------------------------------
   'bird-chirp': def({

@@ -338,8 +338,11 @@ export class GameAudio {
    * Round cues (Phase 3.15), heard by the player only: the countdown's 3-2-1 and GO, the final-time
    * warnings (30 s and 10 s left), the end of the round, and a win (alone or shared first place).
    */
-  round(cue: RoundCue): void {
-    const c = ROUND_CUES[cue];
+  round(cue: RoundCue, flavor?: RoundFlavor): void {
+    let c = ROUND_CUES[cue];
+    // Phase 3.18: a win sounds like the winning faction (the Free-for-All fanfare stays the default); a draw has its own tune.
+    if (cue === 'victory' && (flavor === 'alien' || flavor === 'zombie')) c = { id: flavor === 'alien' ? 'win-alien' : 'win-zombie', delay: 0.5 };
+    else if (cue === 'shared' && flavor === 'draw') c = { id: 'win-draw', delay: 0.5 };
     this.engine.play(c.id, { local: true, variant: c.variant, delay: c.delay });
   }
 
@@ -377,7 +380,9 @@ const SNOWMAN_SOUNDS: Record<SnowmanSound, SoundId> = {
   rebuilt: 'snowman-rebuilt',
 };
 
-export type RoundCue = 'tick' | 'go' | 'warning-30' | 'warning-10' | 'end' | 'victory' | 'shared';
+export type RoundCue = 'tick' | 'go' | 'warning-30' | 'warning-10' | 'end' | 'victory' | 'shared' | 'award';
+/** Which tune a `victory` or `shared` cue plays (Phase 3.18): the faction's own, the Free-for-All fanfare, or the draw's. */
+export type RoundFlavor = 'alien' | 'zombie' | 'ffa' | 'draw';
 
 const ROUND_CUES: Record<RoundCue, { id: SoundId; variant?: number; delay?: number }> = {
   tick: { id: 'round-tick' },
@@ -387,4 +392,5 @@ const ROUND_CUES: Record<RoundCue, { id: SoundId; variant?: number; delay?: numb
   end: { id: 'round-end' },
   victory: { id: 'round-victory', delay: 0.9 },
   shared: { id: 'round-shared', delay: 0.9 },
+  award: { id: 'award-reveal' },
 };

@@ -24,6 +24,7 @@ import { ACCESSORY_SLOTS, accessoryModel, SLOT_ANCHOR, type AccessorySlot } from
 import { createFlameBlaster } from './FlameBlaster';
 import type { PlayerState } from './PlayerState';
 import { buildAlien } from './species/alienRig';
+import { GESTURES, newGesturePose, type GestureId } from './gestures';
 import { CHARACTER_SCALE, FRAMES } from './species/anatomy';
 import { HORN_ROOT, hornModel } from './species/horns';
 import type { Detail } from './species/rigKit';
@@ -383,6 +384,11 @@ export class PlayerCharacter implements CharacterView {
   private blinkAge = 1e3;
   /** Seconds since an Infection conversion started (CONVERT_TIME and more: none running). */
   private convertAge = 1e3;
+  /** A celebration gesture being played (Phase 3.18): its id, seconds since it started, whether it repeats. */
+  private gesture: GestureId | null = null;
+  private gestureT = 0;
+  private gestureLoop = false;
+  private readonly gesturePose = newGesturePose();
 
   // Personality state (Phase 3.12): springs and idle antics.
   private readonly hornZ: Spring[] = [{ x: 0, v: 0 }, { x: 0, v: 0 }];
@@ -660,6 +666,26 @@ export class PlayerCharacter implements CharacterView {
   /** Infection (Phase 3.17): plays the short squash-and-pop of a conversion (the species is swapped by setAppearance). */
   convertPop(): void {
     this.convertAge = 0;
+  }
+
+  /**
+   * Plays a gesture (see gestures.ts) over the normal animation: it blends in and, unless it loops,
+   * out again. A gesture of the other species is ignored. Playing one replaces the one before.
+   */
+  playGesture(id: GestureId, loop = false): void {
+    if (GESTURES[id].species !== this.look.species) return;
+    this.gesture = id;
+    this.gestureT = 0;
+    this.gestureLoop = loop;
+  }
+
+  stopGesture(): void {
+    this.gesture = null;
+  }
+
+  /** The gesture playing now (tests). */
+  get gestureId(): GestureId | null {
+    return this.gesture;
   }
 
   /** The team shown by the marker (tests). */
@@ -969,6 +995,7 @@ export class PlayerCharacter implements CharacterView {
       this.convertAge += dt;
       this.scaled.scale.multiplyScalar(curve(K_CONVERT, Math.min(1, this.convertAge / CONVERT_TIME)));
     }
+    if (this.gesture) this.applyGesture(dt);
     if (this.orb && this.orbPivot.visible) {
       // The orb hovers and spins gently in the hand.
       this.orb.position.y = Math.sin(this.time * 5) * 0.012;
@@ -992,6 +1019,37 @@ export class PlayerCharacter implements CharacterView {
     this.shadowBlob.position.y = 0.012 - height;
     this.shadowBlob.scale.set(shadowScale, shadowScale, 1);
     if (this.teamMarker?.visible) this.teamMarker.position.y = 0.022 - height;
+  }
+
+  /** Blends the current gesture over the pose computed so far; ends a non-looping one. */
+  private applyGesture(dt: number): void {
+    const def = GESTURES[this.gesture!];
+    this.gestureT += dt;
+    if (this.gestureT >= def.duration) {
+      if (this.gestureLoop) this.gestureT %= def.duration;
+      else {
+        this.gesture = null;
+        return;
+      }
+    }
+    const t = this.gestureT;
+    const w = smooth(0, 0.18, t) * (this.gestureLoop ? 1 : 1 - smooth(def.duration - 0.25, def.duration, t));
+    const p = this.gesturePose;
+    def.pose(t, p);
+    this.armL.rotation.x += (p.armLx - this.armL.rotation.x) * w;
+    this.armL.rotation.z += (p.armLz - this.armL.rotation.z) * w;
+    this.armR.rotation.x += (p.armRx - this.armR.rotation.x) * w;
+    this.armR.rotation.z += (p.armRz - this.armR.rotation.z) * w;
+    this.legL.rotation.x += (p.legLx - this.legL.rotation.x) * w;
+    this.legR.rotation.x += (p.legRx - this.legR.rotation.x) * w;
+    this.scaled.position.y += p.bodyY * w;
+    this.bodyPivot.rotation.x += p.bodyRx * w;
+    this.bodyPivot.rotation.y += p.bodyRy * w;
+    this.bodyPivot.rotation.z += p.bodyRz * w;
+    const q = p.squash * w;
+    this.bodyPivot.scale.y -= 0.13 * q;
+    this.bodyPivot.scale.x += 0.08 * q;
+    this.bodyPivot.scale.z += 0.08 * q;
   }
 
   /** Energy Pulse: both hands draw back, then thrust forward together; the orb swells and leaves. */

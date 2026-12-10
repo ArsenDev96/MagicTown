@@ -385,6 +385,13 @@
       <div id="results" class="results" hidden>
         <div id="rs-confetti" class="rs-confetti" aria-hidden="true"></div>
         <section class="rs-card" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+          <!-- Phase 3.18: the celebration (the winners on a stage drawn by the game's renderer; skippable). -->
+          <div id="rs-celebrate" class="rs-celebrate" hidden>
+            <div id="rs-stage" class="rs-stage"></div>
+            <div id="rs-captions" class="rs-captions" aria-hidden="true"></div>
+            <div id="rs-award-pop" class="rs-award-pop" role="status" hidden></div>
+            <button type="button" id="rs-skip" class="cz-btn rs-skip">Skip <span aria-hidden="true">▸</span> Results</button>
+          </div>
           <!-- Phase 3.16.3: on short landscape screens the header (title, team scores, your result)
                and the leaderboard sit side by side; elsewhere these wrappers are display: contents. -->
           <div class="rs-main">
@@ -392,9 +399,16 @@
           <div id="rs-kicker" class="rs-kicker"></div>
           <h2 id="rs-title" class="rs-title"></h2>
           <div id="rs-sub" class="rs-sub"></div>
+          <div id="rs-note" class="rs-note" role="note" hidden></div>
           <img id="rs-art" class="rs-art" alt="" hidden />
           <div id="rs-teams" class="rs-teams" hidden></div>
           <p id="rs-you" class="rs-you"></p>
+          <!-- Phase 3.18: the player's own round (numbers and awards) and the way back to the celebration. -->
+          <div id="rs-personal" class="rs-personal" hidden>
+            <ul id="rs-stats" class="rs-stats" aria-label="Your round"></ul>
+            <ul id="rs-awards" class="rs-awards" aria-label="Your awards"></ul>
+          </div>
+          <button type="button" id="rs-replay" class="cz-btn rs-replay" hidden><span aria-hidden="true">🎉</span> Celebration</button>
           <div id="rs-meta" class="rs-meta"></div>
           </div>
           <ol id="rs-board" class="rs-board" aria-label="Final leaderboard"></ol>

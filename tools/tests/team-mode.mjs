@@ -728,7 +728,9 @@ head('UI 9 team victory results');
   check('"Zombies win!" with both team totals', ra.title === 'Zombies win!' && /Zombies 2 – 1 Aliens/.test(ra.sub) && ra.teams?.length === 2 && ra.teams.find((t) => t.team === 'zombies').win && ra.teams.find((t) => t.team === 'zombies').score === 2 && ra.teams.find((t) => t.team === 'aliens').score === 1, JSON.stringify({ t: ra.title, s: ra.sub, teams: ra.teams }));
   check('personal results: Zed\'s team won, Anna\'s lost', /Your team won/.test(rb.you) && /won this time/.test(ra.you), `${rb.you} | ${ra.you}`);
   check('every player with a team badge, the winners first', rb.rows.length === 4 && rb.rows.every((r) => r.badge && r.team) && rb.rows[0].team === 'zombies' && rb.rows[0].name === 'Zed' && rb.rows[0].score === 2, JSON.stringify(rb.rows));
-  check('victory cue for the winning team only; confetti', (await RD(B)).cues.includes('1:victory') && !(await RD(A)).cues.includes('1:victory') && (await waitL(B, () => window.koreez.round().results.confetti > 0, null, 2000)));
+  // Phase 3.18: this round was ended by the host, so nobody gets a victory fanfare or confetti (the live-victory cases are in results-ui.mjs).
+  { const ca = (await RD(A)).cues, cb = (await RD(B)).cues;
+    check('ended by the host: no victory cue for either team, only the end sound; no confetti', !ca.includes('1:victory') && !cb.includes('1:victory') && cb.includes('1:end') && (await RD(B)).results.confetti === 0, JSON.stringify([ca, cb])); }
   check('Play Again and Return to Lobby for the host', ra.again && ra.lobby && !rb.again);
   await waitL(B, () => window.koreez.round().results.art, null, 8000);
   await B.waitForFunction(() => [...document.querySelectorAll('.rs-av')].every((i) => i.src.startsWith('data:image')), null, { timeout: 10000 }).catch(() => {});
@@ -757,7 +759,8 @@ head('UI 10 rematch and a draw');
   check('equal totals: "It’s a draw!"', await waitL(A, () => window.koreez.round().results?.title === 'It’s a draw!', null, 4000), (await RD(A)).results?.title);
   const ra = (await RD(A)).results;
   check('both teams 1, marked Draw', ra.teams.every((t) => t.score === 1 && /Draw/.test(t.tag) && !t.win) && /Both teams scored 1 knockout/.test(ra.sub), JSON.stringify(ra.teams));
-  check('the shared cue for everyone, no victory', (await RD(A)).cues.includes('2:shared') && (await RD(B)).cues.includes('2:shared') && !(await RD(B)).cues.includes('2:victory'));
+  { const ca = (await RD(A)).cues, cb = (await RD(B)).cues;
+    check('ended by the host: no draw tune or victory (the end sound only)', ['2:shared', '2:victory'].every((c) => !ca.includes(c) && !cb.includes(c)) && ca.includes('2:end'), JSON.stringify([ca, cb])); }
   await waitL(A, () => window.koreez.round().results.art, null, 8000);
   await A.waitForFunction(() => [...document.querySelectorAll('.rs-av')].every((i) => i.src.startsWith('data:image')), null, { timeout: 10000 }).catch(() => {});
   await sleep(500);
