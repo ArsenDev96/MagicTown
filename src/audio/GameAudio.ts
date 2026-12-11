@@ -46,9 +46,6 @@ const STEP_PITCH: Record<SpeciesId, number> = { alien: 1.03, zombie: 0.96 };
 /** Landings softer than this (m/s down) make no sound (stepping off a kerb). */
 const LAND_MIN_SPEED = 2.2;
 
-/** Footsteps are rendered first: the player's own species on the common surfaces, then the rest. */
-const STEP_FIRST: SoundId[] = (['alien', 'zombie'] as const).flatMap((sp) => (['asphalt', 'grass', 'snow', 'roof', 'gravel'] as const).map((su) => stepId(sp, su)));
-
 const PICKUP: Record<AbilityKind, SoundId> = {
   speed: 'pickup-speed',
   jump: 'pickup-jump',
@@ -90,10 +87,10 @@ export class GameAudio {
     asphalt: 0, grass: 0, gravel: 0, snow: 0, roof: 0, remote: 0, alien: 0, zombie: 0, sprint: 0, last: '', lastSpecies: '', lastSprint: false,
   };
 
-  constructor(
-    store: AudioSettingsStore,
-    private readonly world: { surfaces: SurfaceMap; ground: Heightfield; collision: CollisionWorld },
-  ) {
+  /** The town's ground data, for the surface under a foot. Set when the town has loaded (Phase 3.18.2B); before that the ground is "grass". */
+  private world: { surfaces: SurfaceMap; ground: Heightfield; collision: CollisionWorld } | null = null;
+
+  constructor(store: AudioSettingsStore) {
     this.engine = new AudioEngine(store.settings);
     this.music = new Music(this.engine);
     this.ambience = new Ambience(this.engine);
@@ -109,9 +106,45 @@ export class GameAudio {
     });
   }
 
-  /** Renders every effect in the background (footsteps first); call once the game is loaded. */
-  prepare(): void {
-    void this.engine.prepareAll([...STEP_FIRST, 'jump', 'land', 'land-snow', 'swing', 'toss', 'snow-puff', 'round-tick', 'round-go', 'pulse', 'swipe', 'teleport-out', 'teleport-in', 'stomp']);
+  /** The town has loaded: footsteps can tell its surfaces apart. */
+  setWorld(world: { surfaces: SurfaceMap; ground: Heightfield; collision: CollisionWorld }): void {
+    this.world = world;
+  }
+
+  /**
+   * Prepares the sounds by tier (soundTiers.ts), each tier when the page is ready for it. Safe before the first
+   * gesture (rendering does not need a running context). `essential` resolves when tier 1 is cached; `all` when every
+   * sound is.
+   */
+  readonly progress = { essential: false, all: false, essentialAt: 0, allAt: 0, startedAt: 0 };
+  private essentialPromise: Promise<unknown> | null = null;
+  /** Tier 1: footsteps, jump and landing, swing, countdown, core abilities. Call as soon as the welcome screen works. */
+  prepareEssential(): Promise<unknown> {
+    if (!this.essentialPromise) {
+      this.progress.startedAt = performance.now();
+      performance.mark('av:audio-start');
+      this.essentialPromise = this.engine.prepareTier(1).then(() => {
+        this.progress.essential = true;
+        this.progress.essentialAt = performance.now();
+        performance.mark('av:audio-essential-ready');
+      });
+    }
+    return this.essentialPromise;
+  }
+  /** Tiers 2 and 3: everything else, in the background (the rare ones last). */
+  prepareRest(): Promise<unknown> {
+    return this.engine.prepareTier(2).then(() => this.engine.prepareTier(3)).then(() => {
+      this.progress.all = true;
+      this.progress.allAt = performance.now();
+      performance.mark('av:audio-all-ready');
+    });
+  }
+  /** Resolves when the essential sounds are cached, or after `ms` (the round start waits for them, but never long). */
+  essentialWithin(ms: number): Promise<boolean> {
+    return Promise.race([
+      this.prepareEssential().then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms)),
+    ]);
   }
 
   /** The look changed (Winter / Evening Mode): ambience and music crossfade to its preset. */
@@ -129,6 +162,7 @@ export class GameAudio {
   /** What the feet are on at (x, y, z): ground material, roofs and prop tops, snow in Winter Mode. */
   surfaceAt(x: number, y: number, z: number): StepSurface {
     const w = this.world;
+    if (!w) return this.winter ? 'snow' : 'grass'; // the town is not here yet (nothing is walked on)
     if (y > w.ground.sample(x, z) + 0.25) {
       // Up on a roof (Super Jump) or on a bench, crate or vehicle: all have snow on top in winter.
       return this.winter ? 'snow' : 'roof';

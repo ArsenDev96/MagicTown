@@ -9,6 +9,8 @@ import { chromium } from 'playwright-core';
 import { chromeOptions } from '../tests/chrome.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** Phase 3.18.2B: the app (server/ and dist/) a benchmark serves: `PERF_APP_ROOT` (e.g. a checkout of an older commit, for before/after runs), else this repository. */
+export const APP_ROOT = process.env.PERF_APP_ROOT ? resolve(process.env.PERF_APP_ROOT) : ROOT;
 export const RESULTS = resolve(ROOT, 'docs', 'performance', 'results');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const rand = () => Math.random().toString(36).slice(2, 8);
@@ -51,7 +53,7 @@ export async function startServer(port, env = {}) {
   const probeFile = resolve(ROOT, 'docs', 'performance', 'results', `.probe-${port}.jsonl`);
   mkdirSync(dirname(probeFile), { recursive: true });
   const child = spawn(process.execPath, [...(env.PERF_PROBE_GC === '1' ? ['--expose-gc'] : []), '--disable-warning=ExperimentalWarning', '--import', pathToFileURL(resolve(ROOT, 'tools/performance/server-probe.mjs')).href, 'server/index.ts'], {
-    cwd: ROOT, env: { ...process.env, PORT: String(port), PERF_PROBE_FILE: probeFile, RESERVATION_MS: '2500', ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: APP_ROOT, env: { ...process.env, PORT: String(port), PERF_PROBE_FILE: probeFile, RESERVATION_MS: '2500', ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', () => {}); child.stderr.on('data', (d) => process.stderr.write(d));
   const url = `http://127.0.0.1:${port}/`;

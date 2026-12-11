@@ -1,0 +1,142 @@
+{
+  "label": "after",
+  "options": {
+    "label": "after",
+    "samples": 3,
+    "port": 3390,
+    "out": "phase-3.18.2b/after/audio-init.json"
+  },
+  "summary": {
+    "renders": 132,
+    "firstSoundReadyMs": 660.9,
+    "lastSoundReadyMs": 3795.8,
+    "mainThreadBuildMsTotal": 260.9,
+    "longestSingleBuildMs": 5.7,
+    "audioThreadRenderMsTotal": 2408
+  },
+  "runs": [
+    {
+      "renders": 132,
+      "welcomeInteractiveMs": 1698.9,
+      "firstSoundReadyMs": 1702.4,
+      "lastSoundReadyMs": 5374.6,
+      "ready50pctMs": 4065.3,
+      "ready90pctMs": 5016.7,
+      "mainThreadBuildMsTotal": 263.8,
+      "longestSingleBuildMs": 5.5,
+      "buildsOver16ms": 0,
+      "audioThreadRenderMsTotal": 3239.8,
+      "longTasksDuringSynthesis": {
+        "count": 9,
+        "totalMs": 1457,
+        "blockingMs": 1007,
+        "longestMs": 368
+      },
+      "longTasksBeforeWelcomeInteractive": {
+        "count": 3,
+        "blockingMs": 995,
+        "longestMs": 678
+      },
+      "marks": {
+        "av:start": 310,
+        "av:town-fetch-start": 315,
+        "av:welcome-shown": 1073,
+        "av:welcome-interactive": 1075,
+        "av:audio-start": 1075,
+        "av:town-downloaded": 1802,
+        "av:town-built": 2610,
+        "av:world-build-start": 2611,
+        "av:world-minimap": 2664,
+        "av:world-decorations": 3143,
+        "av:world-parts-built": 3144,
+        "av:world-compiled-1": 4056,
+        "av:audio-essential-ready": 4125,
+        "av:world-compiled-2": 4149,
+        "av:world-ready": 4149,
+        "av:audio-all-ready": 5375
+      }
+    },
+    {
+      "renders": 132,
+      "welcomeInteractiveMs": 420.4,
+      "firstSoundReadyMs": 660.9,
+      "lastSoundReadyMs": 3795.8,
+      "ready50pctMs": 2186.9,
+      "ready90pctMs": 3237.8,
+      "mainThreadBuildMsTotal": 255.7,
+      "longestSingleBuildMs": 6.3,
+      "buildsOver16ms": 0,
+      "audioThreadRenderMsTotal": 2408,
+      "longTasksDuringSynthesis": {
+        "count": 7,
+        "totalMs": 852,
+        "blockingMs": 502,
+        "longestMs": 226
+      },
+      "longTasksBeforeWelcomeInteractive": {
+        "count": 1,
+        "blockingMs": 179,
+        "longestMs": 229
+      },
+      "marks": {
+        "av:start": 165,
+        "av:town-fetch-start": 169,
+        "av:welcome-shown": 405,
+        "av:welcome-interactive": 408,
+        "av:audio-start": 408,
+        "av:town-downloaded": 746,
+        "av:town-built": 1271,
+        "av:world-build-start": 1272,
+        "av:world-minimap": 1324,
+        "av:world-decorations": 1743,
+        "av:world-parts-built": 1744,
+        "av:world-compiled-1": 2089,
+        "av:world-compiled-2": 2113,
+        "av:world-ready": 2114,
+        "av:audio-essential-ready": 2223,
+        "av:audio-all-ready": 3796
+      }
+    },
+    {
+      "renders": 132,
+      "welcomeInteractiveMs": 423,
+      "firstSoundReadyMs": 426.1,
+      "lastSoundReadyMs": 3528.1,
+      "ready50pctMs": 2271.7,
+      "ready90pctMs": 3150.3,
+      "mainThreadBuildMsTotal": 260.9,
+      "longestSingleBuildMs": 5.7,
+      "buildsOver16ms": 0,
+      "audioThreadRenderMsTotal": 1823.2,
+      "longTasksDuringSynthesis": {
+        "count": 7,
+        "totalMs": 862,
+        "blockingMs": 512,
+        "longestMs": 217
+      },
+      "longTasksBeforeWelcomeInteractive": {
+        "count": 1,
+        "blockingMs": 180,
+        "longestMs": 230
+      },
+      "marks": {
+        "av:start": 168,
+        "av:town-fetch-start": 174,
+        "av:welcome-shown": 408,
+        "av:welcome-interactive": 409,
+        "av:audio-start": 409,
+        "av:town-downloaded": 738,
+        "av:town-built": 1304,
+        "av:world-build-start": 1304,
+        "av:world-minimap": 1358,
+        "av:world-decorations": 1795,
+        "av:world-parts-built": 1796,
+        "av:world-compiled-1": 2135,
+        "av:world-compiled-2": 2162,
+        "av:world-ready": 2163,
+        "av:audio-essential-ready": 2306,
+        "av:audio-all-ready": 3528
+      }
+    }
+  ]
+}

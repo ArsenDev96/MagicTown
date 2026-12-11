@@ -5399,3 +5399,15 @@ Measurement only: **no game code was changed**. Tools in `tools/performance/` (R
 - **Tests.**
   - `node tools/tests/adaptive-quality.mjs`: the controller, deterministic, 47/47.
   - `npm run build; node tools/tests/adaptive-graphics.mjs`: Auto in the real game, 36/36.
+
+## Phase 3.18.2B — loading, asset caching and audio start-up
+
+The page now opens and plays faster; gameplay, networking, the town and the characters are unchanged. Full report: `docs/performance/PERFORMANCE-AUDIT.md` section 14; data: `docs/performance/results/phase-3.18.2b/`.
+
+- **Welcome first.** The 5.95 MB town model downloads in the background from the first moment and is built in short slices; the welcome screen, nickname entry, mode selection, the lobby and customization no longer wait for it. A small chip shows real download progress if the town takes longer than 1.2 s; a round that starts before the town is ready shows the loader and begins when it is.
+- **Measured (HD 5450 PC, cold, same scripts on `b78f17e` and now):** nickname entry 2.1 s → 0.42 s on loopback, 3.6 → 0.5 s broadband, 8.7 → 1.1 s on a 9 Mbit profile; bytes before nickname entry 6.6 MB → 0.4 MB; first playable frame 7.7 → 6.9 s, 9.2 → 6.3 s, 14.3 → 11.5 s. Warm visits transfer 0 B for the model.
+- **Caching.** The town model is built as `assets/town-optimized-<hash>.glb`, served `immutable` for a year; HTML stays `no-cache` + ETag, so a deployment shows up at once and unchanged files stay cached. No service worker. Development is unchanged.
+- **Production build** is 8.2 MB instead of 25.0 MB: the original `town.glb` (16.8 MB, never requested) is not deployed. It stays in `public/models/` and in git.
+- **Audio** synthesis is prioritized (interface, footsteps and core abilities first; victory and rare sounds in idle time) and sliced. The audit's "1.4 s synchronous" was mostly audio-thread time; the main thread needs about 250 ms in slices under 6 ms.
+- **Tools:** `node tools/performance/startup.mjs`, `cache.mjs`, `bundle.mjs`, `audio-init.mjs` (see `tools/performance/README.md`).
+- Known pre-existing test failures are unchanged (`display.mjs`, `mobile.mjs` one check, `results.mjs` UI part 2).

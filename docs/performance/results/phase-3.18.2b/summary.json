@@ -1,0 +1,434 @@
+{
+ "phase": "3.18.2B",
+ "note": "medians; before = b78f17e (git archive build), after = final working tree. Full per-sample data in before/ and after/.",
+ "profiles": {
+  "local": {
+   "before": {
+    "cold": {
+     "nicknameInteractiveMs": 2129,
+     "modeSelectionReadyMs": 2672,
+     "townReadyMs": 2129,
+     "firstPlayableFrameMs": 7666,
+     "bytesAtWelcomeInteractive": 6625349,
+     "blockingToWelcomeMs": 1195,
+     "longestToWelcomeMs": 979,
+     "blockingToPlayableMs": 1220,
+     "longestToPlayableMs": 979,
+     "townModelTransferBytes": 5954552,
+     "n": 5
+    },
+    "warm": {
+     "nicknameInteractiveMs": 2066,
+     "modeSelectionReadyMs": 2588,
+     "townReadyMs": 2066,
+     "firstPlayableFrameMs": 7598,
+     "bytesAtWelcomeInteractive": 600,
+     "blockingToWelcomeMs": 1190,
+     "longestToWelcomeMs": 977,
+     "blockingToPlayableMs": 1211,
+     "longestToPlayableMs": 977,
+     "townModelTransferBytes": 300,
+     "n": 5
+    }
+   },
+   "after": {
+    "cold": {
+     "nicknameInteractiveMs": 415,
+     "modeSelectionReadyMs": 1101,
+     "townReadyMs": 2267,
+     "firstPlayableFrameMs": 6862,
+     "bytesAtWelcomeInteractive": 409865,
+     "blockingToWelcomeMs": 189,
+     "longestToWelcomeMs": 230,
+     "blockingToPlayableMs": 792,
+     "longestToPlayableMs": 230,
+     "townModelTransferBytes": 5954552,
+     "n": 5
+    },
+    "warm": {
+     "nicknameInteractiveMs": 407,
+     "modeSelectionReadyMs": 1040,
+     "townReadyMs": 2195,
+     "firstPlayableFrameMs": 6739,
+     "bytesAtWelcomeInteractive": 300,
+     "blockingToWelcomeMs": 180,
+     "longestToWelcomeMs": 222,
+     "blockingToPlayableMs": 799,
+     "longestToPlayableMs": 222,
+     "townModelTransferBytes": 0,
+     "n": 5
+    }
+   },
+   "coldSamples": {
+    "before": [
+     {
+      "nick": 3267,
+      "mode": 3862,
+      "town": 3267,
+      "playable": 9045
+     },
+     {
+      "nick": 2004,
+      "mode": 2533,
+      "town": 2004,
+      "playable": 7508
+     },
+     {
+      "nick": 2129,
+      "mode": 2672,
+      "town": 2129,
+      "playable": 7666
+     },
+     {
+      "nick": 2033,
+      "mode": 2550,
+      "town": 2033,
+      "playable": 7480
+     },
+     {
+      "nick": 2264,
+      "mode": 2806,
+      "town": 2264,
+      "playable": 7783
+     }
+    ],
+    "after": [
+     {
+      "nick": 1044,
+      "mode": 2190,
+      "town": 4244,
+      "playable": 8805
+     },
+     {
+      "nick": 403,
+      "mode": 1131,
+      "town": 2180,
+      "playable": 6777
+     },
+     {
+      "nick": 415,
+      "mode": 1101,
+      "town": 2267,
+      "playable": 6862
+     },
+     {
+      "nick": 420,
+      "mode": 1015,
+      "town": 2396,
+      "playable": 6951
+     },
+     {
+      "nick": 401,
+      "mode": 1047,
+      "town": 2267,
+      "playable": 6829
+     }
+    ]
+   }
+  },
+  "broadband": {
+   "before": {
+    "cold": {
+     "nicknameInteractiveMs": 3575,
+     "modeSelectionReadyMs": 4105,
+     "townReadyMs": 3576,
+     "firstPlayableFrameMs": 9166,
+     "bytesAtWelcomeInteractive": 6625349,
+     "blockingToWelcomeMs": 1227,
+     "longestToWelcomeMs": 1009,
+     "blockingToPlayableMs": 1257,
+     "longestToPlayableMs": 1009,
+     "townModelTransferBytes": 5954552,
+     "n": 3
+    },
+    "warm": {
+     "nicknameInteractiveMs": 2166,
+     "modeSelectionReadyMs": 2709,
+     "townReadyMs": 2166,
+     "firstPlayableFrameMs": 7801,
+     "bytesAtWelcomeInteractive": 600,
+     "blockingToWelcomeMs": 1216,
+     "longestToWelcomeMs": 1002,
+     "blockingToPlayableMs": 1243,
+     "longestToPlayableMs": 1002,
+     "townModelTransferBytes": 300,
+     "n": 3
+    }
+   },
+   "after": {
+    "cold": {
+     "nicknameInteractiveMs": 516,
+     "modeSelectionReadyMs": 996,
+     "townReadyMs": 3187,
+     "firstPlayableFrameMs": 6291,
+     "bytesAtWelcomeInteractive": 409865,
+     "blockingToWelcomeMs": 187,
+     "longestToWelcomeMs": 229,
+     "blockingToPlayableMs": 759,
+     "longestToPlayableMs": 229,
+     "townModelTransferBytes": 5954552,
+     "n": 3
+    },
+    "warm": {
+     "nicknameInteractiveMs": 426,
+     "modeSelectionReadyMs": 1076,
+     "townReadyMs": 2292,
+     "firstPlayableFrameMs": 6907,
+     "bytesAtWelcomeInteractive": 300,
+     "blockingToWelcomeMs": 181,
+     "longestToWelcomeMs": 225,
+     "blockingToPlayableMs": 812,
+     "longestToPlayableMs": 225,
+     "townModelTransferBytes": 0,
+     "n": 3
+    }
+   },
+   "coldSamples": {
+    "before": [
+     {
+      "nick": 4740,
+      "mode": 5339,
+      "town": 4740,
+      "playable": 10318
+     },
+     {
+      "nick": 3500,
+      "mode": 4024,
+      "town": 3500,
+      "playable": 9074
+     },
+     {
+      "nick": 3575,
+      "mode": 4105,
+      "town": 3576,
+      "playable": 9166
+     }
+    ],
+    "after": [
+     {
+      "nick": 1147,
+      "mode": 2077,
+      "town": 4939,
+      "playable": 8042
+     },
+     {
+      "nick": 504,
+      "mode": 990,
+      "town": 3127,
+      "playable": 6252
+     },
+     {
+      "nick": 516,
+      "mode": 996,
+      "town": 3187,
+      "playable": 6291
+     }
+    ]
+   }
+  },
+  "mobile-4g": {
+   "before": {
+    "cold": {
+     "nicknameInteractiveMs": 8693,
+     "modeSelectionReadyMs": 9220,
+     "townReadyMs": 8693,
+     "firstPlayableFrameMs": 14348,
+     "bytesAtWelcomeInteractive": 6625349,
+     "blockingToWelcomeMs": 1249,
+     "longestToWelcomeMs": 995,
+     "blockingToPlayableMs": 1278,
+     "longestToPlayableMs": 995,
+     "townModelTransferBytes": 5954552,
+     "n": 3
+    },
+    "warm": {
+     "nicknameInteractiveMs": 2602,
+     "modeSelectionReadyMs": 3125,
+     "townReadyMs": 2602,
+     "firstPlayableFrameMs": 8253,
+     "bytesAtWelcomeInteractive": 600,
+     "blockingToWelcomeMs": 1218,
+     "longestToWelcomeMs": 995,
+     "blockingToPlayableMs": 1235,
+     "longestToPlayableMs": 995,
+     "townModelTransferBytes": 300,
+     "n": 3
+    }
+   },
+   "after": {
+    "cold": {
+     "nicknameInteractiveMs": 1087,
+     "modeSelectionReadyMs": 1599,
+     "townReadyMs": 8371,
+     "firstPlayableFrameMs": 11477,
+     "bytesAtWelcomeInteractive": 409865,
+     "blockingToWelcomeMs": 183,
+     "longestToWelcomeMs": 229,
+     "blockingToPlayableMs": 737,
+     "longestToPlayableMs": 229,
+     "townModelTransferBytes": 5954552,
+     "n": 3
+    },
+    "warm": {
+     "nicknameInteractiveMs": 585,
+     "modeSelectionReadyMs": 1199,
+     "townReadyMs": 2504,
+     "firstPlayableFrameMs": 7102,
+     "bytesAtWelcomeInteractive": 300,
+     "blockingToWelcomeMs": 176,
+     "longestToWelcomeMs": 216,
+     "blockingToPlayableMs": 778,
+     "longestToPlayableMs": 216,
+     "townModelTransferBytes": 0,
+     "n": 3
+    }
+   },
+   "coldSamples": {
+    "before": [
+     {
+      "nick": 8557,
+      "mode": 9084,
+      "town": 8557,
+      "playable": 14181
+     },
+     {
+      "nick": 8693,
+      "mode": 9220,
+      "town": 8693,
+      "playable": 14370
+     },
+     {
+      "nick": 8729,
+      "mode": 9250,
+      "town": 8729,
+      "playable": 14348
+     }
+    ],
+    "after": [
+     {
+      "nick": 1045,
+      "mode": 1525,
+      "town": 8371,
+      "playable": 11477
+     },
+     {
+      "nick": 1114,
+      "mode": 1624,
+      "town": 8539,
+      "playable": 11650
+     },
+     {
+      "nick": 1087,
+      "mode": 1599,
+      "town": 8329,
+      "playable": 11433
+     }
+    ]
+   }
+  }
+ },
+ "audioInit": {
+  "before": {
+   "renders": 132,
+   "firstSoundReadyMs": 2304.2,
+   "lastSoundReadyMs": 3323.9,
+   "mainThreadBuildMsTotal": 253.2,
+   "longestSingleBuildMs": 5.9,
+   "audioThreadRenderMsTotal": 852.8
+  },
+  "after": {
+   "renders": 132,
+   "firstSoundReadyMs": 660.9,
+   "lastSoundReadyMs": 3795.8,
+   "mainThreadBuildMsTotal": 260.9,
+   "longestSingleBuildMs": 5.7,
+   "audioThreadRenderMsTotal": 2408
+  }
+ },
+ "buildSize": {
+  "before": {
+   "totalBytes": 24997986,
+   "files": 15,
+   "largest": [
+    [
+     "models/town.glb",
+     16758892
+    ],
+    [
+     "models/town-optimized.glb",
+     5954252
+    ],
+    [
+     "assets/index-Dn7hgWok.js",
+     1297571
+    ],
+    [
+     "assets/basis_transcoder-VXdx5NbI.wasm",
+     527333
+    ],
+    [
+     "icons/icon-512.png",
+     129051
+    ],
+    [
+     "icons/icon-maskable-512.png",
+     110124
+    ]
+   ]
+  },
+  "after": {
+   "totalBytes": 8246470,
+   "files": 14,
+   "largest": [
+    [
+     "assets/town-optimized-a7a014d685ca.glb",
+     5954252
+    ],
+    [
+     "assets/index-CYvHN9oi.js",
+     1303677
+    ],
+    [
+     "assets/basis_transcoder-VXdx5NbI.wasm",
+     527333
+    ],
+    [
+     "icons/icon-512.png",
+     129051
+    ],
+    [
+     "icons/icon-maskable-512.png",
+     110124
+    ],
+    [
+     "assets/index-BcLSTuFd.css",
+     84310
+    ]
+   ]
+  }
+ },
+ "cache": {
+  "summary": {
+   "passed": 24,
+   "failed": 0
+  },
+  "deploy2": {
+   "glb": "town-optimized-aeb0c5471d1b.glb",
+   "js": "index-v2ee08ac.js",
+   "oldGlb": "town-optimized-a7a014d685ca.glb",
+   "oldJs": "index-CYvHN9oi.js"
+  },
+  "dist": {
+   "files": [
+    "analysis-Cm-o_sXp.js",
+    "basis_transcoder-o4Hde_L7.js",
+    "basis_transcoder-VXdx5NbI.wasm",
+    "index-BcLSTuFd.css",
+    "index-CYvHN9oi.js",
+    "SoundBoard-D3ekI0iV.js",
+    "town-optimized-a7a014d685ca.glb"
+   ],
+   "glb": "town-optimized-a7a014d685ca.glb"
+  }
+ }
+}

@@ -205,6 +205,9 @@ export class Multiplayer {
   private stopped = true;
   /** In a room's game world (world:init received and not left since). */
   private joined = false;
+  /** Phase 3.18.2B: game-world messages are held (in order) until the town has loaded. */
+  private worldHeld = true;
+  private held: (() => void)[] = [];
   private seq = 0;
   private force = false;
   private nextSendAt = 0;
@@ -226,7 +229,18 @@ export class Multiplayer {
     });
     this.socket = socket;
 
-    socket.on('world:init', (msg) => {
+    // Phase 3.18.2B: the game world's messages wait until the page has the town (setWorldReady), in order. The lobby,
+    // the rooms and the connection itself (RoomClient, connect, disconnect) never wait: the page is usable at once.
+    const gated = <K extends keyof ServerToClientEvents>(event: K, fn: ServerToClientEvents[K]): void => {
+      const handler = fn as (...args: unknown[]) => void;
+      const listener = (...args: unknown[]) => {
+        if (this.worldHeld) this.held.push(() => handler(...args));
+        else handler(...args);
+      };
+      (socket.on as (ev: string, l: (...args: unknown[]) => void) => unknown).call(socket, event, listener);
+    };
+
+    gated('world:init', (msg) => {
       this.stats.received++;
       this.stats.connects++;
       window.clearTimeout(this.clearTimer);
@@ -271,27 +285,27 @@ export class Multiplayer {
       this.force = true; // publish our real position right away
       this.setStatus('connected');
     });
-    socket.on('player:joined', (p) => {
+    gated('player:joined', (p) => {
       this.stats.received++;
       this.remotes.upsert(p, now());
       this.setRoster(p);
       this.rosterVersion++;
     });
-    socket.on('player:moved', (m) => {
+    gated('player:moved', (m) => {
       this.stats.received++;
       this.remotes.applyMove(m, now());
     });
-    socket.on('player:swung', (m) => {
+    gated('player:swung', (m) => {
       this.stats.received++;
       if (this.remotes.applySwing(m, now())) this.hooks.onRemoteSwing?.(m[0]);
     });
-    socket.on('player:left', (id) => {
+    gated('player:left', (id) => {
       this.stats.received++;
       this.remotes.remove(id);
       this.radar.delete(id);
       if (this.roster.delete(id)) this.rosterVersion++;
     });
-    socket.on('player:ko', (m) => {
+    gated('player:ko', (m) => {
       this.stats.received++;
       const [victim, by, byKnockouts, victimOut, respawnMs] = m;
       const t = now();
@@ -313,7 +327,7 @@ export class Multiplayer {
       }
       this.hooks.onKnockout(victim, by);
     });
-    socket.on('player:respawn', (m) => {
+    gated('player:respawn', (m) => {
       this.stats.received++;
       const t = now();
       if (m[0] === this.you?.id) {
@@ -328,12 +342,12 @@ export class Multiplayer {
         this.hooks.onRemoteRespawn?.(m[0], m[1], m[3]);
       }
     });
-    socket.on('powerup:spawned', (c) => {
+    gated('powerup:spawned', (c) => {
       this.stats.received++;
       this.powerups.set(c[0], c[1]);
       this.hooks.onPowerupSpawned(c);
     });
-    socket.on('powerup:taken', ([id, by, ability, durationMs]) => {
+    gated('powerup:taken', ([id, by, ability, durationMs]) => {
       this.stats.received++;
       const was = this.powerups.get(id) ?? null;
       this.powerups.delete(id);
@@ -349,7 +363,7 @@ export class Multiplayer {
       }
       this.hooks.onPowerupTaken(id, was, by, ability, durationMs);
     });
-    socket.on('player:look', ([id, wire]) => {
+    gated('player:look', ([id, wire]) => {
       this.stats.received++;
       const look = parseLook(wire);
       if (!look || id === this.you?.id) return;
@@ -360,11 +374,11 @@ export class Multiplayer {
         this.rosterVersion++;
       }
     });
-    socket.on('snowman:state', ([id, elapsedMs]) => {
+    gated('snowman:state', ([id, elapsedMs]) => {
       this.stats.received++;
       if (typeof id === 'number' && typeof elapsedMs === 'number') this.hooks.onSnowman?.(id, elapsedMs);
     });
-    socket.on('snowball:refilled', ([id, supply, count]) => {
+    gated('snowball:refilled', ([id, supply, count]) => {
       this.stats.received++;
       if (typeof count !== 'number') return;
       const mine = id === this.you?.id;
@@ -372,7 +386,7 @@ export class Multiplayer {
       else this.remotes.setSnow(id, count);
       this.hooks.onRefilled?.(id, supply, count, mine);
     });
-    socket.on('snowball:thrown', (m) => {
+    gated('snowball:thrown', (m) => {
       this.stats.received++;
       if (!Array.isArray(m) || m.length < 10) return;
       const mine = m[1] === this.you?.id;
@@ -380,19 +394,19 @@ export class Multiplayer {
       else this.remotes.applyThrow(m[1], m[8], now(), m[9] / 1000);
       this.hooks.onSnowballThrown?.(m, mine);
     });
-    socket.on('snowball:hit', (m) => {
+    gated('snowball:hit', (m) => {
       this.stats.received++;
       if (!Array.isArray(m) || m.length < 5) return;
       this.lastSnowHit = { victim: m[1], at: now() };
       this.hooks.onSnowballHit?.(m);
     });
-    socket.on('snowball:count', (count) => {
+    gated('snowball:count', (count) => {
       this.stats.received++;
       if (typeof count !== 'number') return;
       this.snow = count;
       this.hooks.onSnowCount?.(count);
     });
-    socket.on('ability:used', (m) => {
+    gated('ability:used', (m) => {
       this.stats.received++;
       if (!Array.isArray(m) || m.length < 9 || !isSpecialId(m[1])) return;
       const t = now();
@@ -405,7 +419,7 @@ export class Multiplayer {
       }
       this.hooks.onSpecial?.(m, mine);
     });
-    socket.on('player:converted', (m) => {
+    gated('player:converted', (m) => {
       this.stats.received++;
       if (!Array.isArray(m) || m.length < 5) return;
       const [id, by, wire, survivors, infected] = m;
@@ -435,27 +449,28 @@ export class Multiplayer {
       }
       this.hooks.onConverted?.(id, by, mine);
     });
-    socket.on('infection:count', (m) => {
+    gated('infection:count', (m) => {
       this.stats.received++;
       this.setInfection(m);
     });
-    socket.on('radar:ping', (m) => {
+    gated('radar:ping', (m) => {
       this.stats.received++;
       this.noteRadar(m, now());
     });
-    socket.on('ability:ready', (ms) => {
+    gated('ability:ready', (ms) => {
       this.stats.received++;
       if (typeof ms !== 'number' || !Number.isFinite(ms)) return;
       this.specialReadyAt = now() + Math.max(0, ms) / 1000;
       this.hooks.onSpecialRefused?.(ms);
     });
-    socket.on('world:count', (n) => {
+    gated('world:count', (n) => {
       this.stats.received++;
       this.count = n;
       this.setStatus(this.status);
     });
     socket.on('connect', () => this.hooks.onLink?.(true));
     socket.on('disconnect', (reason) => {
+      this.held.length = 0; // stale: the new connection starts with its own world:init
       this.hooks.onLink?.(false);
       if (this.stopped) {
         this.setStatus('offline');
@@ -510,6 +525,19 @@ export class Multiplayer {
     if (!this.socket.connected && !this.socket.active) this.socket.connect();
   }
 
+  /** True while game-world messages are being held back (the town is still loading). */
+  get worldPending(): boolean {
+    return this.worldHeld;
+  }
+
+  /** The town is ready: deliver the held game-world messages in order, then deliver the rest as they come. */
+  setWorldReady(): void {
+    this.worldHeld = false;
+    const queued = this.held;
+    this.held = [];
+    for (const run of queued) run();
+  }
+
   /** Closes the connection on purpose (back to the character screen, exploring offline). The server frees our room place. */
   disconnect(): void {
     this.stopped = true;
@@ -533,6 +561,7 @@ export class Multiplayer {
    * room is gone): everything from that world is forgotten locally. The server already moved us.
    */
   leaveWorld(): void {
+    this.held.length = 0; // held messages belonged to the world we are leaving
     window.clearTimeout(this.clearTimer);
     const was = this.joined;
     this.joined = false;

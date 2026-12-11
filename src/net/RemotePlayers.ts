@@ -252,11 +252,21 @@ export class RemotePlayers {
 
   constructor(
     private readonly scene: Object3D,
-    private readonly ground: Heightfield,
-    private readonly world: CollisionWorld,
+    private ground: Heightfield,
+    private world: CollisionWorld,
     private readonly labelLayer: HTMLElement,
-    private readonly ceiling: Heightfield | null = null,
+    private ceiling: Heightfield | null = null,
   ) {}
+
+  /**
+   * The real town replaces the placeholder this was built with (Phase 3.18.2B: the page starts, and the lobby works,
+   * before the town has loaded; remote players only exist in a round, which waits for the town).
+   */
+  setWorld(ground: Heightfield, world: CollisionWorld, ceiling: Heightfield | null): void {
+    this.ground = ground;
+    this.world = world;
+    this.ceiling = ceiling;
+  }
 
   get size(): number {
     return this.players.size;

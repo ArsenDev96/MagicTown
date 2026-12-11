@@ -1,0 +1,135 @@
+{
+  "when": "2026-12-11T07:21:22.098Z",
+  "chunks": [
+    {
+      "file": "index.js",
+      "bytes": 1303720,
+      "gzip": 383793,
+      "sourceBytes": 3894257,
+      "top": [
+        {
+          "group": "pkg:three",
+          "sourceKB": 2408.8,
+          "share": 61.9
+        },
+        {
+          "group": "src:src/world",
+          "sourceKB": 262.3,
+          "share": 6.7
+        },
+        {
+          "group": "src:src/ui",
+          "sourceKB": 261.8,
+          "share": 6.7
+        },
+        {
+          "group": "src:src/character",
+          "sourceKB": 254.2,
+          "share": 6.5
+        },
+        {
+          "group": "src:src/audio",
+          "sourceKB": 138.3,
+          "share": 3.6
+        },
+        {
+          "group": "src:src/main",
+          "sourceKB": 102,
+          "share": 2.6
+        },
+        {
+          "group": "src:src/fx",
+          "sourceKB": 74.8,
+          "share": 1.9
+        },
+        {
+          "group": "src:src/net",
+          "sourceKB": 73,
+          "share": 1.9
+        },
+        {
+          "group": "pkg:engine.io-client",
+          "sourceKB": 53.5,
+          "share": 1.4
+        },
+        {
+          "group": "pkg:socket.io-client",
+          "sourceKB": 40.9,
+          "share": 1
+        },
+        {
+          "group": "src:src/core",
+          "sourceKB": 40.5,
+          "share": 1
+        },
+        {
+          "group": "src:src/controls",
+          "sourceKB": 36.2,
+          "share": 0.9
+        },
+        {
+          "group": "src:shared/protocol",
+          "sourceKB": 27.7,
+          "share": 0.7
+        },
+        {
+          "group": "src:shared/cosmetics",
+          "sourceKB": 19.6,
+          "share": 0.5
+        },
+        {
+          "group": "pkg:socket.io-parser",
+          "sourceKB": 16,
+          "share": 0.4
+        },
+        {
+          "group": "pkg:engine.io-parser",
+          "sourceKB": 13,
+          "share": 0.3
+        },
+        {
+          "group": "src:shared/rooms",
+          "sourceKB": 13,
+          "share": 0.3
+        },
+        {
+          "group": "src:shared/rounds",
+          "sourceKB": 8.5,
+          "share": 0.2
+        }
+      ]
+    },
+    {
+      "file": "basis_transcoder.js",
+      "bytes": 57529,
+      "gzip": 15169
+    },
+    {
+      "file": "analysis.js",
+      "bytes": 2039,
+      "gzip": 1033,
+      "sourceBytes": 4975,
+      "top": [
+        {
+          "group": "src:src/audio",
+          "sourceKB": 5,
+          "share": 100
+        }
+      ]
+    },
+    {
+      "file": "SoundBoard.js",
+      "bytes": 1246,
+      "gzip": 698,
+      "sourceBytes": 2667,
+      "top": [
+        {
+          "group": "src:src/ui",
+          "sourceKB": 2.7,
+          "share": 100
+        }
+      ]
+    }
+  ],
+  "distBytes": 8246470
+}

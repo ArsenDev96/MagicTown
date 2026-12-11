@@ -1,0 +1,62 @@
+{
+ "before": {
+  "totalBytes": 24997986,
+  "files": 15,
+  "largest": [
+   [
+    "models/town.glb",
+    16758892
+   ],
+   [
+    "models/town-optimized.glb",
+    5954252
+   ],
+   [
+    "assets/index-Dn7hgWok.js",
+    1297571
+   ],
+   [
+    "assets/basis_transcoder-VXdx5NbI.wasm",
+    527333
+   ],
+   [
+    "icons/icon-512.png",
+    129051
+   ],
+   [
+    "icons/icon-maskable-512.png",
+    110124
+   ]
+  ]
+ },
+ "after": {
+  "totalBytes": 8246470,
+  "files": 14,
+  "largest": [
+   [
+    "assets/town-optimized-a7a014d685ca.glb",
+    5954252
+   ],
+   [
+    "assets/index-CYvHN9oi.js",
+    1303677
+   ],
+   [
+    "assets/basis_transcoder-VXdx5NbI.wasm",
+    527333
+   ],
+   [
+    "icons/icon-512.png",
+    129051
+   ],
+   [
+    "icons/icon-maskable-512.png",
+    110124
+   ],
+   [
+    "assets/index-BcLSTuFd.css",
+    84310
+   ]
+  ]
+ }
+}

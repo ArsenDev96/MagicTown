@@ -11,6 +11,7 @@ import {
 import type { QualityLevel } from '../../core/quality';
 import { createGlowMaterial, createOrnamentMaterial, disposeGlowPointsMaterial, GlowPoints } from '../atmosphere/glowFx';
 import type { Town } from '../Town';
+import { runSliced } from '../../core/slice';
 import {
   addBigTree,
   addGarland,
@@ -228,7 +229,23 @@ export class ChristmasTown {
     disposePropTemplates();
   }
 
+  /** Builds all the decorations at once (the first time Winter Mode is switched on without `prepare`). */
   private build(): void {
+    const steps = this.buildSteps();
+    while (!steps.next().done);
+  }
+
+  /**
+   * Builds the decorations in the background in short slices (Phase 3.18.2B), so the welcome screen stays responsive.
+   * Safe to call more than once; `setEnabled` finds the work done.
+   */
+  async prepare(): Promise<void> {
+    if (this.stats.built) return;
+    await runSliced(this.buildSteps());
+  }
+
+  /** The build, as a sequence of steps (see `prepare`): one per building, then one per later stage. */
+  private *buildSteps(): Generator<void, void, void> {
     const t0 = performance.now();
     const { root, heightfield: ground, collision } = this.town;
     root.updateMatrixWorld(true);
@@ -279,6 +296,7 @@ export class ChristmasTown {
     const ray = new Raycaster();
     let bulbCounter = 0;
     for (const [inst, meshes] of instances) {
+      yield;
       const roofs = new Map<Mesh, RoofInfo>();
       for (const m of meshes) {
         const porch = /_roof(_\d+)?$/.test(gltfName(m));
@@ -370,6 +388,7 @@ export class ChristmasTown {
       tally('garlandsWreaths');
     }
 
+    yield;
     // 3. Street lamps: garland, bulbs and a bow facing the street.
     for (const c of collision.colliders) {
       if (c.kind !== 'circle' || !c.name.startsWith('StreetLamps')) continue;
@@ -378,10 +397,12 @@ export class ChristmasTown {
     }
     tally('lampGarlands');
 
+    yield;
     // 4. Snow banks along the road edges.
     if (found.roads) this.stats.roadBanks = addRoadSnowBanks(b, found.roads, found.markings ?? null);
     tally('roadBanks');
 
+    yield;
     // 5. Landmarks: the main tree, the sleigh, snowmen, small trees and presents.
     addBigTree(b, BIG_TREE.x, groundY(BIG_TREE.x, BIG_TREE.z), BIG_TREE.z, 0);
     tally('bigTree');
@@ -393,6 +414,7 @@ export class ChristmasTown {
     GIFT_PILES.forEach((g, i) => addGiftPile(b, g.x, groundY(g.x, g.z), g.z, g.n, 300 + i, g.layer));
     tally('giftPiles');
 
+    yield;
     // 6. Merge into static batches.
     const snowBase = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, name: 'xmas_snow_base' });
     const materials: Record<DecorMaterial, Material> = {

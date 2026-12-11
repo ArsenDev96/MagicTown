@@ -23,3 +23,6 @@ docs/screenshots/phase3/species/refinement/frames/
 # Vite and browser caches
 .vite/
 node_modules/.vite/
+
+# Throwaway probe logs written by tools/performance/lib.mjs while benchmarking
+docs/performance/results/.probe-*.jsonl

@@ -198,7 +198,7 @@ export class Ambience {
         const buf = await renderBed(id);
         this.renderMs[id] = Math.round(performance.now() - t0);
         return buf;
-      });
+      }, 1, null, 'bed');
       this.beds.set(id, p);
       p.catch(() => this.beds.delete(id));
     }

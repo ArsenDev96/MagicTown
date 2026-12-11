@@ -20,6 +20,8 @@ export class Hud {
   private readonly loader = $('loader');
   private readonly bar = $('loader-bar');
   private readonly loaderText = $('loader-text');
+  private readonly chip = $('town-chip');
+  private readonly chipText = $('town-chip-text');
   private readonly quality = $<HTMLSelectElement>('quality');
   private readonly fpsToggle = $<HTMLInputElement>('fps-toggle');
   private readonly stats = $('stats');
@@ -35,18 +37,45 @@ export class Hud {
     this.fpsToggle.addEventListener('change', () => this.applyFpsVisibility());
   }
 
-  setProgress({ loaded, total }: LoadProgress): void {
-    if (total > 0) {
-      const pct = Math.min(100, (loaded / total) * 100);
-      this.bar.style.width = `${pct.toFixed(1)}%`;
-      this.loaderText.textContent = `Loading town… ${mb(loaded)} / ${mb(total)} MB`;
-    } else {
-      this.bar.classList.add('indeterminate');
-      this.loaderText.textContent = `Loading town… ${mb(loaded)} MB`;
+  /**
+   * The town's loading, in words and (only where it is measured) a fraction. Only the download has one: bytes loaded of
+   * bytes in the file. The later steps (reading the model, building the town, preparing the graphics) take as long as
+   * they take on this device and are shown as steps, never as an invented percentage.
+   */
+  townText(p: LoadProgress | { stage: 'compile'; loaded: number; total: number }): string {
+    switch (p.stage) {
+      case 'parse': return 'Preparing the town… (1/3)';
+      case 'build': return 'Building the town… (2/3)';
+      case 'compile': return 'Preparing the graphics… (3/3)';
+      default: return p.total > 0 ? `Loading the town… ${mb(p.loaded)} / ${mb(p.total)} MB` : `Loading the town… ${mb(p.loaded)} MB`;
     }
   }
 
+  /** The loader card's bar and text (shown only while something must wait for the town). */
+  setProgress(p: LoadProgress | { stage: 'compile'; loaded: number; total: number }): void {
+    const downloading = !p.stage || p.stage === 'download';
+    if (downloading && p.total > 0) {
+      this.bar.classList.remove('indeterminate');
+      this.bar.style.width = `${Math.min(100, (p.loaded / p.total) * 100).toFixed(1)}%`;
+    } else {
+      this.bar.classList.add('indeterminate');
+    }
+    this.loaderText.textContent = this.townText(p);
+  }
+
+  /** The small pill over the welcome screen and the lobby; null hides it. */
+  setTownChip(text: string | null): void {
+    this.chip.hidden = text === null;
+    if (text !== null) this.chipText.textContent = text;
+  }
+
   setStatus(text: string): void {
+    this.loaderText.textContent = text;
+  }
+
+  /** Brings the full-screen loader back (a round, or exploring offline, is waiting for the town). */
+  showLoader(text: string): void {
+    this.loader.classList.remove('hidden', 'error');
     this.loaderText.textContent = text;
   }
 
@@ -54,7 +83,12 @@ export class Hud {
     this.loader.classList.add('hidden');
   }
 
+  get loaderVisible(): boolean {
+    return !this.loader.classList.contains('hidden');
+  }
+
   showError(title: string, detail: string): void {
+    this.loader.classList.remove('hidden');
     this.loader.classList.add('error');
     this.bar.style.width = '0';
     this.loaderText.innerHTML = '';

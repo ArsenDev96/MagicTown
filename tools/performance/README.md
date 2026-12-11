@@ -1,4 +1,4 @@
-# Performance tools (Phase 3.18.1)
+# Performance tools (Phase 3.18.1; additions in 3.18.2A and 3.18.2B)
 
 Benchmark scripts for the audit in `docs/performance/PERFORMANCE-AUDIT.md`. They need the production build (`npm run build`), a local Chrome (`CHROME` env var as for the regression tests) and the project's existing dev dependencies (`socket.io-client`, `playwright-core`); nothing is added to the app. Each script starts its own server on its own port with an event-loop probe preloaded (`server-probe.mjs`, which only observes), cleans up its clients, and writes structured JSON to `docs/performance/results/`.
 
@@ -21,6 +21,12 @@ Do not run them next to builds, test suites or other heavy work: they measure th
 | `audio-perf.mjs` | voices, culling, burst, audio CPU |
 | `lifecycle.mjs` | sustained client session with periodic memory samples |
 | `server-soak.mjs` | server memory over many rooms with forced GC |
+| `startup.mjs` | Phase 3.18.2B: a scripted user from page load to the first playable frame (nickname, mode, room, start), cold and warm, per network profile: bytes, welcome and nickname readiness, mode selection, customization (`--journey customize`), town ready, first playable frame, long tasks, audio buffers. `--label --profiles local,broadband,mobile-4g --samples --throttled-samples --think 0\|1 --out <results-relative path>` |
+| `cache.mjs` | Phase 3.18.2B: cache headers, no original `town.glb` in `dist/`, hashed model name, cold vs warm loads, a simulated deployment behind one origin, every graphics preset (24 checks; needs `npm run build`) |
+| `bundle.mjs` | Phase 3.18.2B: main-chunk composition from source maps (no dependency) |
+| `audio-init.mjs` | Phase 3.18.2B: main-thread build time versus audio-thread render time of the procedural sounds, readiness times and long tasks during synthesis; works on any build |
 | `lib.mjs` | shared helpers (bots, rooms, statistics, delay proxy) |
 
 Options are listed at the top of each script. `save()` accepts sub-folders: Phase 3.18.2A results are in `docs/performance/results/phase-3.18.2a/` (`before/`, `after/`). Output files are described in the audit's section 12.
+
+Phase 3.18.2B: results are in `docs/performance/results/phase-3.18.2b/` (`before/`, `after/`, `summary.json`). `PERF_APP_ROOT=<folder>` makes the scripts serve another checkout's server and `dist/` (the "before" numbers come from a build of `b78f17e` made from `git archive`). `auto-pressure.mjs --sessions real` runs the weak-GPU session on the machine's real GPU with no emulation. Run these one at a time in the foreground: overlapping runs contaminate each other.

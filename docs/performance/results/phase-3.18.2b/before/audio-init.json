@@ -1,0 +1,91 @@
+{
+  "label": "before",
+  "options": {
+    "label": "before",
+    "samples": 3,
+    "port": 3390,
+    "out": "phase-3.18.2b/before/audio-init.json"
+  },
+  "summary": {
+    "renders": 132,
+    "firstSoundReadyMs": 2304.2,
+    "lastSoundReadyMs": 3323.9,
+    "mainThreadBuildMsTotal": 253.2,
+    "longestSingleBuildMs": 5.9,
+    "audioThreadRenderMsTotal": 852.8
+  },
+  "runs": [
+    {
+      "renders": 132,
+      "welcomeInteractiveMs": 3630.2,
+      "firstSoundReadyMs": 3626.6,
+      "lastSoundReadyMs": 4662.6,
+      "ready50pctMs": 4064.6,
+      "ready90pctMs": 4459.7,
+      "mainThreadBuildMsTotal": 249.5,
+      "longestSingleBuildMs": 5.2,
+      "buildsOver16ms": 0,
+      "audioThreadRenderMsTotal": 884.1,
+      "longTasksDuringSynthesis": {
+        "count": 3,
+        "totalMs": 557,
+        "blockingMs": 407,
+        "longestMs": 318
+      },
+      "longTasksBeforeWelcomeInteractive": {
+        "count": 5,
+        "blockingMs": 1589,
+        "longestMs": 1014
+      },
+      "marks": {}
+    },
+    {
+      "renders": 132,
+      "welcomeInteractiveMs": 2308,
+      "firstSoundReadyMs": 2304.2,
+      "lastSoundReadyMs": 3323.9,
+      "ready50pctMs": 2691.4,
+      "ready90pctMs": 3119.4,
+      "mainThreadBuildMsTotal": 253.2,
+      "longestSingleBuildMs": 6,
+      "buildsOver16ms": 0,
+      "audioThreadRenderMsTotal": 847.7,
+      "longTasksDuringSynthesis": {
+        "count": 3,
+        "totalMs": 389,
+        "blockingMs": 239,
+        "longestMs": 220
+      },
+      "longTasksBeforeWelcomeInteractive": {
+        "count": 4,
+        "blockingMs": 1217,
+        "longestMs": 1014
+      },
+      "marks": {}
+    },
+    {
+      "renders": 132,
+      "welcomeInteractiveMs": 2199.1,
+      "firstSoundReadyMs": 2195.6,
+      "lastSoundReadyMs": 3236.2,
+      "ready50pctMs": 2636.6,
+      "ready90pctMs": 3040.7,
+      "mainThreadBuildMsTotal": 258.4,
+      "longestSingleBuildMs": 5.9,
+      "buildsOver16ms": 0,
+      "audioThreadRenderMsTotal": 852.8,
+      "longTasksDuringSynthesis": {
+        "count": 3,
+        "totalMs": 380,
+        "blockingMs": 230,
+        "longestMs": 222
+      },
+      "longTasksBeforeWelcomeInteractive": {
+        "count": 4,
+        "blockingMs": 1168,
+        "longestMs": 976
+      },
+      "marks": {}
+    }
+  ]
+}

@@ -354,7 +354,7 @@ export class Music {
       // Only finished tracks are cached, so a queued request never pushes out a ready one.
       this.keep(id, job);
       return buf;
-    });
+    }, 1, null, 'bed'); // its own lane (Phase 3.18.2B): a five-second render must not hold up the effects
     this.pending.set(id, job);
     const settle = () => {
       if (this.pending.get(id) === job) this.pending.delete(id);

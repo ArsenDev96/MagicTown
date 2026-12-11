@@ -1,5 +1,7 @@
 # Performance audit and baseline — Phase 3.18.1
 
+> **Phase 3.18.2B update:** loading, caching and audio start-up (findings 2 and 6, and the model revalidation) are addressed; results, the correction of the "1.4 s audio" claim and the remaining bottlenecks are in **section 14**.
+>
 > **Phase 3.18.2A update:** Auto graphics now adapts features as well as resolution (finding 1, policy half). Changes, thresholds, before/after results and their limits are in **section 13**; sections 1–12 are the unchanged Phase 3.18.1 audit.
 
 Measured on the working tree at `b9dad3a` (Phase 3.18 committed; the audit changed **no game code**, only added `tools/performance/` and this folder). Raw numbers: `docs/performance/results/*.json`. Every figure below comes from those files; anything not measured is listed under "Not measured".
@@ -184,7 +186,7 @@ Local input and the local swing animation never wait for the network (20–30 ms
 
 ## 8. Audio, memory and lifecycle
 
-**Audio** (`audio.json`; 16 nearby walking players): the engine started about 36 sounds/s (almost all remote footsteps), limited 1.9/s, stole 70 voices in 20 s, peaked at 10 simultaneous voices (median 8) in normal play; a worst-case burst of 72 sounds (every effect three times plus the victory tunes) was held to the 24-voice cap (20 limited, 48 stolen, 8 never started) in 2.6 ms of calls and fell back to 7 voices 4 s later. All sounds are pre-synthesized: 59 buffers, 8.2 MB, stable; no synthesis during play. **The synthesis itself takes about 1.4 s of main-thread time once, when audio starts** (`renderMs`). Frame CPU with sound on vs muted: 2.91 vs 2.74 ms (+0.17 ms). The Web Audio node count is not readable from the page; voices and loops (2) are the proxies. Footstep voices stayed bounded with 15 remote players.
+**Audio** (`audio.json`; 16 nearby walking players): the engine started about 36 sounds/s (almost all remote footsteps), limited 1.9/s, stole 70 voices in 20 s, peaked at 10 simultaneous voices (median 8) in normal play; a worst-case burst of 72 sounds (every effect three times plus the victory tunes) was held to the 24-voice cap (20 limited, 48 stolen, 8 never started) in 2.6 ms of calls and fell back to 7 voices 4 s later. All sounds are pre-synthesized: 59 buffers, 8.2 MB, stable; no synthesis during play. **The synthesis itself takes about 1.4 s once, when audio starts** (`renderMs`). *(Correction, Phase 3.18.2B: that 1.4 s is the sum of the asynchronous render times, mostly on the audio thread. The main thread only builds the graphs, about 250 ms in total in slices of at most 6 ms, never a 1.4 s stall; see section 14.7.)* Frame CPU with sound on vs muted: 2.91 vs 2.74 ms (+0.17 ms). The Web Audio node count is not readable from the page; voices and loops (2) are the proxies. Footstep voices stayed bounded with 15 remote players.
 
 **Client lifecycle** (`lifecycle.json`; 15 min, 8 cycles; one rendered page at Low; each cycle: two Free-for-All rounds with mini-map open/close, abilities, celebration and a rematch; an Infection round in which the page is converted; a reconnection inside a round; each ending in leaving the room; 24 rooms): JS heap after a forced GC at cycle ends 61.4, 61.6, 61.5, 61.5, 61.6, 61.8, 61.7, 61.9 MB (slope +0.06 MB per cycle); textures 10 and shader programs 40 constant; audio voices 0, loops 2, buffers 8.2 MB constant. **Geometries rose in two steps, 152 → 166 (cycle 1) → 178 (cycle 5) → 179** (slope +2.4 per cycle but not linear: stepwise, bounded, probably geometry created the first time a given look/species is seen; not confirmed). No failures of any step were recorded in the run's events apart from the first smoke run's harness mistakes.
 
@@ -214,7 +216,7 @@ Phone emulation in the same desktop Chrome (touch UI on, `isMobile`), 8 and 16 p
 | 3 | Same-place cost spread: the same quality costs 2× GPU at some map positions; evening +25–30 %, winter-off slower | P2 | sections 3 | profile heavy view spots; fix the winter-off look; reduce evening overdraw | the worst-case spots toward the average | Medium | Medium |
 | 4 | Position relay is O(N²): 192 msg/s and 14 KB/s per client at 16 players, 99 % of traffic | P2 | section 7 | batch moves per tick per client, compact encoding, interest filtering by distance | about 2–3× fewer bytes (estimate), same message-count reduction by batching | Medium | Medium (touches protocol, interpolation) |
 | 5 | Full `room:state` snapshots: 3.3 KB per ready toggle, 3.7 KB per conversion, 7.7 KB at results, sent to everybody | P2 | section 7 | diffs or small events (ready, converted) | 16-player lobby burst 181 KB → < 20 KB; conversions −30 KB per 8 | Medium | Medium |
-| 6 | Audio start-up synthesis: about 1.4 s main thread at first gesture | P2 | section 8 | chunk the synthesis across idle frames or after the first interaction | removes a ~1.4 s stall on slow phones | Low–Medium | Low |
+| 6 | Audio start-up synthesis: about 1.4 s (corrected in 3.18.2B: about 250 ms main thread, rest on the audio thread) | P2 | section 8 | chunk the synthesis across idle frames or after the first interaction | removes a ~1.4 s stall on slow phones | Low–Medium | Low |
 | 7 | Movement-time hitches at Low: 1 % low 30 fps vs 54 idle | P2 | section 3 | profile (shadow cache re-render, tile streaming, GC); not isolated | smoother walking | Low | Low |
 | 8 | Remote movement rendered 0.1–0.4 s behind, with ~21 stalled frames per 8 s at any latency | P3 | section 7 | none yet; characteristic of the interpolation delay | — | — | — |
 | 9 | Geometry count steps 152 → 179 across cycles | P3 | section 8 | confirm whether it is lazily created per look; cap or pool | tidiness | Low | Low |
@@ -531,3 +533,140 @@ node tools/performance/features.mjs --out phase-3.18.2a/features-rtx4060.json
 ```
 
 The `before/` files came from the same commands run against a build of `02b0c0e`. The repository's server serves `dist/`, so the old build was produced from `git archive 02b0c0e` in a scratch folder, built with `vite build`, and copied into `dist/` for those runs. On the audit machine, add `--emulate` only where a weak GPU is to be modelled; on the real HD 5450, run the same commands without it.
+
+## 14. Phase 3.18.2B — loading, asset caching and audio start-up
+
+Base `b78f17e` (3.18.2A), uncommitted. Gameplay, networking, the town geometry and the characters are unchanged. Raw data: `docs/performance/results/phase-3.18.2b/` (`summary.json` collects the tables below; `before/` and `after/` hold every sample). **The "before" numbers come from a build of `b78f17e` made from `git archive` in a scratch folder and measured with the same scripts, on the same machine and browser, as the "after" numbers.** Machine: i5-7400, AMD HD 5450, Chrome headless (`environment.json`). Network profiles: loopback, broadband (40 Mbit) and 9 Mbit mobile ("mobile-4g") of `loading.mjs`.
+
+### 14.1 What was wrong
+
+- **Welcome waited for the town.** `start()` awaited the 5.95 MB model, its parsing and the collision build before it showed the welcome screen, so nickname entry was blocked by 94 % of the page's bytes and by a 1 s task.
+- **The model was revalidated on every visit.** `public/models/town-optimized.glb` kept its file name, so the server's rule (`/assets/*` immutable, everything else `no-cache` + ETag) made it a conditional request each time (a 304 when warm, but a round trip and a decision on every start). The 16.8 MB original `town.glb` was copied into `dist/models/` and never requested.
+- **Audio.** See 14.7.
+
+### 14.2 What changed
+
+1. **Welcome first, town in the background.** The model download starts at the very top of `start()` (it needs no WebGL context) and runs while the renderer, the welcome screen and the character previews are set up. The welcome screen, nickname entry, mode selection, the lobby and customization no longer wait for the town. When the bytes arrive the town is parsed and its collisions built in short slices (`src/core/slice.ts`, a 6 ms budget, yielding to the browser), then the world is assembled (`buildWorld`: controller, decorations, supply points, mini-map, shader compilation in slices) and revealed behind the welcome screen with a short fade. Until then a flat placeholder world stands in,; nothing in the interface depends on it.
+2. **Round loading ensures readiness.** A game can only start (`world:init`) once the world is ready: the multiplayer layer holds the 21 game-world events until `setWorldReady()` and then replays them in order, so a round that starts while the town is still loading shows the loader with real progress (download bytes, then "building") and reports `round:loaded` only when the page can render the round. Nothing is dropped; a reconnect or a leave clears the held events.
+3. **Progress.** A small chip ("Loading the town … %") appears only if the town takes more than 1.2 s, and a loader only when a round is waiting. The percentage is the real download fraction, then "building"; there is no fake progress. Reduced-motion users get no fade.
+4. **Hashed model URL** and **production cleanup** (14.4).
+5. **Audio** (14.7).
+
+### 14.3 Before / after (medians; every sample is in the JSON)
+
+Scripted user (`startup.mjs`): opens the page, types a nickname, presses Play, picks Free-for-All, creates a solo room, starts. **Welcome readiness is not gameplay readiness:** "nickname" is when typing works, "playable" is the first frame of an active round (it includes the server's fixed 3 s countdown and the round loading step).
+
+| Cold visit | Loopback before → after | Broadband before → after | 9 Mbit mobile before → after |
+|---|---|---|---|
+| Bytes before nickname entry | 6.63 MB → 0.41 MB | 6.63 MB → 0.41 MB | 6.63 MB → 0.41 MB |
+| Nickname entry interactive | 2129 → **415 ms** | 3575 → **516 ms** | 8693 → **1087 ms** |
+| Mode selection ready | 2672 → 1101 ms | 4105 → 996 ms | 9220 → 1599 ms |
+| Town ready (world revealed) | 2129 → 2267 ms | 3576 → 3187 ms | 8693 → 8371 ms |
+| First playable frame (round active) | 7666 → **6862 ms** | 9166 → **6291 ms** | 14348 → **11477 ms** |
+| Long tasks to nickname entry: blocking / longest | 1195 / 979 → 189 / 230 ms | 1227 / 1009 → 187 / 229 | 1249 / 995 → 183 / 229 |
+| Long tasks to first playable: blocking / longest | 1220 / 979 → 792 / 230 ms | 1257 / 1009 → 759 / 229 | 1278 / 995 → 737 / 229 |
+
+| Warm visit | Loopback | Broadband | 9 Mbit mobile |
+|---|---|---|---|
+| Nickname entry | 2066 → 407 ms | 2166 → 426 | 2602 → 585 |
+| First playable frame | 7598 → 6739 ms | 7801 → 6907 | 8253 → 7102 |
+| Model transfer | 300 B (a 304) → 0 B | same | same |
+
+Individual cold samples (nickname / playable, ms). Loopback before: 3267/9045, 2004/7508, 2129/7666, 2033/7480, 2264/7783; after: 1044/8805, 403/6777, 415/6862, 420/6951, 401/6829. Broadband before: 4740/10318, 3500/9074, 3575/9166; after: 1147/8042, 504/6252, 516/6291. Mobile before: 8557/14181, 8693/14370, 8729/14348; after: 1045/11477, 1114/11650, 1087/11433.
+
+- **The slow first sample.** In every series the first cold sample of a run is slower (before: 3267 ms vs about 2050; after: 1044 vs about 410; the same on the other profiles). It happens in both builds, so it is the first Chrome launch and cold disk/shader caches of the benchmark session, not the change. It is reported, not excluded.
+- **First-playable gain is not just moved work.** The model download now overlaps the page's own start-up (script, WebGL context, previews) and the user's steps through the lobby instead of following them, so on a slow link the wait for the model is hidden behind steps the user takes anyway: -0.8 s on loopback (-10 %), -2.9 s on broadband (-31 %), -2.9 s on the 9 Mbit profile (-20 %). With no think time between steps (this script) the town itself is ready at about the same moment as before (2.3 s loopback), so the benefit is the overlap, not a faster town. A user who starts a round before the town has arrived (possible on the 9 Mbit profile, where it arrives at 8.4 s) still waits for it, now with a progress indicator instead of a blank page.
+- **Mode selection** is ready 1.1 s after load instead of 2.7 s. In absolute terms it is slower than the nickname step because the background build competes for the CPU of this weak machine; see 14.5.
+- The customize journey (`startup-customize.json`, before/after) shows customization ready at 3.43 s → 2.88 s on loopback (the live previews do not use the town).
+
+### 14.4 Asset caching and the production build
+
+- **Cache policy (server, unchanged code):** `/assets/*` (Vite's content-hashed bundles, the Basis transcoder and wasm, and now the town model) → `Cache-Control: public, max-age=31536000, immutable`; `index.html`, `manifest.json`, icons and audio → `no-cache` with a weak ETag (a revalidation, 304 when unchanged). No service worker.
+- **Versioned URL.** `vite.config.ts` (`townAssets()`, a virtual module `virtual:town-assets`) copies the model into `assets/town-optimized-<sha256 first 12 hex>.glb` at build time, exports its URL (`TOWN_URLS`) and a version, and **removes `dist/models/`**, so the original `town.glb` is not deployed (16.76 MB). In development the module exports the plain `/models/town-optimized.glb` and `/models/town.glb` URLs: Vite's dev server and hot reload are unchanged (checked). The source files stay in `public/models/` and in git.
+- **Verification (`tools/performance/cache.mjs`, 24 checks, all pass; `cache.json`):**
+  - headers of the HTML, bundle, CSS, model, wasm and manifest;
+  - `dist/` holds exactly one `.glb`, its name equals the SHA-256 of its content, no `models/` folder and no `town.glb`;
+  - cold load in a fresh browser context: the model is requested once (5,954,252 bytes);
+  - warm load in the same context, a new page: **no asset request at all**, the HTML revalidates with a 304, 0 B against 6.63 MB;
+  - **a simulated deployment** (a second server behind the same origin: a changed model, a changed bundle, new file names): the HTML is re-downloaded (200, not stale), the new bundle and new model are downloaded, the old model is never requested, the unchanged wasm, transcoder and CSS stay cached; the next warm load requests nothing;
+  - **every graphics preset** (low, medium, high, auto) requests the same hashed model once and reaches a playable world (the model does not depend on the preset).
+- **Production build size:** 24,997,986 B → **8,246,470 B** (-67 %; the original `town.glb` was 16.76 MB of it). The main chunk is 1.30 MB (387 kB gzip), unchanged.
+
+### 14.5 Does the background build disturb the interface?
+
+Before the final change, mode selection saw long tasks of up to 480 ms while the town was being assembled. Fixes: the decorations are built through `ChristmasTown.prepare()` in slices, `buildWorld` yields between its steps, and the warm-up objects are created between yields. Result on loopback (think journey, where the user pauses 1 s per step so the interface is used during the build): the longest task from page load to mode selection fell from **479 to 225 ms** and the blocking time from 1000 to 703 ms. What remains are single WebGL shader compilations (one program link cannot be split) and WebGL context creation (about 450 ms on this GPU, before the welcome screen). Over the whole journey to the first playable frame the longest task is 230 ms against 979 ms before. Customization is not blocked by the town: its previews do not use it, and the customize journey shows no long task above 250 ms before the nickname step (a run on the build just before this last slicing change).
+
+### 14.6 JavaScript
+
+`tools/performance/bundle.mjs` (source-map composition, no dependency; `bundle.json`): the main chunk is 1.27 MB (375 kB gzip), 62 % of its source is three.js (before tree-shaking, so an upper bound), then the game: `src/world` 7 %, `src/ui` 7 %, `src/character` 6.5 %, `src/audio` 3.6 %, `src/fx` 1.9 %, `src/net` 1.9 %, socket.io 2.5 %. The soundboard and the audio analysis are already separate chunks (1.2 and 2.0 kB). The remaining candidates (victory celebration, detailed results, mini-map) are about 80 kB of source, about 3 % of the bundle. Measured cost of the whole bundle from the end of its download to the start of `start()` is about 120 ms warm on this machine, so deferring 3 % would save a few milliseconds and add a network request (a stale-tab 404 risk after a deploy). **Decision: no further code splitting.** The Vite 900 kB warning remains and is accepted.
+
+### 14.7 Audio start-up
+
+- **Correction of the audit.** The audit's "about 1.4 s synchronous" is the sum of the *asynchronous* render times of 132 `OfflineAudioContext` renders, which run on the audio thread. The main thread builds each graph (59 sounds, 132 renders including the variants) and measured **about 250 ms in total, no single build over 6 ms** (`audio-init.mjs`, before: 253 ms, longest 5.9 ms). Workers cannot help: `OfflineAudioContext` does not exist in them.
+- **What changed.** `src/audio/soundTiers.ts` gives every sound a tier: 0/1 essential (interface, footsteps of every species and surface, jump, land, swing, round ticks and the core species abilities), 2 everything else, 3 victory, win and award sounds. `AudioEngine` runs a priority job queue with two lanes (`fx` and `bed` for music and ambience), promotes a sound to the front when something asks for it before it is ready, and spends at most a few milliseconds per slice. `GameAudio.prepareEssential()` runs right after the welcome screen is interactive, `prepareRest()` once the world is ready, in idle time. The synthesis code of each sound is unchanged; only when and in which order it runs differs.
+- **Measured** (`audio-init.mjs`, 3 samples, loopback): main-thread graph building 253 → 261 ms (the total work is the same; it is now sliced and starts after the welcome screen is usable instead of competing with it), longest single build 5.9 → 5.7 ms, first sound ready 2304 → 661 ms after load (426 ms in the best sample), essential sounds ready about 2.3 s, all 132 renders done at 3.5–3.8 s (before 3.3 s, but started 1.9 s later). The audio-thread render time is longer (2.4 s against 0.85 s) because it now overlaps the town's shader compilation; it does not block the page. Honest summary: **the audio work was never a large main-thread cost; the change moves it out of the way of the welcome screen and guarantees order, it does not reduce the total.** Sounds are all ready long before a round can start (at least 3 s of countdown plus the loading step), and a sound requested before its buffer exists is promoted to the front of the queue (and counted in `stats.notReady`).
+- **Preserved and tested:** `audio.mjs` 72/72, `movement-audio.mjs` 47/47 (one flaky timing check, see 14.8), species and surface footsteps, spatial audio, volume and mute settings, the mobile unlock on the first gesture.
+
+### 14.8 Regression results
+
+Production build, focused suites (the servers were started as the test README requires: `SOLO_TESTING=1`, `RESERVATION_MS=2500`, `MAX_POWERUPS=0` or `46`, `ROOM_CLEANUP_MS=4000`):
+
+| Suite | Result |
+|---|---|
+| `tsc --noEmit` (client and server), `npm run build` | clean |
+| `lobby.mjs` (welcome, nickname, create and join, ready, host transfer, reconnect, customization persistence) | all passed |
+| `rounds.mjs` (rounds, countdown, slow loaders, rematch, reconnect) | 149/149 |
+| `team-mode.mjs` (Aliens vs. Zombies) | 153/153 |
+| `infection.mjs` (Infection) | all passed (175 checks printed as PASS) |
+| `audio.mjs` / `movement-audio.mjs` | 72/72 / 47/47 on two of three runs |
+| `adaptive-quality.mjs` / `adaptive-graphics.mjs` | 47/47 / 36/36 |
+| `minimap.mjs` | 153/153 |
+| `mobile.mjs` | 143 passed, 1 failed (pre-existing) |
+| `display.mjs` | 128 passed, 5 failed (pre-existing) |
+| `results.mjs` | 102 passed, UI part 2 times out (pre-existing) |
+| `cache.mjs` | 24/24 |
+| Offline exploration (page with no game server; "Explore the town offline", walking) | works, identical to the baseline |
+
+**Pre-existing failures, identical on the `b78f17e` build run the same evening:** `mobile.mjs` "portrait team lobby: Ready and Leave pinned in view" (the room code is at y -10 here, -17 on the baseline); `display.mjs` five compact-landscape results layout checks; `results.mjs` UI part 2 times out waiting for the lobby's join button after 102 passing checks (already recorded for 3.18.2A). **One flaky check in this phase:** `movement-audio.mjs` "the sprint button plays at the faster cadence" failed once in three runs on the new build (47/47 in the other two, and on the baseline); it measures the spacing of soundboard steps in a 3 s window while idle synthesis may still be running, and I could not reproduce it. `infection.mjs` failed one reconnect-window check on a first run with a server missing `RESERVATION_MS=2500` (a setup error; it passed with the documented settings). Rematches are covered by `rounds.mjs`, `team-mode.mjs`, `infection.mjs`; mobile controls by `mobile.mjs` and `display.mjs`.
+
+### 14.9 Adaptive graphics on the real HD 5450 (Task 1)
+
+Auto, real GPU, no emulation, 8 players walking, 1280×720 window, final build (`hd5450-auto-real.json`; the earlier run on the 3.18.2A build is `hd5450-auto-real-3.18.2a-build.json`; the three presets, measured on the 3.18.2A build before the loading changes, are `hd5450-presets.json`). Office numbers from the audit: Low about 58, Medium about 22, High about 19, previous Auto 32–37 fps.
+
+| Run | avg fps | p95 / p99 frame ms | Canvas and features at the end |
+|---|---|---|---|
+| Low (preset) | 58.5 | 16.8 / 33.4 | 960×540 |
+| Medium (preset) | 23.9 | 50.1 / 50.1 | 1280×720, shadows, MSAA |
+| High (preset) | 20.1 | 50.2 / 66.7 | 1280×720 |
+| **Auto, welcome + lobby (town building in the background)** | 39.4 / 39.8 | 36 / 52 and 53 / 162 | 1088×612, no shadows, no MSAA |
+| **Auto, playing 60 s** | **52.5** (last 10 s 53.8) | **34.7 / 36.0** | 1088×612, Low effects, no MSAA, no shadows |
+| Auto, results 15 s | 47.8 | 35.3 / 36.0 | same |
+| Auto, rematch 45 s | 51.4 | 34.9 / 35.6 | same |
+
+Auto went from the previous 32–37 fps to about 52 fps (median frame 17.9 ms). Transitions in the first 52 s: scale 1.00→0.85 at 3.5 s, shadows off at 8.1 s, antialiasing off at 12.4 s, Low effects at 22.8 s, scale 0.77 at 38.7 s, back to 0.85 at 52.3 s. Auto does not reach Low's 58 fps (Low is 960×540 at 0.75 scale); it keeps a larger picture (1088×612) at 52 fps, with p95 34.7 ms (two refresh intervals at 60 Hz). The 0.77↔0.85 probe is repeated every 30–60 s and costs a short dip, as designed in 3.18.2A. The welcome screen runs at about 39 fps while the town is being built in the background (the same GPU compiles shaders and decodes textures); this is a start-up effect, and is shorter than the previous sequential load.
+
+### 14.10 Remaining bottlenecks and limitations
+
+- **GPU-bound rendering** on weak GPUs is unchanged (Auto is the answer, 52 fps here).
+- **WebGL context creation** (about 450 ms) and the first shader compilations precede the welcome screen; moving the welcome screen ahead of the renderer would save about 100–150 ms of 415 ms and needs a larger restructure; not done.
+- **A 9 Mbit visitor** still needs 8.4 s for the 5.95 MB model; the page is usable in 1.1 s and the town arrives behind the lobby. The server's round loading step waits at most 10 s (`ROUND_LOAD_TIMEOUT_MS`) for `round:loaded`; a visitor whose model has not arrived by then joins the running round late (the existing late-join path, with the held events replayed) instead of delaying the others. Networking was out of scope.
+- **Stale tab after a deploy:** a tab that was open before a deploy may request an old hashed chunk that no longer exists (lazy chunks: the soundboard and analysis only); reloading fixes it. The model URL is inlined in the main bundle, so an old tab keeps working only while the old file exists.
+- Not measured: physical phones, Safari, Firefox, throttled CPU.
+- The first-sample outlier, the flaky audio timing check and the pre-existing failures above.
+- `/d/town-baseline-dist` (a leftover copy of the old build outside the project) could not be deleted by the safety controls; it can be removed by hand.
+
+### 14.11 Commands (this phase)
+
+```
+npm run build
+node tools/performance/startup.mjs --label final --profiles local --samples 5 --out phase-3.18.2b/after/final-play-local.json
+node tools/performance/startup.mjs --label final --profiles broadband,mobile-4g --samples 0 --throttled-samples 3 --out phase-3.18.2b/after/final-play-throttled.json
+node tools/performance/startup.mjs --journey customize ...   # customization readiness;  --think 1 adds a 1 s pause per step
+node tools/performance/cache.mjs                              # headers, cold/warm, simulated deployment, presets
+node tools/performance/bundle.mjs                             # bundle composition
+node tools/performance/audio-init.mjs --label after --samples 3 --out phase-3.18.2b/after/audio-init.json
+node tools/performance/auto-pressure.mjs --sessions real --out phase-3.18.2b/hd5450-auto-real.json
+PERF_APP_ROOT=<checkout of b78f17e with its own dist> node tools/performance/startup.mjs --label before ...
+```
+
+`PERF_APP_ROOT` makes `lib.mjs` serve another checkout's server and `dist/` (the old build for "before" runs, made from `git archive b78f17e`).

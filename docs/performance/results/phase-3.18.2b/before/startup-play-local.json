@@ -1,0 +1,1337 @@
+{
+  "options": {
+    "label": "before",
+    "profiles": "local",
+    "samples": 5,
+    "throttled-samples": 0,
+    "journey": "play",
+    "think": 0,
+    "out": "phase-3.18.2b/before/startup-play-local.json",
+    "port": 3350,
+    "warm": true,
+    "cold": true
+  },
+  "label": "before",
+  "journey": "play",
+  "think": 0,
+  "results": {
+    "local": {
+      "cold": {
+        "wallToPlayableMs": {
+          "median": 11708,
+          "min": 11517,
+          "max": 13093,
+          "n": 5
+        },
+        "fcpMs": {
+          "median": 132,
+          "min": 116,
+          "max": 744,
+          "n": 5
+        },
+        "welcomeVisibleMs": {
+          "median": 2129,
+          "min": 2004,
+          "max": 3267,
+          "n": 5
+        },
+        "nicknameInteractiveMs": {
+          "median": 2129,
+          "min": 2004,
+          "max": 3267,
+          "n": 5
+        },
+        "modeSelectionReadyMs": {
+          "median": 2672,
+          "min": 2533,
+          "max": 3862,
+          "n": 5
+        },
+        "roomLobbyReadyMs": {
+          "median": 3318,
+          "min": 3106,
+          "max": 4550,
+          "n": 5
+        },
+        "townReadyMs": {
+          "median": 2129,
+          "min": 2004,
+          "max": 3267,
+          "n": 5
+        },
+        "roundActiveMs": {
+          "median": 7666,
+          "min": 7480,
+          "max": 9045,
+          "n": 5
+        },
+        "firstPlayableFrameMs": {
+          "median": 7666,
+          "min": 7480,
+          "max": 9045,
+          "n": 5
+        },
+        "townModelRequestStartMs": {
+          "median": 194,
+          "min": 181,
+          "max": 784,
+          "n": 5
+        },
+        "townModelDownloadedMs": {
+          "median": 230,
+          "min": 220,
+          "max": 821,
+          "n": 5
+        },
+        "townModelTransferBytes": {
+          "median": 5954552,
+          "min": 5954552,
+          "max": 5954552,
+          "n": 5
+        },
+        "townModelBodyBytes": {
+          "median": 5954252,
+          "min": 5954252,
+          "max": 5954252,
+          "n": 5
+        },
+        "townModelDownloadMs": {
+          "median": 37,
+          "min": 35,
+          "max": 42,
+          "n": 5
+        },
+        "townBuildAfterDownloadMs": {
+          "median": 1883,
+          "min": 1774,
+          "max": 2447,
+          "n": 5
+        },
+        "townLoadMsReportedByPage": {
+          "median": 723.4,
+          "min": 625.4,
+          "max": 915.5,
+          "n": 5
+        },
+        "roundLoadingStartMs": {
+          "median": 4632,
+          "min": 4443,
+          "max": 6011,
+          "n": 5
+        },
+        "countdownStartMs": {
+          "median": 4655,
+          "min": 4469,
+          "max": 6034,
+          "n": 5
+        },
+        "loadingScreenMs": {
+          "median": 3034,
+          "min": 3030,
+          "max": 3037,
+          "n": 5
+        },
+        "bytesAtWelcomeInteractive": {
+          "median": 6625349,
+          "min": 6625349,
+          "max": 6625349,
+          "n": 5
+        },
+        "requestsAtWelcomeInteractive": {
+          "median": 6,
+          "min": 6,
+          "max": 6,
+          "n": 5
+        },
+        "bytesAtModeSelection": {
+          "median": 6625763,
+          "min": 6625763,
+          "max": 6625763,
+          "n": 5
+        },
+        "bytesAtFirstPlayable": {
+          "median": 6626720,
+          "min": 6626720,
+          "max": 6626720,
+          "n": 5
+        },
+        "bytesTotal": {
+          "median": 6626720,
+          "min": 6626720,
+          "max": 6626720,
+          "n": 5
+        },
+        "requestsTotal": {
+          "median": 10,
+          "min": 10,
+          "max": 10,
+          "n": 5
+        },
+        "longTasksToWelcome": {
+          "count": {
+            "median": 5,
+            "min": 5,
+            "max": 6,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1445,
+            "min": 1435,
+            "max": 2029,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1195,
+            "min": 1185,
+            "max": 1729,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 979,
+            "min": 973,
+            "max": 988,
+            "n": 5
+          }
+        },
+        "longTasksToModeSelection": {
+          "count": {
+            "median": 6,
+            "min": 6,
+            "max": 8,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1520,
+            "min": 1508,
+            "max": 2228,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1220,
+            "min": 1208,
+            "max": 1828,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 979,
+            "min": 973,
+            "max": 988,
+            "n": 5
+          }
+        },
+        "longTasksToFirstPlayable": {
+          "count": {
+            "median": 7,
+            "min": 6,
+            "max": 9,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1567,
+            "min": 1520,
+            "max": 2280,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1220,
+            "min": 1212,
+            "max": 1830,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 979,
+            "min": 973,
+            "max": 988,
+            "n": 5
+          }
+        },
+        "longTasksTotal": {
+          "count": {
+            "median": 7,
+            "min": 6,
+            "max": 9,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1567,
+            "min": 1520,
+            "max": 2280,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1220,
+            "min": 1212,
+            "max": 1830,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 979,
+            "min": 973,
+            "max": 988,
+            "n": 5
+          }
+        },
+        "audio": {
+          "firstBufferMs": {
+            "median": 2390,
+            "min": 2286,
+            "max": 3606,
+            "n": 5
+          },
+          "allBuffersMs": {
+            "median": 3535,
+            "min": 3419,
+            "max": 4756,
+            "n": 5
+          },
+          "buffers": {
+            "median": 59,
+            "min": 59,
+            "max": 59,
+            "n": 5
+          },
+          "renderMs": {
+            "median": 1366,
+            "min": 1319,
+            "max": 1443,
+            "n": 5
+          },
+          "marks": {}
+        },
+        "marks": {}
+      },
+      "warm": {
+        "wallToPlayableMs": {
+          "median": 11632,
+          "min": 11420,
+          "max": 11738,
+          "n": 5
+        },
+        "fcpMs": {
+          "median": 124,
+          "min": 120,
+          "max": 156,
+          "n": 5
+        },
+        "welcomeVisibleMs": {
+          "median": 2066,
+          "min": 1969,
+          "max": 2191,
+          "n": 5
+        },
+        "nicknameInteractiveMs": {
+          "median": 2066,
+          "min": 1969,
+          "max": 2191,
+          "n": 5
+        },
+        "modeSelectionReadyMs": {
+          "median": 2588,
+          "min": 2472,
+          "max": 2701,
+          "n": 5
+        },
+        "roomLobbyReadyMs": {
+          "median": 3223,
+          "min": 3040,
+          "max": 3289,
+          "n": 5
+        },
+        "townReadyMs": {
+          "median": 2066,
+          "min": 1969,
+          "max": 2191,
+          "n": 5
+        },
+        "roundActiveMs": {
+          "median": 7598,
+          "min": 7384,
+          "max": 7703,
+          "n": 5
+        },
+        "firstPlayableFrameMs": {
+          "median": 7598,
+          "min": 7384,
+          "max": 7703,
+          "n": 5
+        },
+        "townModelRequestStartMs": {
+          "median": 187,
+          "min": 179,
+          "max": 214,
+          "n": 5
+        },
+        "townModelDownloadedMs": {
+          "median": 209,
+          "min": 200,
+          "max": 235,
+          "n": 5
+        },
+        "townModelTransferBytes": {
+          "median": 300,
+          "min": 300,
+          "max": 300,
+          "n": 5
+        },
+        "townModelBodyBytes": {
+          "median": 5954252,
+          "min": 5954252,
+          "max": 5954252,
+          "n": 5
+        },
+        "townModelDownloadMs": {
+          "median": 21,
+          "min": 18,
+          "max": 22,
+          "n": 5
+        },
+        "townBuildAfterDownloadMs": {
+          "median": 1858,
+          "min": 1738,
+          "max": 1963,
+          "n": 5
+        },
+        "townLoadMsReportedByPage": {
+          "median": 711.4,
+          "min": 573.3,
+          "max": 811.9,
+          "n": 5
+        },
+        "roundLoadingStartMs": {
+          "median": 4564,
+          "min": 4350,
+          "max": 4672,
+          "n": 5
+        },
+        "countdownStartMs": {
+          "median": 4588,
+          "min": 4373,
+          "max": 4693,
+          "n": 5
+        },
+        "loadingScreenMs": {
+          "median": 3035,
+          "min": 3031,
+          "max": 3050,
+          "n": 5
+        },
+        "bytesAtWelcomeInteractive": {
+          "median": 600,
+          "min": 600,
+          "max": 600,
+          "n": 5
+        },
+        "requestsAtWelcomeInteractive": {
+          "median": 6,
+          "min": 6,
+          "max": 6,
+          "n": 5
+        },
+        "bytesAtModeSelection": {
+          "median": 1014,
+          "min": 1014,
+          "max": 1014,
+          "n": 5
+        },
+        "bytesAtFirstPlayable": {
+          "median": 1971,
+          "min": 1670,
+          "max": 1971,
+          "n": 5
+        },
+        "bytesTotal": {
+          "median": 1971,
+          "min": 1670,
+          "max": 1971,
+          "n": 5
+        },
+        "requestsTotal": {
+          "median": 10,
+          "min": 9,
+          "max": 10,
+          "n": 5
+        },
+        "longTasksToWelcome": {
+          "count": {
+            "median": 5,
+            "min": 4,
+            "max": 5,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1440,
+            "min": 1371,
+            "max": 1487,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1190,
+            "min": 1171,
+            "max": 1237,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 977,
+            "min": 975,
+            "max": 1016,
+            "n": 5
+          }
+        },
+        "longTasksToModeSelection": {
+          "count": {
+            "median": 6,
+            "min": 5,
+            "max": 6,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1511,
+            "min": 1447,
+            "max": 1555,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1211,
+            "min": 1197,
+            "max": 1255,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 977,
+            "min": 975,
+            "max": 1016,
+            "n": 5
+          }
+        },
+        "longTasksToFirstPlayable": {
+          "count": {
+            "median": 7,
+            "min": 6,
+            "max": 7,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1561,
+            "min": 1499,
+            "max": 1606,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1211,
+            "min": 1199,
+            "max": 1256,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 977,
+            "min": 975,
+            "max": 1016,
+            "n": 5
+          }
+        },
+        "longTasksTotal": {
+          "count": {
+            "median": 7,
+            "min": 6,
+            "max": 7,
+            "n": 5
+          },
+          "totalMs": {
+            "median": 1561,
+            "min": 1499,
+            "max": 1606,
+            "n": 5
+          },
+          "blockingMs": {
+            "median": 1211,
+            "min": 1199,
+            "max": 1256,
+            "n": 5
+          },
+          "longestMs": {
+            "median": 977,
+            "min": 975,
+            "max": 1016,
+            "n": 5
+          }
+        },
+        "audio": {
+          "firstBufferMs": {
+            "median": 2320,
+            "min": 2205,
+            "max": 2434,
+            "n": 5
+          },
+          "allBuffersMs": {
+            "median": 3351,
+            "min": 3336,
+            "max": 3516,
+            "n": 5
+          },
+          "buffers": {
+            "median": 59,
+            "min": 59,
+            "max": 59,
+            "n": 5
+          },
+          "renderMs": {
+            "median": 1280,
+            "min": 1227,
+            "max": 1341,
+            "n": 5
+          },
+          "marks": {}
+        },
+        "marks": {}
+      }
+    }
+  },
+  "samples": {
+    "local": {
+      "cold": [
+        {
+          "wallToPlayableMs": 13093,
+          "fcpMs": 744,
+          "welcomeVisibleMs": 3267,
+          "nicknameInteractiveMs": 3267,
+          "modeSelectionReadyMs": 3862,
+          "roomLobbyReadyMs": 4550,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 3267,
+          "roundActiveMs": 9045,
+          "firstPlayableFrameMs": 9045,
+          "townModelRequestStartMs": 784,
+          "townModelDownloadedMs": 821,
+          "townModelTransferBytes": 5954552,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 37,
+          "townBuildAfterDownloadMs": 2447,
+          "townLoadMsReportedByPage": 723.4000000059605,
+          "roundLoadingStartMs": 6011,
+          "countdownStartMs": 6034,
+          "loadingScreenMs": 3034,
+          "bytesAtWelcomeInteractive": 6625349,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 6625763,
+          "bytesAtFirstPlayable": 6626720,
+          "bytesTotal": 6626720,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 6,
+            "totalMs": 2029,
+            "blockingMs": 1729,
+            "longestMs": 979
+          },
+          "longTasksToModeSelection": {
+            "count": 8,
+            "totalMs": 2228,
+            "blockingMs": 1828,
+            "longestMs": 979
+          },
+          "longTasksToFirstPlayable": {
+            "count": 9,
+            "totalMs": 2280,
+            "blockingMs": 1830,
+            "longestMs": 979
+          },
+          "longTasksTotal": {
+            "count": 9,
+            "totalMs": 2280,
+            "blockingMs": 1830,
+            "longestMs": 979
+          },
+          "audio": {
+            "firstBufferMs": 3606,
+            "allBuffersMs": 4756,
+            "buffers": 59,
+            "renderMs": 1443,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 7740",
+            "/assets/index-Dn7hgWok.js 381928",
+            "/assets/index-CSHHuZp3.css 17741",
+            "/models/town-optimized.glb 5954552",
+            "/assets/basis_transcoder-o4Hde_L7.js 15469",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 247919"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11558,
+          "fcpMs": 124,
+          "welcomeVisibleMs": 2004,
+          "nicknameInteractiveMs": 2004,
+          "modeSelectionReadyMs": 2533,
+          "roomLobbyReadyMs": 3106,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 2004,
+          "roundActiveMs": 7508,
+          "firstPlayableFrameMs": 7508,
+          "townModelRequestStartMs": 194,
+          "townModelDownloadedMs": 230,
+          "townModelTransferBytes": 5954552,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 36,
+          "townBuildAfterDownloadMs": 1774,
+          "townLoadMsReportedByPage": 625.4000000059605,
+          "roundLoadingStartMs": 4477,
+          "countdownStartMs": 4500,
+          "loadingScreenMs": 3032,
+          "bytesAtWelcomeInteractive": 6625349,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 6625763,
+          "bytesAtFirstPlayable": 6626720,
+          "bytesTotal": 6626720,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 5,
+            "totalMs": 1445,
+            "blockingMs": 1195,
+            "longestMs": 988
+          },
+          "longTasksToModeSelection": {
+            "count": 6,
+            "totalMs": 1520,
+            "blockingMs": 1220,
+            "longestMs": 988
+          },
+          "longTasksToFirstPlayable": {
+            "count": 6,
+            "totalMs": 1520,
+            "blockingMs": 1220,
+            "longestMs": 988
+          },
+          "longTasksTotal": {
+            "count": 6,
+            "totalMs": 1520,
+            "blockingMs": 1220,
+            "longestMs": 988
+          },
+          "audio": {
+            "firstBufferMs": 2358,
+            "allBuffersMs": 3419,
+            "buffers": 59,
+            "renderMs": 1366,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 7740",
+            "/assets/index-Dn7hgWok.js 381928",
+            "/assets/index-CSHHuZp3.css 17741",
+            "/models/town-optimized.glb 5954552",
+            "/assets/basis_transcoder-o4Hde_L7.js 15469",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 247919"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11708,
+          "fcpMs": 132,
+          "welcomeVisibleMs": 2129,
+          "nicknameInteractiveMs": 2129,
+          "modeSelectionReadyMs": 2672,
+          "roomLobbyReadyMs": 3318,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 2129,
+          "roundActiveMs": 7666,
+          "firstPlayableFrameMs": 7666,
+          "townModelRequestStartMs": 204,
+          "townModelDownloadedMs": 246,
+          "townModelTransferBytes": 5954552,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 42,
+          "townBuildAfterDownloadMs": 1883,
+          "townLoadMsReportedByPage": 749.0999999940395,
+          "roundLoadingStartMs": 4632,
+          "countdownStartMs": 4655,
+          "loadingScreenMs": 3034,
+          "bytesAtWelcomeInteractive": 6625349,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 6625763,
+          "bytesAtFirstPlayable": 6626720,
+          "bytesTotal": 6626720,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 6,
+            "totalMs": 1508,
+            "blockingMs": 1208,
+            "longestMs": 977
+          },
+          "longTasksToModeSelection": {
+            "count": 7,
+            "totalMs": 1583,
+            "blockingMs": 1233,
+            "longestMs": 977
+          },
+          "longTasksToFirstPlayable": {
+            "count": 8,
+            "totalMs": 1634,
+            "blockingMs": 1234,
+            "longestMs": 977
+          },
+          "longTasksTotal": {
+            "count": 8,
+            "totalMs": 1634,
+            "blockingMs": 1234,
+            "longestMs": 977
+          },
+          "audio": {
+            "firstBufferMs": 2390,
+            "allBuffersMs": 3535,
+            "buffers": 59,
+            "renderMs": 1319,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 7740",
+            "/assets/index-Dn7hgWok.js 381928",
+            "/assets/index-CSHHuZp3.css 17741",
+            "/models/town-optimized.glb 5954552",
+            "/assets/basis_transcoder-o4Hde_L7.js 15469",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 247919"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11517,
+          "fcpMs": 132,
+          "welcomeVisibleMs": 2033,
+          "nicknameInteractiveMs": 2033,
+          "modeSelectionReadyMs": 2550,
+          "roomLobbyReadyMs": 3172,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 2033,
+          "roundActiveMs": 7480,
+          "firstPlayableFrameMs": 7480,
+          "townModelRequestStartMs": 187,
+          "townModelDownloadedMs": 222,
+          "townModelTransferBytes": 5954552,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 35,
+          "townBuildAfterDownloadMs": 1811,
+          "townLoadMsReportedByPage": 672,
+          "roundLoadingStartMs": 4443,
+          "countdownStartMs": 4469,
+          "loadingScreenMs": 3037,
+          "bytesAtWelcomeInteractive": 6625349,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 6625763,
+          "bytesAtFirstPlayable": 6626720,
+          "bytesTotal": 6626720,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 5,
+            "totalMs": 1435,
+            "blockingMs": 1185,
+            "longestMs": 983
+          },
+          "longTasksToModeSelection": {
+            "count": 6,
+            "totalMs": 1508,
+            "blockingMs": 1208,
+            "longestMs": 983
+          },
+          "longTasksToFirstPlayable": {
+            "count": 7,
+            "totalMs": 1562,
+            "blockingMs": 1212,
+            "longestMs": 983
+          },
+          "longTasksTotal": {
+            "count": 7,
+            "totalMs": 1562,
+            "blockingMs": 1212,
+            "longestMs": 983
+          },
+          "audio": {
+            "firstBufferMs": 2286,
+            "allBuffersMs": 3513,
+            "buffers": 59,
+            "renderMs": 1380,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 7740",
+            "/assets/index-Dn7hgWok.js 381928",
+            "/assets/index-CSHHuZp3.css 17741",
+            "/models/town-optimized.glb 5954552",
+            "/assets/basis_transcoder-o4Hde_L7.js 15469",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 247919"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11827,
+          "fcpMs": 116,
+          "welcomeVisibleMs": 2263,
+          "nicknameInteractiveMs": 2264,
+          "modeSelectionReadyMs": 2806,
+          "roomLobbyReadyMs": 3439,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 2264,
+          "roundActiveMs": 7783,
+          "firstPlayableFrameMs": 7783,
+          "townModelRequestStartMs": 181,
+          "townModelDownloadedMs": 220,
+          "townModelTransferBytes": 5954552,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 39,
+          "townBuildAfterDownloadMs": 2043,
+          "townLoadMsReportedByPage": 915.5,
+          "roundLoadingStartMs": 4752,
+          "countdownStartMs": 4776,
+          "loadingScreenMs": 3030,
+          "bytesAtWelcomeInteractive": 6625349,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 6625763,
+          "bytesAtFirstPlayable": 6626720,
+          "bytesTotal": 6626720,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 5,
+            "totalMs": 1439,
+            "blockingMs": 1189,
+            "longestMs": 973
+          },
+          "longTasksToModeSelection": {
+            "count": 6,
+            "totalMs": 1516,
+            "blockingMs": 1216,
+            "longestMs": 973
+          },
+          "longTasksToFirstPlayable": {
+            "count": 7,
+            "totalMs": 1567,
+            "blockingMs": 1217,
+            "longestMs": 973
+          },
+          "longTasksTotal": {
+            "count": 7,
+            "totalMs": 1567,
+            "blockingMs": 1217,
+            "longestMs": 973
+          },
+          "audio": {
+            "firstBufferMs": 2533,
+            "allBuffersMs": 3646,
+            "buffers": 59,
+            "renderMs": 1338,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 7740",
+            "/assets/index-Dn7hgWok.js 381928",
+            "/assets/index-CSHHuZp3.css 17741",
+            "/models/town-optimized.glb 5954552",
+            "/assets/basis_transcoder-o4Hde_L7.js 15469",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 247919"
+          ],
+          "errors": []
+        }
+      ],
+      "warm": [
+        {
+          "wallToPlayableMs": 11516,
+          "fcpMs": 156,
+          "welcomeVisibleMs": 1972,
+          "nicknameInteractiveMs": 1972,
+          "modeSelectionReadyMs": 2501,
+          "roomLobbyReadyMs": 3072,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 1973,
+          "roundActiveMs": 7486,
+          "firstPlayableFrameMs": 7486,
+          "townModelRequestStartMs": 214,
+          "townModelDownloadedMs": 235,
+          "townModelTransferBytes": 300,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 21,
+          "townBuildAfterDownloadMs": 1738,
+          "townLoadMsReportedByPage": 595.6999999880791,
+          "roundLoadingStartMs": 4438,
+          "countdownStartMs": 4464,
+          "loadingScreenMs": 3049,
+          "bytesAtWelcomeInteractive": 600,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 1014,
+          "bytesAtFirstPlayable": 1971,
+          "bytesTotal": 1971,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 4,
+            "totalMs": 1371,
+            "blockingMs": 1171,
+            "longestMs": 975
+          },
+          "longTasksToModeSelection": {
+            "count": 5,
+            "totalMs": 1447,
+            "blockingMs": 1197,
+            "longestMs": 975
+          },
+          "longTasksToFirstPlayable": {
+            "count": 6,
+            "totalMs": 1499,
+            "blockingMs": 1199,
+            "longestMs": 975
+          },
+          "longTasksTotal": {
+            "count": 6,
+            "totalMs": 1499,
+            "blockingMs": 1199,
+            "longestMs": 975
+          },
+          "audio": {
+            "firstBufferMs": 2219,
+            "allBuffersMs": 3336,
+            "buffers": 59,
+            "renderMs": 1275,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 300",
+            "/assets/index-Dn7hgWok.js 0",
+            "/assets/index-CSHHuZp3.css 0",
+            "/models/town-optimized.glb 300",
+            "/assets/basis_transcoder-o4Hde_L7.js 0",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 0"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11420,
+          "fcpMs": 120,
+          "welcomeVisibleMs": 1969,
+          "nicknameInteractiveMs": 1969,
+          "modeSelectionReadyMs": 2472,
+          "roomLobbyReadyMs": 3040,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 1969,
+          "roundActiveMs": 7384,
+          "firstPlayableFrameMs": 7384,
+          "townModelRequestStartMs": 187,
+          "townModelDownloadedMs": 206,
+          "townModelTransferBytes": 300,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 18,
+          "townBuildAfterDownloadMs": 1764,
+          "townLoadMsReportedByPage": 573.3000000119209,
+          "roundLoadingStartMs": 4350,
+          "countdownStartMs": 4373,
+          "loadingScreenMs": 3034,
+          "bytesAtWelcomeInteractive": 600,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 1014,
+          "bytesAtFirstPlayable": 1670,
+          "bytesTotal": 1670,
+          "requestsTotal": 9,
+          "longTasksToWelcome": {
+            "count": 5,
+            "totalMs": 1468,
+            "blockingMs": 1218,
+            "longestMs": 1016
+          },
+          "longTasksToModeSelection": {
+            "count": 6,
+            "totalMs": 1536,
+            "blockingMs": 1236,
+            "longestMs": 1016
+          },
+          "longTasksToFirstPlayable": {
+            "count": 7,
+            "totalMs": 1587,
+            "blockingMs": 1237,
+            "longestMs": 1016
+          },
+          "longTasksTotal": {
+            "count": 7,
+            "totalMs": 1587,
+            "blockingMs": 1237,
+            "longestMs": 1016
+          },
+          "audio": {
+            "firstBufferMs": 2205,
+            "allBuffersMs": 3351,
+            "buffers": 59,
+            "renderMs": 1288,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 300",
+            "/assets/index-Dn7hgWok.js 0",
+            "/assets/index-CSHHuZp3.css 0",
+            "/models/town-optimized.glb 300",
+            "/assets/basis_transcoder-o4Hde_L7.js 0",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 0"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11632,
+          "fcpMs": 132,
+          "welcomeVisibleMs": 2191,
+          "nicknameInteractiveMs": 2191,
+          "modeSelectionReadyMs": 2701,
+          "roomLobbyReadyMs": 3242,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 2191,
+          "roundActiveMs": 7598,
+          "firstPlayableFrameMs": 7598,
+          "townModelRequestStartMs": 208,
+          "townModelDownloadedMs": 229,
+          "townModelTransferBytes": 300,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 21,
+          "townBuildAfterDownloadMs": 1963,
+          "townLoadMsReportedByPage": 811.9000000059605,
+          "roundLoadingStartMs": 4564,
+          "countdownStartMs": 4588,
+          "loadingScreenMs": 3035,
+          "bytesAtWelcomeInteractive": 600,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 1014,
+          "bytesAtFirstPlayable": 1971,
+          "bytesTotal": 1971,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 5,
+            "totalMs": 1437,
+            "blockingMs": 1187,
+            "longestMs": 976
+          },
+          "longTasksToModeSelection": {
+            "count": 6,
+            "totalMs": 1502,
+            "blockingMs": 1202,
+            "longestMs": 976
+          },
+          "longTasksToFirstPlayable": {
+            "count": 7,
+            "totalMs": 1553,
+            "blockingMs": 1203,
+            "longestMs": 976
+          },
+          "longTasksTotal": {
+            "count": 7,
+            "totalMs": 1553,
+            "blockingMs": 1203,
+            "longestMs": 976
+          },
+          "audio": {
+            "firstBufferMs": 2434,
+            "allBuffersMs": 3516,
+            "buffers": 59,
+            "renderMs": 1280,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 300",
+            "/assets/index-Dn7hgWok.js 0",
+            "/assets/index-CSHHuZp3.css 0",
+            "/models/town-optimized.glb 300",
+            "/assets/basis_transcoder-o4Hde_L7.js 0",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 0"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11738,
+          "fcpMs": 120,
+          "welcomeVisibleMs": 2115,
+          "nicknameInteractiveMs": 2115,
+          "modeSelectionReadyMs": 2638,
+          "roomLobbyReadyMs": 3289,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 2115,
+          "roundActiveMs": 7703,
+          "firstPlayableFrameMs": 7703,
+          "townModelRequestStartMs": 179,
+          "townModelDownloadedMs": 200,
+          "townModelTransferBytes": 300,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 21,
+          "townBuildAfterDownloadMs": 1915,
+          "townLoadMsReportedByPage": 717.5,
+          "roundLoadingStartMs": 4672,
+          "countdownStartMs": 4693,
+          "loadingScreenMs": 3031,
+          "bytesAtWelcomeInteractive": 600,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 1014,
+          "bytesAtFirstPlayable": 1971,
+          "bytesTotal": 1971,
+          "requestsTotal": 10,
+          "longTasksToWelcome": {
+            "count": 5,
+            "totalMs": 1487,
+            "blockingMs": 1237,
+            "longestMs": 1015
+          },
+          "longTasksToModeSelection": {
+            "count": 6,
+            "totalMs": 1555,
+            "blockingMs": 1255,
+            "longestMs": 1015
+          },
+          "longTasksToFirstPlayable": {
+            "count": 7,
+            "totalMs": 1606,
+            "blockingMs": 1256,
+            "longestMs": 1015
+          },
+          "longTasksTotal": {
+            "count": 7,
+            "totalMs": 1606,
+            "blockingMs": 1256,
+            "longestMs": 1015
+          },
+          "audio": {
+            "firstBufferMs": 2358,
+            "allBuffersMs": 3507,
+            "buffers": 59,
+            "renderMs": 1341,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 300",
+            "/assets/index-Dn7hgWok.js 0",
+            "/assets/index-CSHHuZp3.css 0",
+            "/models/town-optimized.glb 300",
+            "/assets/basis_transcoder-o4Hde_L7.js 0",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 0"
+          ],
+          "errors": []
+        },
+        {
+          "wallToPlayableMs": 11667,
+          "fcpMs": 124,
+          "welcomeVisibleMs": 2066,
+          "nicknameInteractiveMs": 2066,
+          "modeSelectionReadyMs": 2588,
+          "roomLobbyReadyMs": 3223,
+          "customizationReadyMs": null,
+          "customizationOpenMs": null,
+          "townReadyMs": 2066,
+          "roundActiveMs": 7639,
+          "firstPlayableFrameMs": 7639,
+          "townModelRequestStartMs": 187,
+          "townModelDownloadedMs": 209,
+          "townModelTransferBytes": 300,
+          "townModelBodyBytes": 5954252,
+          "townModelDownloadMs": 22,
+          "townBuildAfterDownloadMs": 1858,
+          "townLoadMsReportedByPage": 711.3999999761581,
+          "roundLoadingStartMs": 4589,
+          "countdownStartMs": 4614,
+          "loadingScreenMs": 3050,
+          "bytesAtWelcomeInteractive": 600,
+          "requestsAtWelcomeInteractive": 6,
+          "bytesAtModeSelection": 1014,
+          "bytesAtFirstPlayable": 1670,
+          "bytesTotal": 1670,
+          "requestsTotal": 9,
+          "longTasksToWelcome": {
+            "count": 5,
+            "totalMs": 1440,
+            "blockingMs": 1190,
+            "longestMs": 977
+          },
+          "longTasksToModeSelection": {
+            "count": 6,
+            "totalMs": 1511,
+            "blockingMs": 1211,
+            "longestMs": 977
+          },
+          "longTasksToFirstPlayable": {
+            "count": 7,
+            "totalMs": 1561,
+            "blockingMs": 1211,
+            "longestMs": 977
+          },
+          "longTasksTotal": {
+            "count": 7,
+            "totalMs": 1561,
+            "blockingMs": 1211,
+            "longestMs": 977
+          },
+          "audio": {
+            "firstBufferMs": 2320,
+            "allBuffersMs": 3338,
+            "buffers": 59,
+            "renderMs": 1227,
+            "marks": {
+              "essential": null,
+              "all": null,
+              "start": null
+            }
+          },
+          "marks": {},
+          "requestsBeforeWelcome": [
+            "(document) 300",
+            "/assets/index-Dn7hgWok.js 0",
+            "/assets/index-CSHHuZp3.css 0",
+            "/models/town-optimized.glb 300",
+            "/assets/basis_transcoder-o4Hde_L7.js 0",
+            "/assets/basis_transcoder-VXdx5NbI.wasm 0"
+          ],
+          "errors": []
+        }
+      ]
+    }
+  }
+}

@@ -423,6 +423,13 @@
         </section>
       </div>
 
+      <!-- Phase 3.18.2B: the town loads in the background while the welcome screen and the lobby are in use. This chip
+           says so (only if it takes a moment); the full-screen loader below comes back only when a round or the offline
+           exploration has to wait for the town. -->
+      <div id="town-chip" class="town-chip" role="status" aria-live="polite" hidden>
+        <span class="town-chip-dot" aria-hidden="true"></span><span id="town-chip-text"></span>
+      </div>
+
       <div id="loader" class="loader">
         <div class="loader-card">
           <div class="loader-title">Aliens vs. Zombies</div>

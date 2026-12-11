@@ -1,5 +1,5 @@
 import './style.css';
-import { Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3 } from 'three';
+import { Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3, type Object3D } from 'three';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
 import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/PlayerCharacter';
 import { bodySwatch } from './character/cosmetics/bodyColors';
@@ -75,21 +75,34 @@ import { GameAudio, stepMix } from './audio/GameAudio';
 import type { StepSurface } from './audio/sounds';
 import { SOUNDS, type SoundId } from './audio/sounds';
 import { AudioSettingsPanel, bindMuteButton } from './ui/AudioSettingsPanel';
-import { loadTownWithFallback, MissingAssetError, setTextureAnisotropy, type Town } from './world/Town';
+import { buildTown, fetchTownWithFallback, MissingAssetError, PLAYER_SPAWN, setTextureAnisotropy, yieldToMain, type LoadProgress, type Town } from './world/Town';
+import { CollisionWorld } from './world/CollisionWorld';
+import { Heightfield } from './world/Heightfield';
+import { TOWN_URLS } from 'virtual:town-assets';
 
-const BASE = import.meta.env.BASE_URL;
-const MAP_OPTIMIZED = `${BASE}models/town-optimized.glb`;
-const MAP_ORIGINAL = `${BASE}models/town.glb`;
-
-/** `?map=original|optimized` forces one map (for comparisons); default tries optimized first. */
+/**
+ * Where the town loads from. Production: the one content-hashed, immutable URL the build emitted (the original
+ * `town.glb` is not deployed). Development: the `public/` files, `?map=original|optimized` forces one (for comparisons).
+ */
 function mapUrls(): string[] {
+  if (!import.meta.env.DEV) return TOWN_URLS;
   const m = new URLSearchParams(location.search).get('map');
-  if (m === 'original') return [MAP_ORIGINAL];
-  if (m === 'optimized') return [MAP_OPTIMIZED];
-  return [MAP_OPTIMIZED, MAP_ORIGINAL];
+  const [optimized, original] = TOWN_URLS;
+  if (m === 'original') return [original];
+  if (m === 'optimized') return [optimized];
+  return TOWN_URLS;
 }
 
+/** A named mark on the page's timeline (Phase 3.18.2B: read by tools/performance/startup.mjs; harmless otherwise). */
+const mark = (name: string) => performance.mark(`av:${name}`);
+
 async function start(): Promise<void> {
+  mark('start');
+  // Phase 3.18.2B: the model's bytes start travelling now (network only, no WebGL needed); building waits for the welcome.
+  let onTownBytes: (p: LoadProgress) => void = () => {};
+  const townBytes = fetchTownWithFallback(mapUrls(), (p) => onTownBytes(p));
+  townBytes.catch(() => {}); // reported by loadTownInBackground; avoids an unhandled-rejection warning meanwhile
+  mark('town-fetch-start');
   const app = document.getElementById('app')!;
   const hud = new Hud();
   // Phones and tablets (Phase 3.16.2): detected from capabilities, not the user-agent string.
@@ -129,33 +142,27 @@ async function start(): Promise<void> {
   const flames = new MagicFlames();
   scene.add(flames.object);
 
-  let town: Town;
-  let mapUrl: string;
-  try {
-    ({ town, url: mapUrl } = await loadTownWithFallback(mapUrls(), (p) => hud.setProgress(p), ctx.renderer, {
-      uncompressedTextures: software,
-    }));
-  } catch (err) {
-    console.error(err);
-    if (err instanceof MissingAssetError) {
-      hud.showError(
-        'Town model missing',
-        `${err.message}\nDownload “Low_poly Small_town” (GLB) from Sketchfab and save it as\npublic/models/town.glb, then reload.`,
-      );
-    } else {
-      hud.showError('Could not load the town', String((err as Error)?.message ?? err));
-    }
-    return;
-  }
-  hud.setStatus('Preparing…');
-  scene.add(town.root);
-  console.info('[Aliens vs. Zombies] map', mapUrl, town.stats);
+  // Phase 3.18.2B: the page starts before the town exists. The welcome screen, the nickname, the lobby and the rooms need
+  // none of it; the town (6 MB, the bulk of the download) loads in the background once the welcome screen works, and
+  // everything that needs it (the player's collisions, the remote players' ground, the decorations, the round itself)
+  // is built when it arrives (`buildWorld` below). Until then a flat, empty placeholder stands in where a camera or a
+  // character would ask the town for ground.
+  let town!: Town;
+  let worldReady = false;
+  /** The town's own parts (decorations, lit windows, supply points) exist: set before the shaders are compiled. */
+  let worldBuilt = false;
+  const stubGround = new Heightfield(-50, -50, 50, 50, 1, 0);
+  const stubCollision = new CollisionWorld({ minX: -50, minZ: -50, maxX: 50, maxZ: 50 });
+  stubCollision.build();
+  let walkCollision: CollisionWorld = stubCollision;
+  let walkGround: Heightfield = stubGround;
+  let refreshTownUi: () => void = () => {};
 
   // Audio (Phase 3.11): starts silent; the first click, tap or key press turns it on (browser
   // autoplay rules). Settings are saved on this computer. If Web Audio is missing or fails, the
   // game simply has no sound.
   const audioStore = new AudioSettingsStore();
-  const audio = new GameAudio(audioStore, { surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
+  const audio = new GameAudio(audioStore);
   bindMuteButton(document.getElementById('mute-btn') as HTMLButtonElement, audioStore);
   bindMuteButton(document.getElementById('lb-mute') as HTMLButtonElement, audioStore);
   const audioPanels = [
@@ -196,25 +203,25 @@ async function start(): Promise<void> {
   // same town (same geometry, collisions and multiplayer state). Switched live, never reloads.
   // Phase 3.9.3–3.9.4: snowfall with Winter Mode, and an independent Evening Mode (blue-hour
   // lighting, lit windows and street lamps). Four combinations, all local to this computer.
-  const christmas = new ChristmasTown(town);
-  scene.add(christmas.object);
+  // (Phase 3.18.2B: the town's decorations, lit windows and supply points are built once the town has loaded.)
+  let christmas!: ChristmasTown;
+  let evening!: EveningTown;
   const snow = new Snowfall();
   scene.add(snow.object);
-  const evening = new EveningTown(town);
-  scene.add(evening.object);
   // Snowball supply points (Phase 3.10): same spots and function in both looks; Winter Mode only
   // changes how they're drawn (snow piles or supply crates).
-  const supplies = new SnowballSupplies(town.heightfield);
-  scene.add(supplies.object);
+  let supplies!: SnowballSupplies;
   const winterToggle = new SettingToggle('winter-toggle', ['esc-winter', 'cz-winter', 'lb-winter', 'st-winter']);
   const eveningToggle = new SettingToggle('evening-toggle', ['esc-evening', 'cz-evening', 'lb-evening', 'st-evening']);
   let environment: EnvironmentId = initialEnvironment();
   let eveningOn = initialEvening();
   const setEnvironment = (next: EnvironmentId, save: boolean, instant = false) => {
     environment = next;
-    christmas.setEnabled(next === 'christmas');
+    if (worldBuilt) {
+      christmas.setEnabled(next === 'christmas');
+      supplies.setWinter(next === 'christmas');
+    }
     snow.setEnabled(next === 'christmas');
-    supplies.setWinter(next === 'christmas');
     env.setLook(next, eveningOn, instant);
     ctx.renderer.shadowMap.needsUpdate = true; // cached shadows: roof snow and decorations change
     winterToggle.set(next === 'christmas');
@@ -226,8 +233,10 @@ async function start(): Promise<void> {
     env.setLook(environment, on, instant);
     if (instant) {
       FX.uEvening.value = env.evening;
-      evening.setAmount(env.evening);
-      christmas.setEvening(env.evening);
+      if (worldBuilt) {
+        evening.setAmount(env.evening);
+        christmas.setEvening(env.evening);
+      }
     }
     eveningToggle.set(on);
     audio.setScene(environment, on);
@@ -239,13 +248,13 @@ async function start(): Promise<void> {
   eveningToggle.onChange = (on) => setEvening(on, true);
 
   // Player.
-  const state = createPlayerState('local', town.spawn.x, town.spawn.y, town.spawn.z, town.spawnYaw);
+  const state = createPlayerState('local', PLAYER_SPAWN.x, 0, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw); // the spawn's height is set when the town arrives
   const character = new PlayerCharacter();
   // Appearance (Phase 3.8; species since Phase 3.12): saved on this computer; a default alien for new players.
   let look: Look = loadLook();
   character.setAppearance(look);
   scene.add(character.object);
-  const controller = new PlayerController(state, town.collision, town.heightfield, town.ceiling);
+  let controller!: PlayerController; // built with the town's collisions (buildWorld)
   /** Puts the local player on the ground at (x, z): respawns, teleports. */
   const placeOnGround = (x: number, z: number) => {
     state.position.x = x;
@@ -263,8 +272,6 @@ async function start(): Promise<void> {
     cameraTarget.y = state.ground + (state.position.y - state.ground) * 0.5;
     return cameraTarget;
   };
-  character.walkSpeedRef = controller.tuning.walkSpeed;
-  character.sprintSpeedRef = controller.tuning.sprintSpeed;
   const follow = new ThirdPersonCamera(camera);
   follow.placeBehind(state.yaw);
 
@@ -287,7 +294,7 @@ async function start(): Promise<void> {
   // (Phase 3.16). The controller applies the primary's cooldown; requestThrow the throw's.
   input.on('primary', () => {
     if (net.abilityLeft(3) <= 0 && net.snow > 0) requestThrow();
-    else controller.requestSwing();
+    else if (worldReady) controller.requestSwing(); // (the controller exists once the town is built)
   });
   // Snowmen (Phase 3.9.5): a click on a standing snowman nearby knocks it over, for everyone (the
   // server decides; while offline it just plays here). Only in Christmas Town; no score.
@@ -308,7 +315,9 @@ async function start(): Promise<void> {
   input.touch.onTap = (x, y) => void clickSnowman(x, y);
   // Jump: one per Space press (key repeat is ignored, so holding Space doesn't bunny-hop), or the
   // touch jump button.
-  input.on('jump', () => controller.requestJump());
+  input.on('jump', () => {
+    if (worldReady) controller.requestJump(); // Space on the welcome screen before the town is built does nothing
+  });
   // "Click to play" hint whenever the cursor is free on a desktop pointer (once in the game). Not
   // while the touch controls are the way of playing (Phase 3.16.2: a touchscreen laptop).
   const lockHintBase = mouse.lockSupported && matchMedia('(pointer: fine)').matches;
@@ -333,7 +342,6 @@ async function start(): Promise<void> {
       capture();
     },
   });
-  minimap.setWorld(buildStaticMap(town.collision, town.surfaces, { minX: town.heightfield.minX, minZ: town.heightfield.minZ, maxX: town.heightfield.maxX, maxZ: town.heightfield.maxZ }));
   minimap.available = () => playing && !welcome.visible && !roundUi.resultsShown && !settingsSheet.visible;
   /** Power-ups lying in the town with their places, for the map (the same synchronized state as the 3D ones). */
   const miniPowerups = new Map<number, { kind: string; x: number; z: number }>();
@@ -437,7 +445,6 @@ async function start(): Promise<void> {
   scene.add(...snowballs.objects);
   // Sounds where snowballs end (Phase 3.11), and the snowmen's collapse and rebuild cues.
   snowballs.onPuff = (kind, x, y, z) => audio.puff(kind, x, y, z);
-  christmas.snowmen.onSound = (kind, x, y, z, variant) => audio.snowman(kind, x, y, z, variant);
 
   // Quality: fixed presets, or Auto (adaptive resolution and features, Phase 3.18.2A).
   const perf = new PerfMonitor();
@@ -456,14 +463,14 @@ async function start(): Promise<void> {
     flames.setLevel(detail);
     setCharacterDetail(detail); // character geometry detail (Phase 3.12)
     snowballs.setLevel(detail);
-    christmas.setQuality(detail);
+    if (worldBuilt) christmas.setQuality(detail);
     snow.setLevel(detail);
     const dynamicShadows = preset.shadowUpdate === 'dynamic';
     ctx.renderer.shadowMap.autoUpdate = dynamicShadows;
     ctx.renderer.shadowMap.needsUpdate = true;
     // With cached shadows the character relies on its contact shadow only.
     character.setShadowCasting(preset.shadows && dynamicShadows);
-    setTextureAnisotropy(town.textures, Math.min(preset.anisotropy, ctx.maxAnisotropy));
+    if (worldBuilt) setTextureAnisotropy(town.textures, Math.min(preset.anisotropy, ctx.maxAnisotropy));
   };
   const applyFeatures = (level: QualityLevel, scale: number | null) => applyQualityPreset(QUALITY_PRESETS[level], level, scale);
   /** Auto's tier as a preset: the tier's detail level with its shadows, and the antialiasing asked for. */
@@ -538,7 +545,7 @@ async function start(): Promise<void> {
   });
 
   // Multiplayer: optional. Without a server the status shows "Offline" and everything else works.
-  const remotes = new RemotePlayers(scene, town.heightfield, town.collision, document.getElementById('labels')!, town.ceiling);
+  const remotes = new RemotePlayers(scene, stubGround, stubCollision, document.getElementById('labels')!); // the town's ground comes with buildWorld
   let scoreVersion = -1;
   let scoreboardShown = false;
   let scoreboardVersion = -1;
@@ -557,12 +564,10 @@ async function start(): Promise<void> {
   const collectibles = new Collectibles(scene);
   const localFx = new AbilityEffects();
   scene.add(localFx.object);
-  controller.speedRamp = POWERUPS.speed.speedRamp;
   /** Seconds left of [speed, jump, shield, flame] for the local player, refreshed every frame. */
   const abilityLeft = ABILITY_KINDS.map(() => 0);
   const localFlame = createFlameEmitter();
   remotes.flames = flames;
-  flames.obstacles = town.collision; // the flame stops at walls (Phase 3.6.1)
 
   // --- Snowballs (Phase 3.10) -------------------------------------------------------------
   /**
@@ -674,7 +679,8 @@ async function start(): Promise<void> {
       nameNoticeRoom = code;
       // Rounds (Phase 3.15): our page shows this round's world; the countdown waits for that (one frame drawn).
       const round = rooms.room?.round;
-      if (round?.state === 'loading') requestAnimationFrame(() => rooms.loaded(round.id));
+      // (Phase 3.18.2B: this runs once the town is here; the round's countdown also wants its sounds, but never waits long.)
+      if (round?.state === 'loading') void audio.essentialWithin(2000).then(() => requestAnimationFrame(() => rooms.loaded(round.id)));
       // Entering a room's game (not a reconnect): start at the spawn spot the server assigned.
       if (first) {
         placeOnGround(you.x, you.z);
@@ -857,6 +863,7 @@ async function start(): Promise<void> {
     updateRoomUi();
   };
   rooms.onState = (room, previous) => {
+    refreshTownUi(); // a started round waits for the town (the loader card), a lobby does not
     roundUi.setRoom(room?.phase === 'playing' ? room : null);
     // A running game: world:init (right after this) brings us in.
     if (room && room.phase === 'playing') {
@@ -973,9 +980,12 @@ async function start(): Promise<void> {
     // No server: the town alone (the Phase 2 offline mode). Esc → "Back to the lobby" tries again.
     net.disconnect();
     rooms.reset();
-    offlineExplore = true;
-    enterGame();
-    capture(); // still inside the click
+    // Exploring needs the town: at once if it is here, else after the loader card (Phase 3.18.2B).
+    whenWorldReady(() => {
+      offlineExplore = true;
+      enterGame();
+      capture(); // (inside the click if the town was ready; else the "Click to play" hint is there)
+    });
   };
 
   welcome.onPlay = (name, chosen) => {
@@ -989,12 +999,14 @@ async function start(): Promise<void> {
     follow.placeBehind(state.yaw);
     lobby.setProfile(name, look);
     if (quickplay !== null) {
-      // Development and tests: straight into the quick-play room's running game.
-      playing = true;
-      capture(); // still inside the Play click / Enter press
-      hud.setLockHint(lockHintOn() && !mouse.locked);
-      syncSavedLooks();
-      net.connect(name, look, quickplay);
+      // Development and tests: straight into the quick-play room's running game (which needs the town).
+      whenWorldReady(() => {
+        playing = true;
+        capture(); // still inside the Play click / Enter press (if the town was ready)
+        hud.setLockHint(lockHintOn() && !mouse.locked);
+        syncSavedLooks();
+        net.connect(name, look, quickplay);
+      });
       return;
     }
     lobby.setLink(net.linked ? 'connected' : 'connecting');
@@ -1011,17 +1023,10 @@ async function start(): Promise<void> {
     const x = p.x + Math.cos(yaw) * f.nozzleSide, z = p.z - Math.sin(yaw) * f.nozzleSide;
     return town.collision.raycastSolid(x, p.y + f.nozzleUp, z, Math.sin(yaw), Math.cos(yaw), net.flameRange);
   };
-  controller.onSwing = () => {
-    const blaster = net.abilityLeft(3) > 0;
-    net.sendSwing(blaster ? flameReach() : undefined);
-    const primary = state.primary;
-    audio.swing(blaster, primary);
-    if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state));
-  };
 
   // --- Teams and species abilities (Phase 3.16) ----------------------------------------------
-  /** The axe's pace (Free-for-All, and the Flame Blaster in every mode). */
-  const AXE_COOLDOWN = controller.tuning.swingCooldown;
+  /** The axe's pace (Free-for-All, and the Flame Blaster in every mode); read from the controller when the town arrives. */
+  let AXE_COOLDOWN = 0.5;
   /** Our team in the game we are in (null: Free-for-All, the lobby, offline). */
   const teamNow = () => (playing && !offlineExplore ? net.team : null);
   /** Our saved alien and zombie looks go with every connection (a team mode shows the team's one). */
@@ -1121,82 +1126,224 @@ async function start(): Promise<void> {
     }
   };
 
-  // Compile shaders before revealing the scene to avoid a first-frame hitch.
-  env.update(character.object.position);
-  character.update(state, 0);
-  follow.update(0, cameraFollow(), town.collision, town.heightfield);
-  const warm = collectibles.warmup();
-  const warmFx = new AbilityEffects();
-  warm.add(createFlameBlaster().object);
-  // Species abilities (Phase 3.16): the orb, a team marker and the effect rings and sparkles.
-  warm.add(createEnergyOrb(), Object.assign(createTeamMarker(), { visible: true }));
-  speciesFx.pulse(0, -60, 0, 0);
-  speciesFx.stomp(0, -60, 0);
-  // Snowballs (Phase 3.10): the held one, the flying ones (instanced) and their puffs.
-  warm.add(new Mesh(snowballGeometry(), snowballMaterial()));
-  snowballs.mesh.count = 1;
-  snowballs.mesh.visible = snowballs.bursts.object.visible = true;
-  supplies.winter.visible = supplies.classic.visible = true;
-  supplies.highlight(0, 0);
-  // Accessory materials (Phase 3.8), so the first costumed player to appear doesn't cause a hitch:
-  // one of each species (Phase 3.12), with see-through goggles for the glass material.
-  const santa = PRESETS.find((p) => p.id === 'santa')!;
-  for (const species of ['alien', 'zombie'] as const) {
-    const w = new PlayerCharacter();
-    w.setAppearance({ ...applyPreset(DEFAULT_LOOKS[species], santa), glasses: species === 'alien' ? 'space-goggles' : 'none' });
-    w.update(state, 0);
-    warm.add(w.object);
-  }
-  scene.add(warm);
-  warmFx.warmup(scene);
-  // Also the evening materials and the snowfall, so the first switch to them doesn't hitch.
-  evening.setAmount(1);
-  christmas.setEvening(1);
-  snow.object.visible = true;
-  await ctx.renderer.compileAsync(scene, camera);
-  if (environment === 'christmas') {
-    // Also compile the classic materials, so the first switch to Classic Town doesn't hitch.
-    setEnvironment('classic', false, true);
-    evening.setAmount(1);
-    await ctx.renderer.compileAsync(scene, camera);
-    setEnvironment('christmas', false, true);
-  }
-  snow.setEnabled(environment === 'christmas');
-  evening.setAmount(env.evening);
-  christmas.setEvening(env.evening);
-  scene.remove(warm, warmFx.object);
-  speciesFx.resetCounts();
-  snowballs.clear();
-  supplies.setWinter(environment === 'christmas');
-  supplies.highlight(-1, 0);
-  // The welcome screen's 3D previews (the species cards) have their own lights: compile them too
-  // before revealing them.
-  welcome.show(loadNickname(), look);
-  await welcome.compilePreviews(ctx.renderer);
-  // The lobby's mode-card pictures, made behind the loading screen (their lights compile here too).
-  // Quick play (tests, development) skips the lobby: they wait until it first opens.
-  if (quickplay === null) {
-    lobby.prepareArt();
-    studio.process(ctx.renderer, 8);
-  }
-  hud.hideLoader();
-  if (software) {
-    hud.showNotice(
-      mode === 'auto' || mode === 'low'
-        ? 'Your browser is drawing 3D without the graphics card (software rendering), so graphics are reduced. ' +
-            'Enable hardware acceleration for better quality.'
-        : 'Your browser is drawing 3D without the graphics card (software rendering). ' +
-            'Choose Auto or Low graphics for smoother movement.',
-    );
-  }
-
-  // Effects are generated in the background now that the town is shown (footsteps first).
-  audio.prepare();
-  // Audio review (Phase 3.11): `?soundboard` lists every sound, track and ambience preset.
-  if (new URLSearchParams(location.search).has('soundboard')) void import('./ui/SoundBoard').then((m) => m.openSoundBoard(audio));
+  // --- The town: loaded in the background, built when it arrives (Phase 3.18.2B) ----------------------
   const localAudio = { id: -1, character, state };
   const remoteAudio = (visit: Parameters<typeof remotes.forEachCharacter>[0]) => remotes.forEachCharacter(visit);
   let audioBroken = false;
+
+  /** What is waiting for the town: offline exploration, a quick-play entry. (A running round is read from the room.) */
+  const worldWaiters: (() => void)[] = [];
+  /** Runs `fn` as soon as the town is ready (at once if it is). The loader card shows while something waits. */
+  const whenWorldReady = (fn: () => void) => {
+    if (worldReady) fn();
+    else {
+      worldWaiters.push(fn);
+      refreshTownUi();
+    }
+  };
+  /** The town's loading, as the loader card and the chip show it (null: not started, or done). */
+  let townProgress: LoadProgress | { stage: 'compile'; loaded: number; total: number } | null = null;
+  let townLoadStartedAt = 0;
+  let mapUrl = '';
+  let loaderUp = false;
+  /** The town could not be loaded or built: the error card is showing and nothing else may replace it. */
+  let townFailed = false;
+  /** Shows the failure for good (see `refreshTownUi`): the progress chip goes, and the error card takes the loader. */
+  const failTown = (title: string, detail: string) => {
+    townFailed = true;
+    loaderUp = false;
+    hud.setTownChip(null);
+    hud.showError(title, detail);
+  };
+  /** Something needs the town now: a started round, offline exploration, quick play. */
+  const townNeeded = () => !worldReady && (worldWaiters.length > 0 || rooms.room?.phase === 'playing');
+  /**
+   * The only places the town's loading is visible. Needed now (a round is starting, offline play): the loader card,
+   * with the measured download and then the steps. Not needed yet: a small pill, and only when it has taken a moment, so
+   * a warm visit shows nothing at all. Nothing while the welcome screen and the lobby are usable and the town is done.
+   */
+  refreshTownUi = () => {
+    if (townFailed) return; // the error card stays; a room update must not turn it back into a progress card
+    if (worldReady || !townProgress) {
+      if (loaderUp) hud.hideLoader();
+      loaderUp = false;
+      hud.setTownChip(null);
+      return;
+    }
+    if (townNeeded()) {
+      hud.setTownChip(null);
+      if (!loaderUp) hud.showLoader(hud.townText(townProgress));
+      loaderUp = true;
+      hud.setProgress(townProgress);
+    } else {
+      if (loaderUp) hud.hideLoader();
+      loaderUp = false;
+      hud.setTownChip(performance.now() - townLoadStartedAt > 1200 ? hud.townText(townProgress) : null);
+    }
+  };
+
+  /** Loads the town file and builds its collisions (sliced into short tasks, see Town.ts). */
+  const loadTownInBackground = async (): Promise<Town> => {
+    townLoadStartedAt = performance.now();
+    let lastPaint = 0;
+    const timer = window.setInterval(refreshTownUi, 400); // the chip appears after 1.2 s even if no bytes arrive
+    const report = (p: LoadProgress) => {
+      townProgress = p;
+      const t = performance.now();
+      if (p.stage !== 'download' || t - lastPaint > 120) {
+        lastPaint = t;
+        refreshTownUi();
+      }
+      if (p.stage === 'parse') mark('town-downloaded');
+    };
+    onTownBytes = report;
+    try {
+      const { buffer, url } = await townBytes;
+      const loaded = await buildTown(buffer, report, ctx.renderer, { uncompressedTextures: software });
+      mapUrl = url;
+      console.info('[Aliens vs. Zombies] map', url, loaded.stats);
+      mark('town-built');
+      return loaded;
+    } finally {
+      window.clearInterval(timer);
+    }
+  };
+
+  /**
+   * Everything that needs the town, in the order the page used to build it: the player's collisions, the remote players'
+   * ground, the decorations, the lit windows, the supply points, the mini-map, then the shaders (compiled before the town
+   * is shown, in slices, so the first frame has no hitch). The town appears behind the welcome screen with a short fade.
+   */
+  const buildWorld = async (loaded: Town): Promise<void> => {
+    mark('world-build-start');
+    town = loaded;
+    walkCollision = town.collision;
+    walkGround = town.heightfield;
+    state.position.y = state.ground = town.spawn.y;
+    controller = new PlayerController(state, town.collision, town.heightfield, town.ceiling);
+    controller.speedRamp = POWERUPS.speed.speedRamp;
+    character.walkSpeedRef = controller.tuning.walkSpeed;
+    character.sprintSpeedRef = controller.tuning.sprintSpeed;
+    AXE_COOLDOWN = controller.tuning.swingCooldown;
+    controller.onSwing = () => {
+      const blaster = net.abilityLeft(3) > 0;
+      net.sendSwing(blaster ? flameReach() : undefined);
+      const primary = state.primary;
+      audio.swing(blaster, primary);
+      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state));
+    };
+    audio.setWorld({ surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
+    remotes.setWorld(town.heightfield, town.collision, town.ceiling);
+    flames.obstacles = town.collision; // the flame stops at walls (Phase 3.6.1)
+    christmas = new ChristmasTown(town);
+    christmas.snowmen.onSound = (kind, x, y, z, variant) => audio.snowman(kind, x, y, z, variant);
+    evening = new EveningTown(town);
+    supplies = new SnowballSupplies(town.heightfield);
+    scene.add(christmas.object, evening.object, supplies.object);
+    town.root.visible = false; // drawn once its shaders are compiled
+    scene.add(town.root);
+    await yieldToMain();
+    minimap.setWorld(buildStaticMap(town.collision, town.surfaces, { minX: town.heightfield.minX, minZ: town.heightfield.minZ, maxX: town.heightfield.maxX, maxZ: town.heightfield.maxZ }));
+    mark('world-minimap');
+    await yieldToMain();
+    // The decorations are built in short slices here (Winter Mode only), not in one task by setEnvironment below.
+    if (environment === 'christmas') await christmas.prepare();
+    mark('world-decorations');
+    // The look as the player chose it (decorations, supply points, lit windows), and the current quality's detail.
+    worldBuilt = true;
+    setEnvironment(environment, false, true);
+    setEvening(eveningOn, false, true);
+    christmas.setQuality(features);
+    setTextureAnisotropy(town.textures, Math.min(QUALITY_PRESETS[features].anisotropy, ctx.maxAnisotropy));
+    mark('world-parts-built');
+    await yieldToMain();
+
+    // Compile shaders before revealing the town to avoid a first-frame hitch.
+    follow.update(0, cameraFollow(), town.collision, town.heightfield);
+    const warm = collectibles.warmup();
+    const warmFx = new AbilityEffects();
+    warm.add(createFlameBlaster().object);
+    // Species abilities (Phase 3.16): the orb, a team marker and the effect rings and sparkles.
+    warm.add(createEnergyOrb(), Object.assign(createTeamMarker(), { visible: true }));
+    speciesFx.pulse(0, -60, 0, 0);
+    speciesFx.stomp(0, -60, 0);
+    await yieldToMain();
+    // Snowballs (Phase 3.10): the held one, the flying ones (instanced) and their puffs.
+    warm.add(new Mesh(snowballGeometry(), snowballMaterial()));
+    snowballs.mesh.count = 1;
+    snowballs.mesh.visible = snowballs.bursts.object.visible = true;
+    supplies.winter.visible = supplies.classic.visible = true;
+    supplies.highlight(0, 0);
+    // Accessory materials (Phase 3.8), so the first costumed player to appear doesn't cause a hitch:
+    // one of each species (Phase 3.12), with see-through goggles for the glass material.
+    const santa = PRESETS.find((p) => p.id === 'santa')!;
+    for (const species of ['alien', 'zombie'] as const) {
+      const w = new PlayerCharacter();
+      w.setAppearance({ ...applyPreset(DEFAULT_LOOKS[species], santa), glasses: species === 'alien' ? 'space-goggles' : 'none' });
+      w.update(state, 0);
+      warm.add(w.object);
+    }
+    scene.add(warm);
+    warmFx.warmup(scene);
+    await yieldToMain();
+    // Also the evening materials and the snowfall, so the first switch to them doesn't hitch.
+    evening.setAmount(1);
+    christmas.setEvening(1);
+    await yieldToMain();
+    snow.object.visible = true;
+    /**
+     * Compiles the scene in slices: each direct child of the scene (and each group of the town) is asked separately,
+     * with a pause between, then all are awaited together (the driver compiles in parallel). One call for the whole scene
+     * was one long task while the welcome screen is in use.
+     */
+    const compileScene = async () => {
+      const roots: Object3D[] = [];
+      for (const child of scene.children) {
+        if (child === town.root) roots.push(...child.children);
+        else roots.push(child);
+      }
+      const pending: Promise<unknown>[] = [];
+      for (const root of roots) {
+        pending.push(ctx.renderer.compileAsync(root, camera, scene));
+        await yieldToMain();
+      }
+      await Promise.all(pending);
+    };
+    await compileScene();
+    mark('world-compiled-1');
+    if (environment === 'christmas') {
+      // Also compile the classic materials, so the first switch to Classic Town doesn't hitch.
+      setEnvironment('classic', false, true);
+      evening.setAmount(1);
+      await compileScene();
+      setEnvironment('christmas', false, true);
+    }
+    mark('world-compiled-2');
+    snow.setEnabled(environment === 'christmas');
+    evening.setAmount(env.evening);
+    christmas.setEvening(env.evening);
+    scene.remove(warm, warmFx.object);
+    speciesFx.resetCounts();
+    snowballs.clear();
+    supplies.setWinter(environment === 'christmas');
+    supplies.highlight(-1, 0);
+
+    // Reveal: the town fades in behind the welcome screen; the page now has everything a round needs.
+    town.root.visible = true;
+    ctx.renderer.shadowMap.needsUpdate = true;
+    const canvas = ctx.renderer.domElement;
+    canvas.classList.add('town-arrive');
+    window.setTimeout(() => canvas.classList.remove('town-arrive'), 700);
+    worldReady = true;
+    mark('world-ready');
+    refreshTownUi();
+    const waiters = worldWaiters.splice(0);
+    net.setWorldReady(); // a round that was waiting (a held world:init) starts now
+    for (const run of waiters) run();
+    // The sounds that are not essential, now that the town is there (the idle lane; see audio/soundTiers.ts).
+    void audio.prepareRest();
+  };
+
 
   const escMenu = { el: document.getElementById('esc-menu')!, shown: false };
   /** Everyone's knockouts in the game (refreshed with the roster), for the live place. */
@@ -1221,6 +1368,26 @@ async function start(): Promise<void> {
   const BLASTER_ICON = iconSvg('flame').outerHTML;
   const timer = new Timer();
   timer.connect(document);
+  /**
+   * Phase 3.18.2B: until the town has loaded, the page is the welcome screen and the lobby over a slowly turning sky:
+   * the lights, the weather and the 3D pictures (mode cards, the character previews) are drawn; there is no player to
+   * move and no round to play yet.
+   */
+  const preWorldFrame = (dt: number, cpuStart: number) => {
+    input.look(); // drop movement made over the welcome screen
+    follow.rotate(dt * 12, 0);
+    follow.update(dt, cameraFollow(), walkCollision, walkGround);
+    const now = cpuStart / 1000;
+    if (env.update(character.object.position)) ctx.renderer.shadowMap.needsUpdate = true;
+    FX.uTime.value = now % 4096;
+    FX.uScale.value = ctx.renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    if (env.animate(dt)) FX.uEvening.value = env.evening;
+    if (snow.isEnabled) snow.update(camera, env.evening);
+    if (studio.pending) studio.process(ctx.renderer);
+    ctx.renderer.render(scene, camera);
+    welcome.renderPreview(ctx.renderer, dt);
+    lobby.renderPreview(ctx.renderer, dt);
+  };
   const frame = () => {
     requestAnimationFrame(frame);
     const cpuStart = performance.now();
@@ -1228,6 +1395,10 @@ async function start(): Promise<void> {
     const rawDt = timer.getDelta();
     const dt = Math.min(rawDt, 0.1); // avoid huge steps after tab switches
 
+    if (!worldReady) {
+      preWorldFrame(dt, cpuStart);
+      return;
+    }
     const m = input.look(); // mouse movement and touch drags
     if (!playing) {
       follow.rotate(dt * 12, 0); // welcome screen: a slow look around the town (~3°/s)
@@ -1299,7 +1470,7 @@ async function start(): Promise<void> {
     }
     speciesFx.update(dt);
     energyOrbHalo()?.color.setScalar(0.8 + 0.2 * Math.sin(now * 7));
-    follow.update(dt, cameraFollow(), town.collision, town.heightfield);
+    follow.update(dt, cameraFollow(), walkCollision, walkGround);
     collectibles.update(now, camera.position.x, camera.position.z);
     flames.update(dt, camera, ctx.renderer.domElement.height);
     flameBlasterGlow().color.setScalar(0.86 + 0.14 * Math.sin(now * 6)); // the gadgets' crystals gently pulse
@@ -1474,6 +1645,64 @@ async function start(): Promise<void> {
     }
   };
   requestAnimationFrame(frame);
+
+  // --- Start: the page is usable first (Phase 3.18.2B), the town loads behind it -----------------------------------
+  env.update(character.object.position);
+  character.update(state, 0);
+  follow.update(0, cameraFollow(), walkCollision, walkGround);
+  // The sky, the character and the weather are all there is to draw for now: compile them before the first frame.
+  await ctx.renderer.compileAsync(scene, camera);
+  welcome.show(loadNickname(), look);
+  hud.hideLoader();
+  if (software) {
+    hud.showNotice(
+      mode === 'auto' || mode === 'low'
+        ? 'Your browser is drawing 3D without the graphics card (software rendering), so graphics are reduced. ' +
+            'Enable hardware acceleration for better quality.'
+        : 'Your browser is drawing 3D without the graphics card (software rendering). ' +
+            'Choose Auto or Low graphics for smoother movement.',
+    );
+  }
+  mark('welcome-shown');
+  // From here the welcome screen takes input. The rest of the start-up happens in the background, one thing at a time.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  mark('welcome-interactive');
+  // Audio review (Phase 3.11): `?soundboard` lists every sound, track and ambience preset.
+  if (new URLSearchParams(location.search).has('soundboard')) void import('./ui/SoundBoard').then((m) => m.openSoundBoard(audio));
+  void audio.prepareEssential(); // footsteps, jump, landing, swing, the countdown, the core abilities (soundTiers.ts)
+  // The character previews' lights (the species cards, the customization stage) and the lobby's mode-card pictures: made
+  // before they are first shown (the nickname and the mode choice come first), without holding the welcome screen back.
+  void (async () => {
+    await yieldToMain();
+    await welcome.compilePreviews(ctx.renderer);
+    // Quick play (tests, development) skips the lobby: the pictures wait until it first opens.
+    if (quickplay === null) lobby.prepareArt();
+  })();
+  // The town: fetched, parsed and built in short slices while the nickname is typed and a mode is chosen.
+  let loadedTown: Town;
+  try {
+    loadedTown = await loadTownInBackground();
+  } catch (err) {
+    console.error(err);
+    if (err instanceof MissingAssetError) {
+      failTown(
+        'Town model missing',
+        `${err.message}\nDownload “Low_poly Small_town” (GLB) from Sketchfab and save it as\npublic/models/town.glb, then reload.`,
+      );
+    } else {
+      failTown('Could not load the town', String((err as Error)?.message ?? err));
+    }
+    return;
+  }
+  townProgress = { stage: 'compile', loaded: 0, total: 0 };
+  refreshTownUi();
+  try {
+    await buildWorld(loadedTown);
+  } catch (err) {
+    console.error(err);
+    failTown('Could not build the town', String((err as Error)?.message ?? err));
+    return;
+  }
 
   // Small debug surface for smoke tests and profiling from the console.
   // (`window.koreez`: the name predates the rebranding; the tests use it. `window.avz` is the same.)

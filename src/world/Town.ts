@@ -13,6 +13,9 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { CollisionWorld, type BoxCollider } from './CollisionWorld';
 import { Heightfield } from './Heightfield';
 import { SurfaceMap } from './SurfaceMap';
+import { sliceBudget, yieldToMain } from '../core/slice';
+
+export { yieldToMain };
 
 export interface ModelStats {
   fileBytes: number;
@@ -44,6 +47,8 @@ export interface Town {
 export interface LoadProgress {
   loaded: number;
   total: number;
+  /** Phase 3.18.2B: what is going on. Only `download` has a measured fraction (loaded / total); the rest are steps. */
+  stage?: 'download' | 'parse' | 'build';
 }
 
 export class MissingAssetError extends Error {}
@@ -108,10 +113,22 @@ export async function loadTownWithFallback(
   renderer: WebGLRenderer,
   opts: LoadOptions = {},
 ): Promise<{ town: Town; url: string }> {
+  const { buffer, url } = await fetchTownWithFallback(urls, onProgress);
+  return { town: await buildTown(buffer, onProgress, renderer, opts), url };
+}
+
+/**
+ * Phase 3.18.2B: the download alone, which needs no WebGL context and costs the main thread almost nothing, so the page
+ * starts it as soon as its script runs; building the town (below) waits until the welcome screen is usable.
+ */
+export async function fetchTownWithFallback(
+  urls: string[],
+  onProgress: (p: LoadProgress) => void,
+): Promise<{ buffer: ArrayBuffer; url: string }> {
   let lastError: unknown;
   for (const url of urls) {
     try {
-      return { town: await loadTown(url, onProgress, renderer, opts), url };
+      return { buffer: await fetchTownFile(url, onProgress), url };
     } catch (err) {
       console.warn(`[Aliens vs. Zombies] could not load ${url}, trying next`, err);
       lastError = err;
@@ -127,7 +144,11 @@ export async function loadTown(
   opts: LoadOptions = {},
 ): Promise<Town> {
   const t0 = performance.now();
+  return buildTown(await fetchTownFile(url, onProgress), onProgress, renderer, opts, t0);
+}
 
+/** Downloads a town file (reporting the bytes as they arrive) and checks it is a GLB. */
+export async function fetchTownFile(url: string, onProgress: (p: LoadProgress) => void): Promise<ArrayBuffer> {
   // Fetch manually so a missing file is detected even when the dev server
   // answers 404s with an HTML fallback page.
   const res = await fetch(url);
@@ -143,6 +164,19 @@ export async function loadTown(
   const buffer = await readWithProgress(res, total, onProgress);
   const magic = new TextDecoder().decode(new Uint8Array(buffer, 0, 4));
   if (magic !== 'glTF') throw new MissingAssetError(`"${url}" is not a binary glTF (GLB) file.`);
+  return buffer;
+}
+
+/** Reads the downloaded model, builds the scene and derives the collisions (in short slices, see sliceBudget). */
+export async function buildTown(
+  buffer: ArrayBuffer,
+  onProgress: (p: LoadProgress) => void,
+  renderer: WebGLRenderer,
+  opts: LoadOptions = {},
+  t0 = performance.now(),
+): Promise<Town> {
+  onProgress({ loaded: buffer.byteLength, total: buffer.byteLength, stage: 'parse' });
+  await yieldToMain(); // let the "Preparing the town…" text paint before the parse takes the thread
 
   // KTX2 (Basis Universal) textures are transcoded in workers to a GPU format the
   // device supports. The version-matched transcoder (basis_transcoder.js/.wasm) is
@@ -196,9 +230,13 @@ export async function loadTown(
   };
 
   const tmp = new Vector3();
+  const meshList: Mesh[] = [];
   root.traverse((o) => {
-    if (!(o as Mesh).isMesh) return;
-    const mesh = o as Mesh;
+    if ((o as Mesh).isMesh) meshList.push(o as Mesh);
+  });
+  onProgress({ loaded: buffer.byteLength, total: buffer.byteLength, stage: 'build' });
+  const slice = sliceBudget();
+  const processMesh = (mesh: Mesh): void => {
     meshes++;
     const geo = mesh.geometry;
     vertices += geo.attributes.position.count;
@@ -279,16 +317,25 @@ export async function loadTown(
       if (footprint && PORCH_ROOF.test(mesh.name)) addRoofTriangles(mesh, collision, tmp);
       if (full && box.max.y - box.min.y > 1.5) collision.cameraBlockers.push({ ...full, name: mesh.name });
     }
-  });
+  };
+  for (const mesh of meshList) {
+    processMesh(mesh);
+    await slice.tick();
+  }
 
   heightfield.finalize(0);
   surfaces.finalize();
+  await slice.tick();
   collision.build();
+  await slice.tick();
 
   // Ceiling grid for jumping (Phase 3.2): the lowest roof, overhang or canopy surface more
   // than CEILING_CLEARANCE above the ground, per 0.5 m node. Built once; jumps query one node.
   const ceiling = new Heightfield(heightfield.minX, heightfield.minZ, heightfield.maxX, heightfield.maxZ, 0.5, Infinity);
-  for (const m of overhead) ceiling.rasterizeCeiling(m, heightfield, CEILING_CLEARANCE);
+  for (const m of overhead) {
+    ceiling.rasterizeCeiling(m, heightfield, CEILING_CLEARANCE);
+    await slice.tick();
+  }
 
   // Static scenery: freeze local matrices so the renderer skips recomposing them.
   // (Also skipping the world-matrix traversal saved < 0.1 ms and was reverted
@@ -333,7 +380,7 @@ async function readWithProgress(
 ): Promise<ArrayBuffer> {
   if (!res.body) {
     const buf = await res.arrayBuffer();
-    onProgress({ loaded: buf.byteLength, total: buf.byteLength });
+    onProgress({ loaded: buf.byteLength, total: buf.byteLength, stage: 'download' });
     return buf;
   }
   const reader = res.body.getReader();
@@ -344,7 +391,7 @@ async function readWithProgress(
     if (done) break;
     chunks.push(value);
     loaded += value.byteLength;
-    onProgress({ loaded, total });
+    onProgress({ loaded, total, stage: 'download' });
   }
   const out = new Uint8Array(loaded);
   let off = 0;

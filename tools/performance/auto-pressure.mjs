@@ -12,6 +12,9 @@
 //     walking 60 s → the host ends the round: results 12 s → rematch, walking 45 s → emulation OFF (pressure removed):
 //     walking 120 s (recovery).
 //
+//   Session "real" (Phase 3.18.2B): the weak session's flow (welcome → lobby → round → results → rematch) on whatever GPU
+//     the machine really has, with NO emulation (the audit machine's AMD HD 5450): `--sessions real`.
+//
 //   node tools/performance/auto-pressure.mjs [--out phase-3.18.2a/auto-pressure.json] [--port 3338] [--sessions capable,weak]
 import { launchChrome, openPage, joinRoomUi, pageReady, startServer, makeRoom, walk, until, sleep, bots, save, opts, pct, r2 } from './lib.mjs';
 import { HD5450_MODEL, installGpuModel, setGpuModel, gpuModelState } from './gpu-model.mjs';
@@ -74,7 +77,7 @@ async function walker(page) {
   return async () => { stop = true; await run; };
 }
 
-async function session(name, emulate) {
+async function session(name, emulate, real = false) {
   const bs = await makeRoom(server.url, 'free-for-all', o.players - 1, { seconds: 600 });
   const page = await openPage(browser, server.url, { quality: 'auto' });
   const errors = [];
@@ -84,7 +87,7 @@ async function session(name, emulate) {
   if (emulate) { await installGpuModel(page); await setGpuModel(page, HD5450_MODEL); }
   else await installGpuModel(page); // timing only (model off), so GPU ms are recorded the same way
   await setPhase(page, 'welcome');
-  await sleep((emulate ? 15 : 10) * 1000);
+  await sleep((emulate || real ? 15 : 10) * 1000);
   await setPhase(page, 'lobby');
   await joinRoomUi(page, bs[0].room.code); await pageReady(page);
   await until(() => bs.every((b) => b.room?.members.length === o.players), 5000);
@@ -92,7 +95,7 @@ async function session(name, emulate) {
   await page.waitForFunction(() => window.koreez.round().state === 'active', null, { timeout: 60000 });
   const stopBots = walk(bs, { center: [-30, -20] });
   let stopWalk = await walker(page);
-  if (!emulate) {
+  if (!emulate && !real) {
     await setPhase(page, 'play'); await sleep(45000);
     await setPhase(page, 'spikes');
     for (let i = 0; i < 20; i++) { await page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 220); }); await sleep(1500); }
@@ -114,8 +117,7 @@ async function session(name, emulate) {
     await page.waitForFunction(() => window.koreez.round().state === 'active', null, { timeout: 60000 });
     stopWalk = await walker(page);
     await setPhase(page, 'pressure-2'); await sleep(45000);
-    await setGpuModel(page, null);
-    await setPhase(page, 'relief'); await sleep(120000);
+    if (emulate) { await setGpuModel(page, null); await setPhase(page, 'relief'); await sleep(120000); }
   }
   await stopWalk(); stopBots();
   const rec = await page.evaluate(() => ({ frames: window.__rec.frames, seconds: window.__rec.seconds }));
@@ -131,7 +133,7 @@ async function session(name, emulate) {
 }
 
 const out = { options: o, note: 'Pressure is the EMULATED weak-GPU cost model (closed loop on this GPU), not a weak GPU and not CPU throttling.', sessions: [] };
-for (const s of o.sessions.split(',')) out.sessions.push(await session(s, s === 'weak'));
+for (const s of o.sessions.split(',')) out.sessions.push(await session(s, s === 'weak', s === 'real'));
 save(o.out, out);
 for (const b of bots) b.close();
 await browser.close(); server.stop(); process.exit(0);

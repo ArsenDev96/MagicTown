@@ -1,0 +1,333 @@
+{
+  "checks": [
+    {
+      "name": "dist has exactly one .glb (the optimized town)",
+      "ok": true,
+      "detail": "town-optimized-a7a014d685ca.glb"
+    },
+    {
+      "name": "dist has no models/ folder and no original town.glb",
+      "ok": true
+    },
+    {
+      "name": "model file name carries its content hash",
+      "ok": true,
+      "detail": "town-optimized-a7a014d685ca.glb vs sha256:a7a014d685ca"
+    },
+    {
+      "name": "js: immutable, 1 year",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "css: immutable, 1 year",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "model: immutable, 1 year",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "wasm: immutable, 1 year",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "/: must revalidate (no-cache + ETag)",
+      "ok": true,
+      "detail": "no-cache W/\"ntr-mxinp10v\""
+    },
+    {
+      "name": "index: must revalidate (no-cache + ETag)",
+      "ok": true,
+      "detail": "no-cache W/\"ntr-mxinp10v\""
+    },
+    {
+      "name": "manifest: must revalidate (no-cache + ETag)",
+      "ok": true,
+      "detail": "no-cache W/\"if-mxh5hyxk\""
+    },
+    {
+      "name": "model is served as model/gltf-binary or octet-stream",
+      "ok": true,
+      "detail": "model/gltf-binary"
+    },
+    {
+      "name": "cold: model downloaded once",
+      "ok": true,
+      "detail": "1 request(s), 5954252 bytes"
+    },
+    {
+      "name": "warm: no asset requests at all (served from the browser cache)",
+      "ok": true,
+      "detail": "assets: none"
+    },
+    {
+      "name": "warm: only the HTML revalidated (304)",
+      "ok": true,
+      "detail": "html: 304"
+    },
+    {
+      "name": "warm: far fewer bytes than cold",
+      "ok": true,
+      "detail": "0 vs 6626005"
+    },
+    {
+      "name": "deploy: HTML re-downloaded (200, not stale)",
+      "ok": true,
+      "detail": "html: 200"
+    },
+    {
+      "name": "deploy: new bundle downloaded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "deploy: new model downloaded, old model not requested",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "deploy: unchanged assets (wasm, transcoder, css) not re-downloaded",
+      "ok": true,
+      "detail": "index-v2ee08ac.js:200:383774 town-optimized-aeb0c5471d1b.glb:200:5954252"
+    },
+    {
+      "name": "warm after deploy: nothing requested again",
+      "ok": true,
+      "detail": "assets: none"
+    },
+    {
+      "name": "preset low: loads town-optimized-a7a014d685ca.glb once and reaches a playable world",
+      "ok": true,
+      "detail": "5954252 bytes"
+    },
+    {
+      "name": "preset medium: loads town-optimized-a7a014d685ca.glb once and reaches a playable world",
+      "ok": true,
+      "detail": "5954252 bytes"
+    },
+    {
+      "name": "preset high: loads town-optimized-a7a014d685ca.glb once and reaches a playable world",
+      "ok": true,
+      "detail": "5954252 bytes"
+    },
+    {
+      "name": "preset auto: loads town-optimized-a7a014d685ca.glb once and reaches a playable world",
+      "ok": true,
+      "detail": "5954252 bytes"
+    }
+  ],
+  "headers": {
+    "/": {
+      "path": "/",
+      "status": 200,
+      "cache": "no-cache",
+      "etag": "W/\"ntr-mxinp10v\"",
+      "type": "text/html; charset=utf-8"
+    },
+    "index": {
+      "path": "/index.html",
+      "status": 200,
+      "cache": "no-cache",
+      "etag": "W/\"ntr-mxinp10v\"",
+      "type": "text/html; charset=utf-8"
+    },
+    "js": {
+      "path": "/assets/index-CYvHN9oi.js",
+      "status": 200,
+      "cache": "public, max-age=31536000, immutable",
+      "etag": "W/\"rxx9-mxinp10n\"",
+      "type": "text/javascript; charset=utf-8"
+    },
+    "css": {
+      "path": "/assets/index-BcLSTuFd.css",
+      "status": 200,
+      "cache": "public, max-age=31536000, immutable",
+      "etag": "W/\"1t1y-mxinp10r\"",
+      "type": "text/css; charset=utf-8"
+    },
+    "model": {
+      "path": "/assets/town-optimized-a7a014d685ca.glb",
+      "status": 200,
+      "cache": "public, max-age=31536000, immutable",
+      "etag": "W/\"3jmbw-mxinp10t\"",
+      "type": "model/gltf-binary"
+    },
+    "wasm": {
+      "path": "/assets/basis_transcoder-VXdx5NbI.wasm",
+      "status": 200,
+      "cache": "public, max-age=31536000, immutable",
+      "etag": "W/\"baw5-mxinp10q\"",
+      "type": "application/wasm"
+    },
+    "manifest": {
+      "path": "/manifest.json",
+      "status": 200,
+      "cache": "no-cache",
+      "etag": "W/\"if-mxh5hyxk\"",
+      "type": "application/json"
+    }
+  },
+  "loads": {
+    "cold": {
+      "requests": 6,
+      "bytes": 6626005,
+      "html": [
+        200
+      ],
+      "assets": [
+        "index-CYvHN9oi.js:200:383755",
+        "index-BcLSTuFd.css:200:17619",
+        "town-optimized-a7a014d685ca.glb:200:5954252",
+        "basis_transcoder-VXdx5NbI.wasm:200:247619",
+        "basis_transcoder-o4Hde_L7.js:200:15169"
+      ],
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "warm": {
+      "requests": 1,
+      "bytes": 0,
+      "html": [
+        304
+      ],
+      "assets": [],
+      "modelRequests": 0,
+      "modelBytes": 0
+    },
+    "after-deploy": {
+      "requests": 3,
+      "bytes": 6345615,
+      "html": [
+        200
+      ],
+      "assets": [
+        "index-v2ee08ac.js:200:383774",
+        "town-optimized-aeb0c5471d1b.glb:200:5954252"
+      ],
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "warm-after-deploy": {
+      "requests": 1,
+      "bytes": 0,
+      "html": [
+        304
+      ],
+      "assets": [],
+      "modelRequests": 0,
+      "modelBytes": 0
+    },
+    "preset-low": {
+      "requests": 6,
+      "bytes": 6626005,
+      "html": [
+        200
+      ],
+      "assets": [
+        "index-CYvHN9oi.js:200:383755",
+        "index-BcLSTuFd.css:200:17619",
+        "town-optimized-a7a014d685ca.glb:200:5954252",
+        "basis_transcoder-o4Hde_L7.js:200:15169",
+        "basis_transcoder-VXdx5NbI.wasm:200:247619"
+      ],
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "preset-medium": {
+      "requests": 6,
+      "bytes": 6626005,
+      "html": [
+        200
+      ],
+      "assets": [
+        "index-CYvHN9oi.js:200:383755",
+        "index-BcLSTuFd.css:200:17619",
+        "town-optimized-a7a014d685ca.glb:200:5954252",
+        "basis_transcoder-o4Hde_L7.js:200:15169",
+        "basis_transcoder-VXdx5NbI.wasm:200:247619"
+      ],
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "preset-high": {
+      "requests": 6,
+      "bytes": 6626005,
+      "html": [
+        200
+      ],
+      "assets": [
+        "index-CYvHN9oi.js:200:383755",
+        "index-BcLSTuFd.css:200:17619",
+        "town-optimized-a7a014d685ca.glb:200:5954252",
+        "basis_transcoder-o4Hde_L7.js:200:15169",
+        "basis_transcoder-VXdx5NbI.wasm:200:247619"
+      ],
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "preset-auto": {
+      "requests": 6,
+      "bytes": 6626005,
+      "html": [
+        200
+      ],
+      "assets": [
+        "index-CYvHN9oi.js:200:383755",
+        "index-BcLSTuFd.css:200:17619",
+        "town-optimized-a7a014d685ca.glb:200:5954252",
+        "basis_transcoder-o4Hde_L7.js:200:15169",
+        "basis_transcoder-VXdx5NbI.wasm:200:247619"
+      ],
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    }
+  },
+  "dist": {
+    "files": [
+      "analysis-Cm-o_sXp.js",
+      "basis_transcoder-o4Hde_L7.js",
+      "basis_transcoder-VXdx5NbI.wasm",
+      "index-BcLSTuFd.css",
+      "index-CYvHN9oi.js",
+      "SoundBoard-D3ekI0iV.js",
+      "town-optimized-a7a014d685ca.glb"
+    ],
+    "glb": "town-optimized-a7a014d685ca.glb"
+  },
+  "deploy2": {
+    "glb": "town-optimized-aeb0c5471d1b.glb",
+    "js": "index-v2ee08ac.js",
+    "oldGlb": "town-optimized-a7a014d685ca.glb",
+    "oldJs": "index-CYvHN9oi.js"
+  },
+  "presets": {
+    "low": {
+      "model": "town-optimized-a7a014d685ca.glb",
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "medium": {
+      "model": "town-optimized-a7a014d685ca.glb",
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "high": {
+      "model": "town-optimized-a7a014d685ca.glb",
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    },
+    "auto": {
+      "model": "town-optimized-a7a014d685ca.glb",
+      "modelRequests": 1,
+      "modelBytes": 5954252
+    }
+  },
+  "summary": {
+    "passed": 24,
+    "failed": 0
+  }
+}

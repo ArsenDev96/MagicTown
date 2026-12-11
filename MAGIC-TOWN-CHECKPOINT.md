@@ -1709,3 +1709,14 @@ Checked before the Phase 3.11 commit:
   `audio`), the two screenshot tools and the helper `tools/tests/chrome.mjs` are tracked.
   The latest results, including the six failing checks, are in section 13. The benchmarks
   were not run again for this checkpoint; section 14 has the Phase 3.11 figures.
+
+## 19g. Phase 3.18.2B (loading, asset caching, audio start-up)
+
+Base `b78f17e` (3.18.2A), **uncommitted**. Report: `docs/performance/PERFORMANCE-AUDIT.md` section 14. Results: `docs/performance/results/phase-3.18.2b/` (`summary.json`). Do not commit the untracked `docs/performance/results/.probe-*.jsonl` files (temporary server probes).
+
+- **Loading.** `main.ts` no longer awaits the town: the model download starts at the top of `start()`; `Town.ts` is split into `fetchTownWithFallback` and `buildTown` (sliced with `core/slice.ts`); `buildWorld` assembles the world when it is ready (decorations via `ChristmasTown.prepare()`, shaders compiled in slices). `Multiplayer.gated()` holds the 21 game-world events until `setWorldReady()`; `RemotePlayers.setWorld`; `Hud` town chip and loader progress; `GameAudio.setWorld`.
+- **Caching and build.** `vite.config.ts` `townAssets()` plugin and `virtual:town-assets` (hashed model URL; removes `dist/models`); server code unchanged (`/assets/*` immutable, the rest `no-cache` + ETag).
+- **Audio.** `audio/soundTiers.ts`, priority queue with `fx` and `bed` lanes in `AudioEngine`, `GameAudio.prepareEssential/prepareRest`.
+- **Results (cold; before → after).** Nickname entry 2129 → 415 ms (loopback), 3575 → 516 (broadband), 8693 → 1087 (9 Mbit); first playable 7666 → 6862, 9166 → 6291, 14348 → 11477 ms; bytes before nickname 6.63 → 0.41 MB; longest task to first playable 979 → 230 ms; build 25.0 → 8.2 MB. The first cold sample of each series is slower in both builds (reported, not excluded). Real HD 5450, Auto: about 52 fps (p95 34.7 ms) at 1088×612 with Low effects, against 32–37 fps before.
+- **Tests.** `tsc` and build clean; lobby, rounds 149, team-mode 153, infection, audio 72, movement-audio 47 (one flaky timing check in one of three runs), adaptive 47 and 36, minimap 153, `cache.mjs` 24/24, offline exploration. Pre-existing failures identical on `b78f17e`: `display.mjs` 5 compact-landscape checks, `mobile.mjs` 1 portrait-lobby check, `results.mjs` UI part 2 timeout.
+- **Limitations.** Physical phones, Safari and Firefox not measured; a 9 Mbit visitor still waits 8.4 s for the model (usable page at 1.1 s) and may join a running round late (existing path); a stale tab may 404 on an old lazy chunk after a deployment; `D:\town-baseline-dist` is a leftover outside the project that safety controls refused to delete. No further code splitting (about 3 % of the bundle would move, a few ms).

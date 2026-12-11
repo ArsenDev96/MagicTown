@@ -1,6 +1,7 @@
 import type { AudioSettings } from './audioSettings';
 import { SOUNDS, type SoundDef, type SoundId } from './sounds';
 import { normalizeAll, rng, renderOffline } from './synth';
+import { soundTier, type SoundTier } from './soundTiers';
 
 /**
  * Central audio manager (Phase 3.11), on the browser's Web Audio API; no audio library.
@@ -111,7 +112,6 @@ export class AudioEngine {
   /** Decoded audio files by URL (optional assets: public/audio/...). */
   private readonly files = new Map<string, Promise<AudioBuffer>>();
   private fileFetches = 0;
-  private queue: Promise<unknown> = Promise.resolve();
   private readonly lastVariant = new Map<SoundId, number>();
   private readonly jitter = rng(99);
   /** Long-running sources (music, ambience beds), registered by their owners for the stats. */
@@ -120,7 +120,7 @@ export class AudioEngine {
   /** Listener: the local character (x, y, z) and the camera's right vector on the ground (rx, rz). */
   private readonly ear = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
 
-  readonly stats = { started: 0, finished: 0, culled: 0, limited: 0, stolen: 0, notReady: 0, dropped: 0, peakVoices: 0, renderMs: 0 };
+  readonly stats = { started: 0, finished: 0, culled: 0, limited: 0, stolen: 0, notReady: 0, dropped: 0, peakVoices: 0, renderMs: 0, buildMs: 0 };
   /** Every sound started (id → count), and the last few with where they were heard (tests, debug). */
   readonly played = new Map<string, number>();
   readonly recent: { id: string; t: number; gain: number; pan: number; positional: boolean; local: boolean; dist: number }[] = [];
@@ -308,7 +308,7 @@ export class AudioEngine {
     const bufs = this.buffers.get(id);
     if (!bufs) {
       this.stats.notReady++;
-      void this.prepare(id);
+      void this.prepare(id, 0); // needed now: to the front of the queue
       return false;
     }
     let gain = def.gain * (o.gain ?? 1) * (1 + (this.jitter() - 0.5) * 2 * def.vary);
@@ -485,42 +485,62 @@ export class AudioEngine {
     for (const v of this.voices) if (v.follow) this.stop(v);
   }
 
-  /** Renders a sound's variants, or loads its files (once; cached). Queued behind other renders. */
-  prepare(id: SoundId): Promise<AudioBuffer[]> {
+  /**
+   * Renders a sound's variants, or loads its files (once; cached). Queued by tier (soundTiers.ts); asking for a sound
+   * that is already queued at a later tier moves it forward.
+   */
+  prepare(id: SoundId, tier: SoundTier = soundTier(id)): Promise<AudioBuffer[]> {
     const have = this.buffers.get(id);
     if (have) return Promise.resolve(have);
     let p = this.rendering.get(id);
-    if (!p) {
-      const def: SoundDef = SOUNDS[id];
-      p = this.enqueue(async () => {
-        if (def.files?.length) {
-          try {
-            const files = await Promise.all(def.files.map((url) => this.loadFile(url)));
-            this.buffers.set(id, files);
-            return files;
-          } catch (err) {
-            console.warn('[Aliens vs. Zombies] audio file unavailable, using the generated sound', id, err);
-          }
-        }
-        const out: AudioBuffer[] = [];
-        for (let v = 0; v < def.variants; v++) {
-          const r = rng(hash(id) + v * 7919);
-          const t0 = performance.now();
-          out.push(await renderOffline(def.duration, def.rate ?? SFX_RATE, 1, (ctx, dest) => def.render(ctx, dest, v, r), 0));
-          this.stats.renderMs += performance.now() - t0;
-        }
-        // Levelled together: the loudest variant peaks at 0.9, the others keep their differences.
-        normalizeAll(out, 0.9);
-        this.buffers.set(id, out);
-        return out;
-      });
-      this.rendering.set(id, p);
-      p.catch((err) => {
-        console.warn('[Aliens vs. Zombies] could not render sound', id, err);
-        this.rendering.delete(id);
-      });
+    if (p) {
+      this.promote(id, tier);
+      return p;
     }
+    const def: SoundDef = SOUNDS[id];
+    p = this.enqueue(async () => {
+      if (def.files?.length) {
+        try {
+          const files = await Promise.all(def.files.map((url) => this.loadFile(url)));
+          this.buffers.set(id, files);
+          return files;
+        } catch (err) {
+          console.warn('[Aliens vs. Zombies] audio file unavailable, using the generated sound', id, err);
+        }
+      }
+      const out: AudioBuffer[] = [];
+      for (let v = 0; v < def.variants; v++) {
+        const r = rng(hash(id) + v * 7919);
+        const t0 = performance.now();
+        out.push(await renderOffline(def.duration, def.rate ?? SFX_RATE, 1, (ctx, dest) => {
+          const t1 = performance.now();
+          def.render(ctx, dest, v, r);
+          this.stats.buildMs += performance.now() - t1; // the part that runs on the main thread
+        }, 0));
+        this.stats.renderMs += performance.now() - t0;
+        // One variant at a time with a breath between them: a sound with several variants is never one long task.
+        if (v + 1 < def.variants) await this.breathe(tier);
+      }
+      // Levelled together: the loudest variant peaks at 0.9, the others keep their differences.
+      const t2 = performance.now();
+      normalizeAll(out, 0.9);
+      this.stats.buildMs += performance.now() - t2;
+      this.buffers.set(id, out);
+      return out;
+    }, tier, id);
+    this.rendering.set(id, p);
+    p.catch((err) => {
+      console.warn('[Aliens vs. Zombies] could not render sound', id, err);
+      this.rendering.delete(id);
+    });
     return p;
+  }
+
+  /** Prepares every sound planned for `maxTier` or earlier (see soundTiers.ts); resolves when they are all cached. */
+  prepareTier(maxTier: Exclude<SoundTier, 0>): Promise<unknown> {
+    if (this.state === 'failed' || typeof OfflineAudioContext === 'undefined') return Promise.resolve();
+    const ids = (Object.keys(SOUNDS) as SoundId[]).filter((id) => soundTier(id) <= maxTier);
+    return Promise.all(ids.map((id) => this.prepare(id).catch(() => null)));
   }
 
   /** Renders every effect in the background (footsteps first). Safe to call before audio is unlocked. */
@@ -530,11 +550,57 @@ export class AudioEngine {
     return Promise.all(ids.map((id) => this.prepare(id).catch(() => null)));
   }
 
-  /** Runs `job` after the previous render job (one at a time keeps weak CPUs responsive). */
-  enqueue<T>(job: () => Promise<T>): Promise<T> {
-    const p = this.queue.then(job, job);
-    this.queue = p.catch(() => undefined);
-    return p;
+  /**
+   * Two lanes, each running one job at a time: `fx` (the sound effects, by tier) and `bed` (the music tracks and
+   * ambience beds: a few long renders that must not hold up the effects, nor be held up by them).
+   */
+  private readonly lanes: Record<'fx' | 'bed', { jobs: { tier: number; seq: number; id: SoundId | null; run: () => Promise<unknown> }[]; busy: boolean }> = {
+    fx: { jobs: [], busy: false },
+    bed: { jobs: [], busy: false },
+  };
+  private jobSeq = 0;
+
+  /**
+   * Runs `job` when its turn comes: one job at a time per lane (weak CPUs stay responsive), the most urgent tier
+   * first, and a pause between jobs (an idle moment, or a macrotask for the urgent ones) so input and rendering are
+   * never starved.
+   */
+  enqueue<T>(job: () => Promise<T>, tier: SoundTier = 2, id: SoundId | null = null, lane: 'fx' | 'bed' = 'fx'): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.lanes[lane].jobs.push({ tier, seq: this.jobSeq++, id, run: () => job().then(resolve, reject) });
+      void this.pump(lane);
+    });
+  }
+
+  private promote(id: SoundId, tier: SoundTier): void {
+    const j = this.lanes.fx.jobs.find((x) => x.id === id);
+    if (j && tier < j.tier) j.tier = tier;
+  }
+
+  private async pump(name: 'fx' | 'bed'): Promise<void> {
+    const lane = this.lanes[name];
+    if (lane.busy) return;
+    lane.busy = true;
+    try {
+      while (lane.jobs.length) {
+        let best = 0;
+        for (let i = 1; i < lane.jobs.length; i++) {
+          const a = lane.jobs[i], b = lane.jobs[best];
+          if (a.tier < b.tier || (a.tier === b.tier && a.seq < b.seq)) best = i;
+        }
+        const [job] = lane.jobs.splice(best, 1);
+        await job.run().catch(() => undefined);
+        await this.breathe(job.tier);
+      }
+    } finally {
+      lane.busy = false;
+    }
+  }
+
+  /** A pause between jobs: a macrotask for urgent tiers, an idle period (at most ~120 ms away) for the rest. */
+  private breathe(tier: number): Promise<void> {
+    if (tier <= 1 || typeof requestIdleCallback === 'undefined') return new Promise((r) => setTimeout(r, 0));
+    return new Promise((r) => requestIdleCallback(() => r(), { timeout: 120 }));
   }
 
   /**
