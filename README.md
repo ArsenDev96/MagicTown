@@ -27,7 +27,7 @@ databases or accounts.
 
 ## Deploying
 
-Public deployment (Vercel frontend plus a Node WebSocket server on a free host) is described in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); environment variables are in `.env.example`.
+Public deployment (one free Render web service serving the page and the game server from one origin) is described in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); environment variables are in `.env.example`.
 
 ## Run
 

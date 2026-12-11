@@ -55,11 +55,24 @@ const PRODUCTION = process.env.NODE_ENV === 'production';
 const SOLO_TESTING = PRODUCTION ? false : process.env.SOLO_TESTING ? process.env.SOLO_TESTING === '1' : DEV;
 if (PRODUCTION && (process.env.SOLO_TESTING === '1' || Number(process.env.DEV_BOTS) > 0)) console.warn('[mp] NODE_ENV=production: SOLO_TESTING and DEV_BOTS are ignored');
 /**
- * Browser origins allowed to connect (ALLOWED_ORIGINS, comma-separated, e.g. "https://magictown.vercel.app"). Empty = any
- * origin (development, and a server that also serves the page itself). Checked on every handshake, WebSocket included.
+ * Browser origins allowed to connect (ALLOWED_ORIGINS, comma-separated, e.g. "https://magictown.vercel.app"). Empty = same origin only in
+ * production (the server serves the page itself), any origin in development. Checked on every handshake, WebSocket included.
  */
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
-const originAllowed = (origin: string | undefined): boolean => !origin || ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes(origin.replace(/\/+$/, ''));
+/**
+ * A page served by this very server is always same-origin (its Origin host equals the request's Host header). In production
+ * with ALLOWED_ORIGINS empty that is the only thing allowed; in development an empty list means any origin.
+ */
+const originAllowed = (origin: string | undefined, host?: string): boolean => {
+  if (!origin) return true; // non-browser clients send no Origin
+  if (ALLOWED_ORIGINS.includes(origin.replace(/\/+$/, ''))) return true;
+  try {
+    if (host && new URL(origin).host === host) return true;
+  } catch {
+    return false;
+  }
+  return ALLOWED_ORIGINS.length === 0 && !PRODUCTION;
+};
 /** Development and tests: zombie bots per round (0 in the normal game; ignored unless solo testing is on). */
 const DEV_BOTS = SOLO_TESTING ? Math.min(BOT_TUNING.maxBots, Math.max(0, Math.floor(Number(process.env.DEV_BOTS)) || 0)) : 0;
 // The bots' code and navigation tables (about 10 MB) load only when bots are on, never in the normal game.
@@ -195,7 +208,7 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(http, {
   // Cross-origin pages (the static frontend on another host): only the allowed origins, for polling (CORS) and WebSocket alike.
   cors: ALLOWED_ORIGINS.length ? { origin: ALLOWED_ORIGINS } : undefined,
   allowRequest: (req, callback) => {
-    const ok = originAllowed(req.headers.origin);
+    const ok = originAllowed(req.headers.origin, req.headers.host);
     callback(ok ? null : 'origin not allowed', ok);
   },
   // Detect vanished clients within ~15 s (defaults: 25 s + 20 s).
@@ -350,7 +363,7 @@ http.listen(PORT, HOST, () => {
     console.log(`[mp] multiplayer server (dev) on http://${HOST}:${PORT}/socket.io`);
     return;
   }
-  console.log(`[mp] origins: ${ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS.join(', ') : 'any (set ALLOWED_ORIGINS when the page is hosted elsewhere)'}`);
+  console.log(`[mp] origins: ${ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS.join(', ') : (PRODUCTION ? 'same origin only (set ALLOWED_ORIGINS when the page is hosted elsewhere)' : 'any (development)')}`);
   console.log(`Aliens vs. Zombies on http://localhost:${PORT}/`);
   if (HOST === '0.0.0.0' || HOST === '::') {
     for (const list of Object.values(networkInterfaces())) {

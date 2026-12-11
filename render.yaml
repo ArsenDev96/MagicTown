@@ -1,10 +1,12 @@
-# Render Blueprint: the multiplayer server only (the page is on Vercel, see vercel.json and docs/DEPLOYMENT.md).
+# Render Blueprint: the whole game (page + multiplayer server) as ONE free web service, one origin.
+# `npm start` serves dist/ and Socket.IO (/socket.io) from the same port; see docs/DEPLOYMENT.md.
+# (vercel.json is kept for a possible split deployment with the page on Vercel.)
 services:
   - type: web
-    name: magictown-server
+    name: magictown
     runtime: node
     plan: free
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /health
     autoDeploy: false
@@ -13,5 +15,8 @@ services:
         value: 22.18.0
       - key: NODE_ENV
         value: production
-      - key: ALLOWED_ORIGINS
-        sync: false # set to your Vercel URL, e.g. https://magictown.vercel.app
+      # NODE_ENV=production makes `npm ci` skip devDependencies (vite, typescript), which the build needs.
+      - key: NPM_CONFIG_INCLUDE
+        value: dev
+      # VITE_SERVER_URL is deliberately NOT set: the page connects to its own origin.
+      # ALLOWED_ORIGINS is not needed either: in production an empty list means same origin only.
