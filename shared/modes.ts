@@ -32,8 +32,8 @@ export interface ModeRules {
   species: 'player' | 'team';
   /** Whether team mates can tag each other (meaningless without teams). */
   friendlyTagging: boolean;
-  /** What is scored: knockouts per player; team totals plus individual knockouts; energy cells (Survival). */
-  scoring: 'individual' | 'team-and-individual' | 'cells';
+  /** What is scored: knockouts per player; team totals plus individual knockouts; zombies defeated (Survival, Phase 3.19.3). */
+  scoring: 'individual' | 'team-and-individual' | 'zombies';
   /** Where players (re)appear: the shared spawn points, or each team on its own side. */
   spawns: 'shared' | 'team-sides';
   /** How a round is won: `most-knockouts` (Phase 3.15: the highest score wins, ties share first place), `team-knockouts` (Phase 3.16: the higher team total wins, equal totals are a draw), `waves` (Survival: the last wave cleared). */
@@ -120,7 +120,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     id: 'survival',
     name: 'Survival',
     tagline: 'Team up against the horde.',
-    description: `Everyone is an alien; the zombies are computer-controlled. Collect the energy cells in each of ${SURVIVAL.waves} waves without being tagged. Play alone or with friends.`,
+    description: `Everyone is an alien; the zombies are computer-controlled. Defeat every zombie in each of ${SURVIVAL.waves} waves and stay on your feet. Play alone or with friends.`,
     available: true,
     players: { min: 1, max: 16, default: 4 },
     roundSeconds: 0,
@@ -130,7 +130,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
       teams: 'survival',
       species: 'team',
       friendlyTagging: false,
-      scoring: 'cells',
+      scoring: 'zombies',
       spawns: 'shared',
       victory: 'waves',
       results: 'waves',

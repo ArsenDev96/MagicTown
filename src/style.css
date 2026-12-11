@@ -2194,7 +2194,7 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   .rs-award-pop.in, .results[data-view='celebrate'] .rs-title { animation: none; }
 }
 
-/* --- Survival (Phase 3.19.1): panel, banner, eliminated line, arrow to the nearest energy cell --- */
+/* --- Survival (Phase 3.19.1; combat and health since Phase 3.19.3): panel, banner, eliminated line, health bar, hurt flash --- */
 .sv-panel {
   top: 104px;
   left: 50%;
@@ -2212,7 +2212,7 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 .sv-bar { height: 6px; margin-top: 5px; border-radius: 999px; background: rgba(42, 33, 64, 0.14); overflow: hidden; }
 .sv-bar i { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #4fd88e, #b6f070); transition: width 0.35s ease; }
 .sv-panel.done .sv-wave { color: #1f8a57; }
-.sv-panel.danger .sv-alive, .sv-panel.danger .sv-stat:last-child b { color: #d6362f; }
+.sv-panel.danger .sv-alive { color: #d6362f; }
 #app.survival .feed { top: 190px; }
 #app.survival .abilities-hint { display: none; }
 .sv-banner {
@@ -2244,28 +2244,52 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   text-align: center;
   pointer-events: none;
 }
-.sv-arrow {
+/* Health: a bar above the bottom HUD, red when low; it shakes when hit and glows green when healed. */
+.sv-health {
   position: absolute;
   z-index: 2;
   left: 50%;
-  bottom: 118px;
+  bottom: 96px;
   transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
   align-items: center;
-  color: #eafff2;
-  text-shadow: 0 1px 6px rgba(10, 60, 30, 0.8);
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 2px 10px rgba(30, 14, 60, 0.25);
+  color: #3b2d63;
+  font-weight: 800;
   pointer-events: none;
 }
-.sv-arrow-ico { font-size: 34px; line-height: 1; color: #6dffb0; filter: drop-shadow(0 0 6px rgba(40, 200, 120, 0.7)); }
-.sv-arrow-text { font-size: 13px; font-weight: 800; }
+.sv-health-ico { font-size: 16px; line-height: 1; }
+.sv-health-bar { width: 180px; height: 12px; border-radius: 999px; background: rgba(42, 33, 64, 0.16); overflow: hidden; }
+.sv-health-bar i { display: block; height: 100%; width: 100%; border-radius: 999px; background: linear-gradient(90deg, #3fd37a, #8ef05f); transition: width 0.25s ease; }
+.sv-health-text { min-width: 64px; font-variant-numeric: tabular-nums; font-size: 14px; text-align: right; }
+.sv-health.low .sv-health-bar i { background: linear-gradient(90deg, #e2463c, #ff8a4c); }
+.sv-health.low .sv-health-text { color: #d6362f; }
+.sv-health.out { opacity: 0.55; }
+.sv-health.hit { animation: sv-shake 0.32s ease; }
+.sv-health.healed { animation: sv-heal 0.9s ease; }
+@keyframes sv-shake { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 6px)); } 75% { transform: translateX(calc(-50% + 6px)); } }
+@keyframes sv-heal { 0% { box-shadow: 0 0 0 0 rgba(63, 211, 122, 0.9); } 100% { box-shadow: 0 0 0 18px rgba(63, 211, 122, 0); } }
+.sv-hurt {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(220, 30, 30, 0) 55%, rgba(220, 30, 30, 0.42) 100%);
+  opacity: 0;
+}
+.sv-hurt.on { animation: sv-hurt 0.45s ease-out; }
+@keyframes sv-hurt { from { opacity: 1; } to { opacity: 0; } }
 @media (max-width: 720px) {
   .sv-panel { top: 52px; min-width: 0; padding: 4px 10px 6px; }
   .sv-wave { font-size: 13px; }
   .sv-stats { gap: 10px; font-size: 13px; }
   #app.survival .feed { top: 118px; }
   .sv-banner-title { font-size: 32px; }
-  .sv-arrow { bottom: 150px; }
+  .sv-health { bottom: 150px; }
+  .sv-health-bar { width: 120px; }
 }
-@media (prefers-reduced-motion: reduce) { .sv-banner.pop { animation: none; } .sv-bar i { transition: none; } }
-#app.survival #help-primary { display: none; }
+@media (prefers-reduced-motion: reduce) { .sv-banner.pop, .sv-health.hit, .sv-health.healed, .sv-hurt.on { animation: none; } .sv-bar i, .sv-health-bar i { transition: none; } }

@@ -42,7 +42,6 @@ import { SpeciesFx } from './fx/SpeciesFx';
 import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
 import { Multiplayer } from './net/Multiplayer';
 import { BotCrowd } from './net/BotCrowd';
-import { SurvivalCells } from './fx/SurvivalCells';
 import { SurvivalHud } from './ui/SurvivalHud';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
@@ -434,6 +433,7 @@ async function start(): Promise<void> {
   let frameNow = 0;
   const snowballs = new Snowballs(floorAt, (owner, visit) => {
     remotes.forEachTarget(owner, frameNow, visit);
+    if (net.survival) bots.forEachTarget(visit); // Survival (Phase 3.19.3): snowballs are for the zombies
     // The local player, if a remote snowball can tag us right now.
     const g = net.game;
     if (owner !== meId() && playing && !g.down && g.protectUntil <= frameNow && net.abilityLeft(2, frameNow) <= 0) {
@@ -548,10 +548,10 @@ async function start(): Promise<void> {
   const remotes = new RemotePlayers(scene, stubGround, stubCollision, document.getElementById('labels')!); // the town's ground comes with buildWorld
   // Zombie bots (Phase 3.18.3A): drawn from the server's snapshots; none in the normal game.
   const bots = new BotCrowd(scene, stubGround);
-  // Survival (Phase 3.19.1): the energy cells in the town and the match HUD; both empty outside a Survival game.
-  const survivalCells = new SurvivalCells(scene);
+  // Survival (Phase 3.19.1): the match HUD (Phase 3.19.3: health, zombies left); empty outside a Survival game.
   const survivalHud = new SurvivalHud(app);
-  const cameraDir = new Vector3();
+  /** Our zombie defeats in this Survival match (our score line). */
+  const myDefeats = () => net.me?.ko ?? 0;
   let scoreVersion = -1;
   let scoreboardShown = false;
   let scoreboardVersion = -1;
@@ -711,6 +711,11 @@ async function start(): Promise<void> {
       const p = victim === me ? state.position : remotes.positionOf(victim);
       if (p) stars.play(p.x, p.y, p.z, t);
       audio.knockout(p, victim === me, by === me);
+      // Survival (Phase 3.19.3): a player whose health ran out is down until the wave is cleared.
+      if (net.survival) {
+        hud.feed(victim === me ? 'You are down! Your team must clear the wave.' : `${nameOf(victim)} is down!`, victim === me);
+        return;
+      }
       // Phase 3.10: a knockout right after a snowball hit on the same player was that snowball.
       const ball = net.lastSnowHit.victim === victim && t - net.lastSnowHit.at < 1;
       const text = ball
@@ -739,21 +744,42 @@ async function start(): Promise<void> {
       bots.apply(msg, performance.now() / 1000);
     },
     onBotsReset: () => bots.clear(),
-    // Survival: the server's match state. The cells in the town follow it; a pickup is heard and announced; a wave starting or ending has its cue.
+    // Survival: the server's match state (the HUD follows it); a wave starting or ending has its cue.
     onSurvival: (s, prev, init) => {
       const t = performance.now() / 1000;
       survivalHud.set(s, t);
-      const at = s?.took && !init ? prev?.cells.find((c) => c[0] === s.took![0]) : undefined;
-      survivalCells.set(s?.cells ?? [], !!s && !init);
       if (!s || init) return;
-      if (s.took && at) {
-        const mine = s.took[1] === net.you?.id;
-        audio.powerup('shield', null, mine, { x: at[1], y: town.heightfield.sample(at[1], at[2]) + 1, z: at[2] });
-        hud.feed(mine ? `You collected an energy cell (${s.got}/${s.need})` : `${nameOf(s.took[1])} collected an energy cell (${s.got}/${s.need})`, mine);
-      }
       if (s.phase === 'wave' && s.wave > 0 && s.wave !== prev?.wave) audio.round('go');
       else if (s.phase === 'intermission' && prev?.phase === 'wave') audio.round('victory', 'alien');
       else if (s.phase === 'defeat' && prev?.phase !== 'defeat') audio.round('end');
+    },
+    // Survival (Phase 3.19.3): health. A hit flashes red and thumps; a recovery (intermission, Full Health, returning) glows green.
+    onHealth: ([id, , , cause], mine) => {
+      const p = mine ? state.position : remotes.positionOf(id);
+      if (cause === 'hit') {
+        if (mine) {
+          survivalHud.pulse('hit');
+          if (p) audio.puff('hit', p.x, p.y + 1, p.z);
+        }
+        return;
+      }
+      if (p && cause !== 'revive') speciesFx.convert(p.x, p.y, p.z); // the green burst: health coming back
+      if (mine) survivalHud.pulse('healed'); // the bar glows (the banner already says the wave is cleared)
+    },
+    // Survival (Phase 3.19.3): a player's attack hit a zombie. It flinches; a defeated one pops in a green burst with stars.
+    onZombieHit: ([id, , , by, , defeated]) => {
+      const t = performance.now() / 1000;
+      const at = bots.hit(id, defeated === 1, t);
+      const mine = by === net.you?.id;
+      if (!at) return;
+      if (defeated) {
+        stars.play(at.x, at.y, at.z, t);
+        speciesFx.convert(at.x, at.y, at.z);
+        audio.convert(false, { x: at.x, y: at.y + 1, z: at.z });
+        if (mine) audio.knockout(null, false, true); // the scoring chime
+      } else {
+        audio.puff('hit', at.x, at.y + 1, at.z);
+      }
     },
     // Special abilities (Phase 3.16): effects and sounds for everyone; ours also moves or animates us.
     onSpecial: (m, mine) => onSpecialUsed(m, mine),
@@ -799,6 +825,13 @@ async function start(): Promise<void> {
       const spot = collectibles.list.get(id);
       miniPowerups.delete(id);
       collectibles.collect(id, performance.now() / 1000);
+      if (ability === 'health') {
+        // Survival's Full Health (Phase 3.19.3): the recovery chime; the green burst comes with player:health.
+        const mine = by === net.you?.id;
+        audio.respawn(mine ? null : spot ? { x: spot.x, y: spot.y + 1, z: spot.z } : remotes.positionOf(by), mine);
+        hud.feed(mine ? 'Full Health!' : `${nameOf(by)} got Full Health`, mine);
+        return;
+      }
       audio.powerup(ability, was, by === net.you?.id, spot ? { x: spot.x, y: spot.y, z: spot.z } : remotes.positionOf(by));
       const name = POWERUP_NAMES[ability];
       const what = was === 'mystery' ? `Mystery Box: ${name}` : name;
@@ -1252,7 +1285,6 @@ async function start(): Promise<void> {
     audio.setWorld({ surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
     remotes.setWorld(town.heightfield, town.collision, town.ceiling);
     bots.setGround(town.heightfield);
-    survivalCells.setGround(town.heightfield);
     flames.obstacles = town.collision; // the flame stops at walls (Phase 3.6.1)
     christmas = new ChristmasTown(town);
     christmas.snowmen.onSound = (kind, x, y, z, variant) => audio.snowman(kind, x, y, z, variant);
@@ -1456,7 +1488,10 @@ async function start(): Promise<void> {
     if (playing && !game.down && !waiting) {
       const p = state.position;
       const r2 = COLLECTIBLES.pickupRadius * COLLECTIBLES.pickupRadius;
+      // Survival's Full Health (Phase 3.19.3) is left lying while our health is full (the server would refuse it anyway).
+      const healthFull = net.hp === null || net.hp >= net.maxHp;
       for (const c of collectibles.list.values()) {
+        if (c.kind === 'health' && healthFull) continue;
         const dx = c.x - p.x, dz = c.z - p.z, dy = p.y - c.y;
         if (dx * dx + dz * dz < r2 && dy > -COLLECTIBLES.pickupBelow && dy < COLLECTIBLES.pickupAbove) net.collect(c.id);
       }
@@ -1467,20 +1502,8 @@ async function start(): Promise<void> {
     flames.follow(localFlame, character, state, dt, true);
     remotes.update(dt, now);
     bots.update(dt, now, camera);
-    // Survival: the cells turn and bob; the HUD's arrow points at the nearest one (relative to where the camera looks).
-    survivalCells.update(dt, now);
-    if (net.survival) {
-      const near = survivalCells.nearest(state.position.x, state.position.z);
-      let cell: { angle: number; dist: number } | null = null;
-      if (near) {
-        camera.getWorldDirection(cameraDir);
-        const fl = Math.hypot(cameraDir.x, cameraDir.z) || 1;
-        const fx = cameraDir.x / fl, fz = cameraDir.z / fl;
-        const dx = near.x - state.position.x, dz = near.z - state.position.z;
-        cell = { angle: Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz), dist: near.d };
-      }
-      survivalHud.update(now, game.down, cell);
-    }
+    // Survival: the match panel and our health bar.
+    if (net.survival) survivalHud.update(now, game.down, net.hp, net.maxHp, myDefeats());
     // Sounds (Phase 3.11): footsteps, jumps, landings, power-ups running out, moving sources,
     // ambience one-shots. Heard from the character, panned as the camera looks.
     if (!audioBroken) {
@@ -1570,6 +1593,7 @@ async function start(): Promise<void> {
       primaryLeft: abilityLeft[3] > 0 ? 0 : Math.max(0, controller.tuning.swingCooldown - state.swingTime),
       specialLeft,
       equipment: abilityLeft[3] > 0 ? 'blaster' : net.snow > 0 ? 'snowball' : null,
+      survival: !!net.survival,
     } : null);
     const cooling = inGame && specialLeft > 0;
     if (specialWasCooling && !cooling && inGame && !game.down) audio.specialReady();
@@ -1794,14 +1818,17 @@ async function start(): Promise<void> {
     /** Phase 3.18.3A: the zombie bots as drawn (empty without bots), and the crowd's counters. */
     bots: () => bots.describe(),
     botStats: () => ({ ...bots.stats, count: bots.size }),
-    /** Phase 3.19.1: Survival as the page shows it (the server's state, the cells drawn, the HUD's text, how many zombies are drawn). */
+    /** Phase 3.19.1: Survival as the page shows it (the server's state, our health and defeats, the HUD's text, how many zombies are drawn). */
     survival: () => ({
       state: net.survival,
-      cells: survivalCells.size,
+      hp: net.hp,
+      maxHp: net.maxHp,
+      defeats: myDefeats(),
       eliminated: !!net.survival && net.game.down,
       zombiesDrawn: bots.stats.animated,
       zombiesTotal: bots.size,
-      hud: Array.from(document.querySelectorAll('.sv-panel, .sv-banner, .sv-out, .sv-arrow')).map((e) => ({ cls: (e as HTMLElement).className.split(' ').find((c) => c.startsWith('sv-')) ?? '', hidden: (e as HTMLElement).hidden, text: (e as HTMLElement).innerText })),
+      healthPickups: [...collectibles.list.values()].filter((c) => c.kind === 'health').length,
+      hud: Array.from(document.querySelectorAll('.sv-panel, .sv-banner, .sv-out, .sv-health')).map((e) => ({ cls: (e as HTMLElement).className.split(' ').find((c) => c.startsWith('sv-')) ?? '', hidden: (e as HTMLElement).hidden, text: (e as HTMLElement).innerText })),
     }),
     /** Development and benchmarks: shows a made-up snapshot (a crowd in view) or forgets every bot; the server is not involved. */
     botsApply: (msg: Parameters<typeof bots.apply>[0]) => bots.apply(msg, performance.now() / 1000),

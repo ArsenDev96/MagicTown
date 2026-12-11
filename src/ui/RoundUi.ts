@@ -457,8 +457,8 @@ export class RoundUi {
     };
     const s: PlayerStats = me.stats;
     const stats: HTMLElement[] = [];
-    stats.push(chip(r.survival ? '🔋' : '🎯', r.survival ? 'Energy cells' : 'Knockouts', String(me.score), me.score === 0));
-    stats.push(chip('💫', r.survival ? 'Tagged' : 'Times out', String(me.out), me.out === 0));
+    stats.push(chip(r.survival ? '🧟' : '🎯', r.survival ? 'Zombies defeated' : 'Knockouts', String(me.score), me.score === 0));
+    stats.push(chip('💫', r.survival ? 'Times down' : 'Times out', String(me.out), me.out === 0));
     stats.push(chip('⭐', 'Power-ups', String(s.powerups), s.powerups === 0));
     stats.push(chip('🌀', 'Teleports', String(s.teleports), s.teleports === 0));
     stats.push(chip('🔰', 'Shield blocks', String(s.blocked), s.blocked === 0));
@@ -588,7 +588,7 @@ export class RoundUi {
     $('rs-board').replaceChildren(...rows);
   }
 
-  /** Survival (Phase 3.19.1): one result for everyone (the team won or lost); the board ranks the cells each player collected. */
+  /** Survival (Phase 3.19.1): one result for everyone (the team won or lost); the board ranks the zombies each player defeated (Phase 3.19.3). */
   private renderSurvivalResults(r: RoundView, sv: NonNullable<RoundView['survival']>): void {
     const room = this.room!;
     const list = r.standings ?? [];
@@ -603,7 +603,7 @@ export class RoundUi {
     you.className = 'rs-you';
     if (!me) you.textContent = 'You joined after this match ended.';
     else {
-      you.textContent = `You collected ${me.score} energy cell${me.score === 1 ? '' : 's'}${me.out ? ` and were tagged ${me.out} time${me.out === 1 ? '' : 's'}` : ''}.`;
+      you.textContent = `You defeated ${me.score} zombie${me.score === 1 ? '' : 's'}${me.out ? ` and went down ${me.out} time${me.out === 1 ? '' : 's'}` : ''}.`;
       if (sv.result === 'victory') you.classList.add('win');
     }
     $('rs-board').replaceChildren(...list.map((s) => this.row(s, room.you)));

@@ -11,6 +11,7 @@ export const POWERUP_COLORS: Record<CollectibleKind, number> = {
   shield: 0x3d9bff, // blue shield
   flame: 0xff4f1f, // red-orange flame (with a yellow-orange inner flame, FLAME_INNER_COLOR)
   mystery: 0xa05cf0, // purple box
+  health: 0x2fe36b, // green medical cross (Survival's Full Health, Phase 3.19.3)
 };
 
 export const POWERUP_NAMES: Record<CollectibleKind, string> = {
@@ -19,6 +20,7 @@ export const POWERUP_NAMES: Record<CollectibleKind, string> = {
   shield: 'Protection Shield',
   flame: 'Flame Blaster',
   mystery: 'Mystery Box',
+  health: 'Full Health',
 };
 
 /** Inner flame of the Flame Blaster icon (Phase 3.6). */
@@ -55,19 +57,29 @@ export const FLAME_INNER_POINTS: readonly Pt[] = [
   [-0.03, 0.06], [-0.13, -0.04], [-0.2, -0.17], [-0.2, -0.3], [-0.12, -0.4],
 ];
 
+/** Survival's Full Health pickup (Phase 3.19.3): a plain medical cross. */
+export const CROSS_POINTS: readonly Pt[] = [
+  [-0.16, 0.46], [0.16, 0.46], [0.16, 0.16], [0.46, 0.16], [0.46, -0.16], [0.16, -0.16],
+  [0.16, -0.46], [-0.16, -0.46], [-0.16, -0.16], [-0.46, -0.16], [-0.46, 0.16], [-0.16, 0.16],
+];
+
+/** A kind with a flat silhouette: every ability, and the Full Health cross. */
+export type IconKind = AbilityKind | 'health';
+
 /**
  * Silhouettes, about 1 unit tall and centred on the origin (y up).
  * The Mystery Box is a cube with a question mark instead (see mysteryTexture).
  */
-export const ICON_POINTS: Record<AbilityKind, readonly Pt[]> = {
+export const ICON_POINTS: Record<IconKind, readonly Pt[]> = {
   speed: [[-0.02, 0.5], [-0.24, -0.06], [-0.02, -0.06], [-0.14, -0.5], [0.26, 0.12], [0.07, 0.12], [0.24, 0.5]],
   jump: [[-0.13, -0.5], [0.13, -0.5], [0.13, 0.02], [0.33, 0.02], [0, 0.5], [-0.33, 0.02], [-0.13, 0.02]],
   shield: shieldPoints(),
   flame: FLAME_OUTER_POINTS,
+  health: CROSS_POINTS,
 };
 
 /** Inline SVG icon for the HUD (built with DOM calls; no HTML strings). */
-export function iconSvg(kind: AbilityKind): SVGSVGElement {
+export function iconSvg(kind: IconKind): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '-0.62 -0.62 1.24 1.24');
@@ -89,7 +101,7 @@ export function iconSvg(kind: AbilityKind): SVGSVGElement {
 }
 
 /** A small canvas with the icon on a soft white badge (sprites above players' heads). */
-export function iconCanvas(kind: AbilityKind, size = 64): HTMLCanvasElement {
+export function iconCanvas(kind: IconKind, size = 64): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;

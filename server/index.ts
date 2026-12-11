@@ -80,14 +80,19 @@ const DEV_BOTS = SOLO_TESTING ? Math.min(BOT_TUNING.maxBots, Math.max(0, Math.fl
 const botsCode = DEV_BOTS > 0 ? await import('./bots.ts') : null;
 const navCode = DEV_BOTS > 0 ? await import('./navigation.ts') : null;
 /**
- * Survival's balance can be overridden for tests (SURVIVAL_TUNING='{"intermissionMs":1500}'), never in production.
+ * Survival's balance can be overridden for tests (SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[2,2,2,2,2]}'), never in production.
  */
 function survivalTuning(): Partial<typeof SURVIVAL> {
   if (PRODUCTION || !process.env.SURVIVAL_TUNING) return {};
   try {
     const raw = JSON.parse(process.env.SURVIVAL_TUNING) as Record<string, unknown>;
-    const out: Record<string, number> = {};
-    for (const [k, v] of Object.entries(raw)) if (k in SURVIVAL && typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    const out: Record<string, number | number[]> = {};
+    const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    for (const [k, v] of Object.entries(raw)) {
+      if (!(k in SURVIVAL)) continue;
+      if (num(v)) out[k] = v;
+      else if (Array.isArray(v) && v.length > 0 && v.every(num)) out[k] = v; // the wave list
+    }
     return out as Partial<typeof SURVIVAL>;
   } catch {
     console.warn('[mp] SURVIVAL_TUNING is not valid JSON: ignored');

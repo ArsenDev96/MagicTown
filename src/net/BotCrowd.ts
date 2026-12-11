@@ -33,6 +33,8 @@ const DRAW_DISTANCE = 110;
 /** Beyond FAR_DETAIL (m) a bot is a small figure: its hair and clothes are hidden (five draw calls fewer); back inside NEAR_DETAIL they return. */
 const FAR_DETAIL = 30;
 const NEAR_DETAIL = 26;
+/** Survival (Phase 3.19.3): a defeated zombie finishes its pop for this long (s) before it goes. */
+const DEFEAT_SHOW = 0.34;
 
 const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
 
@@ -64,6 +66,8 @@ export class BotCrowd {
   private ground: Heightfield;
   private readonly bots = new Map<number, Bot>();
   private readonly pool: Bot[] = [];
+  /** Survival: defeated zombies finishing their pop (no longer in `bots`, so their id can return as a new zombie at once). */
+  private readonly dying: { bot: Bot; until: number }[] = [];
   private lastN = -1;
   private readonly frustum = new Frustum();
   private readonly viewProjection = new Matrix4();
@@ -94,7 +98,37 @@ export class BotCrowd {
   clear(): void {
     for (const bot of this.bots.values()) this.release(bot);
     this.bots.clear();
+    for (const d of this.dying) this.release(d.bot);
+    this.dying.length = 0;
     this.lastN = -1;
+  }
+
+  /**
+   * Survival (Phase 3.19.3): a player's attack hit zombie `id` (the server decided): it flinches with a squash-and-pop; a defeated
+   * one pops and goes (the server's Inactive that follows finds it gone). Returns where it stood, or null for a zombie not shown.
+   */
+  hit(id: number, defeated: boolean, now: number): { x: number; y: number; z: number } | null {
+    const bot = this.bots.get(id);
+    if (!bot) return null;
+    bot.character.convertPop();
+    const p = bot.state.position;
+    const at = { x: p.x, y: p.y, z: p.z };
+    if (defeated) {
+      this.bots.delete(id);
+      this.dying.push({ bot, until: now + DEFEAT_SHOW });
+    }
+    return at;
+  }
+
+  /** Where a zombie is drawn now (feet), or null. */
+  positionOf(id: number): { x: number; y: number; z: number } | null {
+    const b = this.bots.get(id);
+    return b ? b.state.position : null;
+  }
+
+  /** Survival: every zombie a snowball could hit (the drawn prediction; the server decides). */
+  forEachTarget(visit: (t: { id: number; x: number; y: number; z: number }) => void): void {
+    for (const b of this.bots.values()) visit({ id: b.id, x: b.state.position.x, y: b.state.position.y, z: b.state.position.z });
   }
 
   private release(bot: Bot): void {
@@ -169,6 +203,19 @@ export class BotCrowd {
 
   /** Advances every bot's displayed position and animation. `now` in seconds; the camera decides which bots are on screen. */
   update(dt: number, now: number, camera: PerspectiveCamera): void {
+    // Defeated zombies: standing still while their pop plays, then gone.
+    for (let i = this.dying.length - 1; i >= 0; i--) {
+      const d = this.dying[i];
+      if (now >= d.until) {
+        this.release(d.bot);
+        this.dying.splice(i, 1);
+        continue;
+      }
+      const s = d.bot.state;
+      s.velocity.x = s.velocity.z = 0;
+      s.anim = 'idle';
+      if (d.bot.shown) d.bot.character.update(s, dt);
+    }
     if (this.bots.size === 0) return;
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewProjection);

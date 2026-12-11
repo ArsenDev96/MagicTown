@@ -32,6 +32,11 @@ export interface BotHost {
   send(msg: BotsMessage): void;
   /** Survival: where a wandering bot should drift (a random player in play; `r` is a random number in [0, 1)), or null. */
   lure?(r: number): { x: number; z: number } | null;
+  /**
+   * Survival (Phase 3.19.3): a horde that knows where the players are. Bots notice players at any distance and through walls (they
+   * still find their way on the grid, within the same path budget) and never lose them to distance.
+   */
+  hunt?: boolean;
 }
 
 /** What the host may read of a bot. */
@@ -44,6 +49,9 @@ export interface BotView {
 
 interface Bot extends BotView {
   index: number;
+  /** Survival (Phase 3.19.3): health left and the maximum (0: a bot without health, the development bots). */
+  hp: number;
+  maxHp: number;
   state: BotStateId;
   yaw: number;
   /** Current speed along the facing (m/s). */
@@ -150,8 +158,13 @@ export class BotManager {
   /** The hash cell each bot was put in this tick (cleared again at its end: the grid is shared by every world). */
   private readonly cellOf: Int32Array;
   private readonly host: BotHost;
+  private readonly hunt: boolean;
   private readonly rng: () => number;
   private readonly dirty: BotWire[] = [];
+  /** Survival (Phase 3.19.3): health of every bot brought into play from now on (0: bots without health). */
+  health = 0;
+  /** Time between a bot's landed swipe and its next one (Survival sets its own). */
+  attackCooldownMs: number = T.tagCooldownMs;
 
   /**
    * `count` bots, placed away from `avoid`. With `pool`, they are only slots: all Inactive until setPopulation() brings some
@@ -159,6 +172,7 @@ export class BotManager {
    */
   constructor(host: BotHost, count: number, seed: number, avoid: { x: number; z: number }[], pool = false) {
     this.host = host;
+    this.hunt = host.hunt === true;
     this.rng = mulberry32(seed);
     const n = Math.max(0, Math.min(T.maxBots, Math.floor(count)));
     this.next = new Int32Array(n);
@@ -193,6 +207,40 @@ export class BotManager {
     if (gone.length) this.host.send({ n: ++this.tick, bots: gone });
     if (added) this.publish(); // the new ones' first position, at once
     return this.active;
+  }
+
+  /**
+   * Survival (Phase 3.19.3): brings up to `n` slots that are out of play into play, at fresh spots at least `clear` metres from
+   * `avoid` (a replacement for a defeated zombie, or a wave's first ones). Returns how many came.
+   */
+  activate(n: number, avoid: { x: number; z: number }[], clear: number): number {
+    if (this.disposed) return 0;
+    let added = 0;
+    for (let k = 0; k < this.bots.length && added < n; k++) {
+      if (this.bots[k].state !== BotState.Inactive) continue;
+      this.bots[k] = this.spawn(k, avoid, clear);
+      added++;
+    }
+    if (added) this.publish(); // the new ones' first position, at once
+    return added;
+  }
+
+  /**
+   * Survival (Phase 3.19.3): `amount` of a bot's health goes. Null for an unknown bot, one out of play or one without health (so a
+   * defeated bot is never hit, or defeated, twice). A bot whose health reaches 0 stays where it is until the caller takes it out
+   * (deactivate), so pages hear of the defeat before it leaves. A hit makes the bot falter for a moment.
+   */
+  damage(id: number, amount: number): { hp: number; max: number; defeated: boolean } | null {
+    const b = this.bots[id - BOT_ID_BASE];
+    if (!b || b.state === BotState.Inactive || b.hp <= 0) return null;
+    b.hp = Math.max(0, b.hp - Math.max(0, amount));
+    b.speed = 0;
+    return { hp: b.hp, max: b.maxHp, defeated: b.hp === 0 };
+  }
+
+  /** Every bot in play (the world's hit checks). */
+  forEachActive(visit: (b: BotView) => void): void {
+    for (const b of this.bots) if (b.state !== BotState.Inactive && (b.hp > 0 || b.maxHp === 0)) visit(b);
   }
 
   get size(): number {
@@ -294,7 +342,7 @@ export class BotManager {
     }
     const yaw = rng() * Math.PI * 2 - Math.PI;
     const b: Bot = {
-      id: BOT_ID_BASE + index, index, x, z, tags: 0,
+      id: BOT_ID_BASE + index, index, x, z, tags: 0, hp: this.health, maxHp: this.health,
       state: BotState.Idle, yaw, speed: 0, swing: 0,
       target: null, impactAt: 0, tagReadyAt: 0,
       path: new Float32Array(128), pathLen: 0, pathAt: 0,
@@ -395,7 +443,7 @@ export class BotManager {
           this.host.tag(b, v);
           if ((b.state as BotStateId) === BotState.Inactive) return; // the tag ended the wave (Survival): this bot left play with the rest
         }
-        b.tagReadyAt = now + T.tagCooldownMs;
+        b.tagReadyAt = now + this.attackCooldownMs;
         b.state = live ? BotState.Pursue : BotState.Idle;
         if (!live) { b.target = null; b.until = now + 400; }
         return;
@@ -410,6 +458,9 @@ export class BotManager {
       if (this.scan(b, now, targets, nt)) return;
     }
     if (b.state === BotState.Pursue || b.state === BotState.Navigate) {
+      // Gathering beneath someone out of reach: a player they can reach, in sight, is hunted instead (Phase 3.19.3).
+      const held = b.target;
+      if (held && held.info.y > T.chaseHeight && this.scan(b, now, targets, nt, true)) return;
       const v = this.keepTarget(b, targets, nt);
       if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, T.wanderSpeed); return; }
       const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
@@ -478,22 +529,23 @@ export class BotManager {
     const v = b.target;
     if (!v) return null;
     for (let k = 0; k < nt; k++) {
-      if (targets[k] === v) return Math.hypot(v.info.x - b.x, v.info.z - b.z) <= T.loseRange ? v : null;
+      if (targets[k] === v) return this.hunt || Math.hypot(v.info.x - b.x, v.info.z - b.z) <= T.loseRange ? v : null;
     }
     return null;
   }
 
-  /** Looks for the nearest alien it can notice (staggered); starts the hunt and returns true if there is one. */
-  private scan(b: Bot, now: number, targets: BotTarget[], nt: number): boolean {
+  /** Looks for the nearest alien it can notice (staggered; `reachable`: only one on the ground); starts the hunt and returns true if there is one. */
+  private scan(b: Bot, now: number, targets: BotTarget[], nt: number, reachable = false): boolean {
     if (now < b.scanAt) return false;
     b.scanAt = now + T.scanMs * (0.8 + b.rng() * 0.4);
     let best: BotTarget | null = null;
     let bestD = Infinity;
     for (let k = 0; k < nt; k++) {
       const v = targets[k];
+      if (reachable && v.info.y > T.chaseHeight) continue;
       const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
-      if (d >= bestD || d > T.detectRange) continue;
-      if (d > T.hearRange && !lineClear(b.x, b.z, v.info.x, v.info.z)) continue; // seen only along a clear line
+      if (d >= bestD || (!this.hunt && d > T.detectRange)) continue;
+      if (!this.hunt && d > T.hearRange && !lineClear(b.x, b.z, v.info.x, v.info.z)) continue; // seen only along a clear line
       best = v;
       bestD = d;
     }

@@ -11,12 +11,14 @@ import {
   RingGeometry,
   SRGBColorSpace,
   Shape,
+  Sprite,
+  SpriteMaterial,
   type BufferGeometry,
   type Material,
   type Object3D,
 } from 'three';
 import type { CollectibleMessage } from '../../shared/protocol.ts';
-import { COLLECTIBLE_KINDS, type CollectibleKind } from '../../shared/powerups.ts';
+import { DRAWN_KINDS, type CollectibleKind } from '../../shared/powerups.ts';
 import { FLAME_INNER_COLOR, FLAME_INNER_POINTS, glowCanvas, ICON_POINTS, mysteryCanvas, POWERUP_COLORS } from './powerupArt';
 
 /**
@@ -49,6 +51,8 @@ interface Resources {
   flameInnerMat: Material;
   disc: BufferGeometry;
   discMat: Record<CollectibleKind, MeshBasicMaterial>;
+  /** Full Health (Survival, Phase 3.19.3): the soft glow around the cross. */
+  halo: SpriteMaterial;
   ring: BufferGeometry;
 }
 
@@ -74,7 +78,7 @@ function resources(): Resources {
   const disc = new CircleGeometry(0.62, 24);
   disc.rotateX(-Math.PI / 2);
   const discMat = {} as Record<CollectibleKind, MeshBasicMaterial>;
-  for (const k of COLLECTIBLE_KINDS) {
+  for (const k of DRAWN_KINDS) {
     discMat[k] = new MeshBasicMaterial({ map: glow, color: POWERUP_COLORS[k], transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   }
   shared = {
@@ -84,6 +88,7 @@ function resources(): Resources {
       shield: extrude(ICON_POINTS.shield),
       flame: extrude(ICON_POINTS.flame),
       mystery: new BoxGeometry(0.44, 0.44, 0.44),
+      health: extrude(ICON_POINTS.health, 0.16),
     },
     iconMat: {
       speed: standard('speed'),
@@ -91,11 +96,13 @@ function resources(): Resources {
       shield: standard('shield'),
       flame: standard('flame'),
       mystery: new MeshStandardMaterial({ map: qTex, emissive: 0xffffff, emissiveMap: qTex, emissiveIntensity: 0.4, roughness: 0.5 }),
+      health: new MeshStandardMaterial({ color: POWERUP_COLORS.health, emissive: POWERUP_COLORS.health, emissiveIntensity: 0.85, roughness: 0.35, metalness: 0 }),
     },
     flameInner: extrude(FLAME_INNER_POINTS, 0.17),
     flameInnerMat: new MeshStandardMaterial({ color: FLAME_INNER_COLOR, emissive: FLAME_INNER_COLOR, emissiveIntensity: 0.7, roughness: 0.4, metalness: 0 }),
     disc,
     discMat,
+    halo: new SpriteMaterial({ map: glow, color: POWERUP_COLORS.health, transparent: true, opacity: 0.55, depthWrite: false, fog: false }),
     ring: new RingGeometry(0.5, 0.62, 32).rotateX(-Math.PI / 2),
   };
   return shared;
@@ -118,6 +125,13 @@ class Item {
     this.disc.renderOrder = 1;
     if (kind === 'mystery') this.icon.rotation.x = 0.32; // tumbling box
     if (kind === 'flame') this.icon.add(new Mesh(r.flameInner, r.flameInnerMat)); // turns with the icon
+    if (kind === 'health') {
+      // A subtle glow behind the cross (a sprite: it always faces the camera, so the turning cross never hides it).
+      const halo = new Sprite(r.halo);
+      halo.scale.setScalar(1.25);
+      halo.renderOrder = 1;
+      this.icon.add(halo);
+    }
     this.group.add(this.icon, this.disc);
     for (const m of [this.icon, this.disc]) {
       m.castShadow = false;
@@ -148,7 +162,7 @@ export interface CollectibleView {
 export class Collectibles {
   private readonly items = new Map<number, Item>();
   private readonly data = new Map<number, CollectibleView>();
-  private readonly pool: Record<CollectibleKind, Item[]> = { speed: [], jump: [], shield: [], flame: [], mystery: [] };
+  private readonly pool: Record<CollectibleKind, Item[]> = { speed: [], jump: [], shield: [], flame: [], mystery: [], health: [] };
   private readonly bursts: Burst[] = [];
   private readonly color = new Color();
 
@@ -170,7 +184,7 @@ export class Collectibles {
   /** One of each kind, for compiling shaders before the game starts. Remove it afterwards. */
   warmup(): Group {
     const g = new Group();
-    for (const k of COLLECTIBLE_KINDS) g.add(new Item(k).group);
+    for (const k of DRAWN_KINDS) g.add(new Item(k).group);
     const b = this.bursts[0];
     g.add(b.ring);
     return g;

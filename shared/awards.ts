@@ -82,7 +82,7 @@ export const EMPTY_STATS: Readonly<PlayerStats> = { powerups: 0, teleports: 0, b
 export interface AwardCandidate {
   id: number;
   name: string;
-  /** Knockouts (Free-for-All, Aliens vs. Zombies) or energy cells (Survival). */
+  /** Knockouts (Free-for-All, Aliens vs. Zombies) or zombies defeated (Survival, Phase 3.19.3). */
   score: number;
   out: number;
   /** Free-for-All rank (1 = first); ignored in team modes. */

@@ -761,8 +761,8 @@ export class Lobby {
     if (this.survivalMode(room)) {
       // The director's own result (victory or defeat); the host ending the match early is `ended`.
       const d = world?.director;
-      room.survivalResult ??= { result: 'ended', wave: d?.wave ?? 0, waves: SURVIVAL.waves, cells: d?.stats.pickups ?? 0 };
-      this.log(room, `round ${round.id} ${round.outcome}: ${room.survivalResult.result} (wave ${room.survivalResult.wave} of ${room.survivalResult.waves}, ${room.survivalResult.cells} cells)`);
+      room.survivalResult ??= { result: 'ended', wave: d?.wave ?? 0, waves: SURVIVAL.waves, defeated: d?.stats.defeated ?? 0 };
+      this.log(room, `round ${round.id} ${round.outcome}: ${room.survivalResult.result} (wave ${room.survivalResult.wave} of ${room.survivalResult.waves}, ${room.survivalResult.defeated} zombies defeated)`);
       return;
     }
     // Team modes (Phase 3.16): the totals the world kept (including knockouts of players who left).

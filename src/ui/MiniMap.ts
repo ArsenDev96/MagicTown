@@ -1,5 +1,4 @@
-import { iconCanvas, mysteryCanvas } from '../fx/powerupArt';
-import type { AbilityKind } from '../../shared/powerups.ts';
+import { iconCanvas, mysteryCanvas, type IconKind } from '../fx/powerupArt';
 import {
   COMPACT_RADIUS_M, MAP_RATE_HZ, compactView, fullView, mapToWorld, planMarkers, pulseProgress,
   type MapSources, type MapView, type Marker,
@@ -263,7 +262,7 @@ export class MiniMap {
   private sprite(kind: string): HTMLCanvasElement {
     let s = this.sprites.get(kind);
     if (!s) {
-      s = kind === 'mystery' ? mysteryCanvas(48) : iconCanvas(kind as AbilityKind, 48);
+      s = kind === 'mystery' ? mysteryCanvas(48) : iconCanvas(kind as IconKind, 48);
       this.sprites.set(kind, s);
     }
     return s;

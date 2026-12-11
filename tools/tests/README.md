@@ -686,3 +686,18 @@ The game has exactly three modes (Free-for-All, Aliens vs. Zombies, Survival). I
 - `release-browser.mjs`: three modes can be created.
 - Benchmarks: the Infection scenarios were dropped from `server.mjs`, `server-soak.mjs`, `net.mjs`, `special.mjs` (J) and
   `lifecycle.mjs`; Survival has its own `tools/performance/survival.mjs`.
+
+## Phase 3.19.3 — Survival combat
+
+`survival.mjs` and `survival-ui.mjs` were rewritten for zombie combat and the Full Health pickup; start the server with the tuning in
+`survival.mjs`'s header (short waves, two zombies in play, 50 HP zombies, quick pickup respawns):
+
+```
+PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"zombieHealth":50,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+node server/index.ts
+node tools/tests/survival.mjs http://localhost:3360/
+node tools/tests/survival-ui.mjs http://localhost:3360/   # after npm run build
+```
+
+`tools/performance/survival.mjs --only repeat` now fights its eight matches (tuned short waves) instead of collecting cells.

@@ -1,78 +1,83 @@
 /**
- * Survival (Phase 3.19.1): cooperative mode. Every human is an alien; every zombie is a server-controlled bot
- * (server/bots.ts). The players collect energy cells scattered on the ground to finish each wave while the zombies hunt them.
- * Shared by the server (which decides everything: server/survival.ts) and the browser (HUD, markers).
- * Keep this file free of runtime imports and non-erasable TypeScript syntax (Node type stripping).
+ * Survival (Phase 3.19.1, reworked in Phase 3.19.3): cooperative zombie combat. Every human is an alien; every zombie is a
+ * server-controlled bot (server/bots.ts). The players defeat each wave's zombies with their attacks while the zombies wear
+ * their health down. Shared by the server (which decides everything: server/survival.ts, server/world.ts) and the browser
+ * (HUD, effects). Keep this file free of runtime imports and non-erasable TypeScript syntax (Node type stripping).
  *
- *   countdown → wave 1 → (cells collected) → intermission → wave 2 → … → wave 5 → victory
- *   every player tagged (eliminated) → defeat.  A tagged player is out until the next intermission, if a mate is alive.
+ *   countdown → wave 1 → (every zombie of the wave defeated) → intermission → wave 2 → … → wave 5 → victory
+ *   every player eliminated (health 0) → defeat.  An eliminated player is out until the next intermission, if a mate survives.
  */
 
-/** Balancing: every number a playtest might want to change is here (distances in metres, times in milliseconds). */
+/** Balancing: every number a playtest might want to change is here (health in points, distances in metres, times in ms). */
 export const SURVIVAL = {
   /** Waves in a match. */
   waves: 5,
-  /** Zombies in wave 1, and how many more each later wave adds (never more than `maxActive`). */
-  startingZombies: 6,
-  zombiesPerWave: 3,
-  /** The most zombies alive at once (server limit, pressure included) and how many are drawn at once by a page. */
+  /** Zombies to defeat in each wave when playing alone (wave 1 first). */
+  soloZombies: [6, 9, 12, 15, 18],
+  /** Each player beyond the first adds this share of the solo count (0.5: two players face 1.5×, four players 2.5×)... */
+  zombiesPerExtraPlayer: 0.5,
+  /** ...and this share of a zombie's health (0.1: four players' zombies have 1.3× the health). */
+  healthPerExtraPlayer: 0.1,
+  /** A wave never asks for more zombies than this, however many players there are. */
+  maxWaveZombies: 80,
+  /** The most zombies in play at once (a bigger wave sends replacements as zombies fall), and how many a page draws at once. */
   maxActive: 24,
   targetVisible: 16,
-  /** Pause between waves (the eliminated return at its start). */
+  /** Pause between waves (survivors recover some health, the eliminated return at its start). */
   intermissionMs: 10_000,
-  /** Energy cells needed in wave 1, and how many more each later wave needs. */
-  startingCells: 3,
-  cellsPerWave: 1,
-  /** A player picks a cell up within this horizontal distance, and at most this high above it. */
-  pickupRadius: 1.7,
-  pickupHeight: 2.6,
-  /** Cells are placed on reachable ground, at least this far from each other and from where the players stand. */
-  cellSpacing: 28,
-  cellClearOfPlayers: 18,
   /** Zombies appear at least this far from every player in play. */
   zombieClearOfPlayers: 24,
-  /** Pressure: with no cell collected for `stallMs`, one more zombie joins every `pressureEveryMs` (until `maxActive`). */
-  stallMs: 25_000,
-  pressureEveryMs: 12_000,
-  /** The director's step (cells, pressure, deaths are checked this often). */
+
+  /** Players' health, and what a zombie's swipe takes (at most one landed swipe per zombie every `zombieAttackCooldownMs`). */
+  playerHealth: 100,
+  zombieDamage: 15,
+  zombieAttackCooldownMs: 1500,
+  /** After a hit, a player takes no damage for this long. */
+  hurtImmunityMs: 800,
+  /** A zombie's health (before the multiplayer scaling) and what the players' attacks take from it. */
+  zombieHealth: 60,
+  primaryDamage: 25,
+  snowballDamage: 25,
+  /** At each intermission: survivors recover this much (never above the maximum); the eliminated return with `reviveHealth`. */
+  intermissionHeal: 30,
+  reviveHealth: 50,
+
+  /** Full Health pickups (Survival only): at most this many lie in the town, and a collected one returns after 25–40 s. */
+  healthPickups: 2,
+  healthRespawnMinMs: 25_000,
+  healthRespawnMaxMs: 40_000,
+
+  /** The director's step (replacements, deaths are checked this often). */
   tickMs: 250,
   /** A page that lost the thread (reconnect) is sent the full state at least this often. */
   refreshMs: 5000,
   /** An eliminated player's own respawn timer is parked this long (the director brings them back at the intermission). */
   eliminatedHoldMs: 6 * 3600_000,
-  /** A player is above the zombies' reach beyond this height over the ground (the town's ground is near 0). Chasing continues beneath. */
-  chaseHeight: 2.0,
-} as const;
+};
+
+export type SurvivalTuning = typeof SURVIVAL;
 
 export type SurvivalPhase = 'wave' | 'intermission' | 'victory' | 'defeat';
 
-/** A cell on the wire: [id, x, z]. */
-export type CellWire = [id: number, x: number, z: number];
-
 /**
- * The whole authoritative state of the match, sent when it changes (a wave begins, a cell is taken, a player is eliminated or
- * returns, the zombie count changes) and in world:init. `n` counts up; pages ignore an older one. `leftMs` is the intermission's
- * remaining time when the message was sent (a page counts down from its arrival, so clocks never need to agree).
+ * The whole authoritative state of the match, sent when it changes (a wave begins, a zombie is defeated, a player is eliminated
+ * or returns) and in world:init. `n` counts up; pages ignore an older one. `leftMs` is the intermission's remaining time when the
+ * message was sent (a page counts down from its arrival, so clocks never need to agree).
  */
 export interface SurvivalState {
   n: number;
   phase: SurvivalPhase;
   wave: number;
   waves: number;
-  need: number;
-  got: number;
-  /** Cells still to be taken (the current wave's). */
-  cells: CellWire[];
-  /** Zombies alive. */
+  /** Zombies to defeat in this wave, and how many are defeated so far (remaining = goal - defeated). */
+  goal: number;
+  defeated: number;
+  /** Zombies in play now. */
   zombies: number;
   /** Players in play / players in the match. */
   alive: number;
   total: number;
   leftMs: number;
-  /** Extra zombies added by pressure in this wave. */
-  pressure: number;
-  /** The pickup this message announces: [cell id, player id]. */
-  took?: [number, number];
 }
 
 /** How a Survival match ended (`ended`: the host stopped it). Part of the round's results. */
@@ -80,15 +85,31 @@ export interface SurvivalResult {
   result: 'victory' | 'defeat' | 'ended';
   wave: number;
   waves: number;
-  cells: number;
+  /** Zombies defeated over the whole match. */
+  defeated: number;
 }
 
-/** Zombies in a wave before pressure. */
-export function zombiesForWave(wave: number): number {
-  return Math.min(SURVIVAL.maxActive, SURVIVAL.startingZombies + SURVIVAL.zombiesPerWave * (wave - 1));
+/** Why a player's health changed: a zombie's hit, the intermission's recovery, a Full Health pickup, or returning to play. */
+export type HealthCause = 'hit' | 'heal' | 'pickup' | 'revive';
+
+/** `player:health` (Survival): [player id, health, maximum, cause, by (the zombie's id for a hit, else 0)]. */
+export type HealthMessage = [id: number, hp: number, max: number, cause: HealthCause, by: number];
+
+/** `zombie:hit` (Survival): [zombie id, its health left, its maximum, the player who hit it, their defeats so far, 1 if defeated]. */
+export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1];
+
+/** The part of the tuning the population rules read. */
+type PopulationTuning = { soloZombies: readonly number[]; zombiesPerExtraPlayer: number; maxWaveZombies: number };
+
+/** Zombies to defeat in a wave for `players` players (at least 1). */
+export function zombiesForWave(wave: number, players = 1, t: PopulationTuning = SURVIVAL): number {
+  const list = t.soloZombies;
+  const base = list[Math.min(list.length, Math.max(1, Math.floor(wave))) - 1] ?? 1;
+  const n = Math.round(base * (1 + t.zombiesPerExtraPlayer * Math.max(0, players - 1)));
+  return Math.max(1, Math.min(t.maxWaveZombies, n));
 }
 
-/** Cells needed to finish a wave. */
-export function cellsForWave(wave: number): number {
-  return SURVIVAL.startingCells + SURVIVAL.cellsPerWave * (wave - 1);
+/** A zombie's health for `players` players. */
+export function zombieHealthFor(players = 1, t: { zombieHealth: number; healthPerExtraPlayer: number } = SURVIVAL): number {
+  return Math.max(1, Math.round(t.zombieHealth * (1 + t.healthPerExtraPlayer * Math.max(0, players - 1))));
 }

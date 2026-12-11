@@ -26,6 +26,9 @@
  *                    ability:used   UsedMessage        someone used their special ability (Phase 3.16, to everyone, user included)
  *                    ability:ready  number             ms until your special is ready, after a refused request (Phase 3.16)
  *                    bots:state     BotsMessage        zombie bots' changed positions (Phase 3.18.3A; world:init carries all of them)
+ *                    survival:state SurvivalState      Survival's match state (Phase 3.19.1)
+ *                    player:health  HealthMessage      a player's health changed (Survival, Phase 3.19.3, to everyone)
+ *                    zombie:hit     ZombieHitMessage   a player's attack hit a zombie (Survival, Phase 3.19.3, to everyone)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
@@ -137,7 +140,7 @@ import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
 import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoice } from './rooms.ts';
 
 import type { BotsMessage } from './bots.ts';
-import type { SurvivalState } from './survival.ts';
+import type { HealthMessage, SurvivalState, ZombieHitMessage } from './survival.ts';
 
 export type PlayerId = number;
 
@@ -205,6 +208,8 @@ export interface PlayerInfo {
   team?: TeamId | null;
   /** ms until the player's special ability is ready (0 = ready); in every mode since Phase 3.16.5 (team modes only before). */
   special?: number;
+  /** Survival (Phase 3.19.3): health left (shared/survival.ts); missing in the other modes. */
+  hp?: number;
 }
 
 /**
@@ -222,9 +227,10 @@ export type CollectibleMessage = [id: number, kind: CollectibleKind, x: number, 
 
 /**
  * A power-up was collected: [collectible id, player id, ability granted (a Mystery Box's reward
- * is already resolved), ms the ability lasts from now].
+ * is already resolved), ms the ability lasts from now]. Survival's Full Health pickup (Phase 3.19.3) is
+ * 'health' with 0 ms: it restores the taker's health at once (player:health follows).
  */
-export type TakenMessage = [id: number, by: PlayerId, ability: AbilityKind, durationMs: number];
+export type TakenMessage = [id: number, by: PlayerId, ability: AbilityKind | 'health', durationMs: number];
 
 /** A snowman was knocked over `elapsedMs` ago (Phase 3.9.5): [snowman id, elapsed ms]. */
 export type SnowmanMessage = [id: number, elapsedMs: number];
@@ -278,7 +284,7 @@ export interface WorldInit {
   radar?: RadarMessage[];
   /** Zombie bots (Phase 3.18.3A): every bot in this world right now (a full snapshot, see BotsMessage); missing without bots. */
   bots?: BotsMessage;
-  /** Survival: the match as it stands (wave, cells, who is alive). */
+  /** Survival: the match as it stands (wave, zombies left, who is alive). */
   survival?: SurvivalState;
 }
 
@@ -335,6 +341,8 @@ export interface ServerToClientEvents {
   /** Zombie bots (Phase 3.18.3A): what changed since the last snapshot (about 10 per second while any bot moves), or every bot. */
   'bots:state': (msg: BotsMessage) => void;
   'survival:state': (msg: SurvivalState) => void;
+  'player:health': (msg: HealthMessage) => void;
+  'zombie:hit': (msg: ZombieHitMessage) => void;
 }
 
 export interface ClientToServerEvents {

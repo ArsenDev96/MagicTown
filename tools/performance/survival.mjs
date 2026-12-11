@@ -1,4 +1,5 @@
-// Phase 3.19.1: what Survival costs, on this machine (client, server, network, memory, cleanup).
+// Phase 3.19.1: what Survival costs, on this machine (client, server, network, memory, cleanup). Phase 3.19.3 (zombie combat):
+// the horde scenario fills the zombie limit with one big wave instead of the old pressure, and repeat fights its waves.
 //
 //   node tools/performance/survival.mjs [--out phase-3.19.1/survival.json] [--port 3370] [--seconds 40] [--only wave1|horde|repeat]
 //
@@ -6,16 +7,16 @@
 //   wave1   a real page plays wave 1 as a lone player on Auto graphics (6 zombies hunting it): frame times, canvas and tier, draw
 //           calls, heap, WebSocket bytes (zombie traffic apart), server CPU and event loop, the director's and the bots' tick times.
 //   horde   the worst case: a second (raw) client hovers high over an open spot, the page's player stands near it and is
-//           eliminated, pressure grows the horde to the server's limit (24) and the zombies gather beneath the hovering player,
-//           in front of the page's camera. The tuning shortens the stall (SURVIVAL_TUNING) so the limit is reached in seconds.
-//   repeat  eight complete solo matches in a row on one server with raw clients (tuned pauses): memory before and after, timers
-//           and rooms left behind (what resource cleanup after repeated matches looks like).
+//           eliminated, a wave of 24 (the server's limit, SURVIVAL_TUNING) hunts them and gathers beneath the hovering player,
+//           in front of the page's camera.
+//   repeat  eight complete solo matches in a row on one server with raw clients that fight the zombies (tuned: short waves,
+//           one-hit zombies): memory before and after, timers and rooms left behind (cleanup after repeated matches).
 import { io } from 'socket.io-client';
 import { launchChrome, startServer, sleep, save, opts, pct, r2, mean, summarizeProbe } from './lib.mjs';
-import { SURVIVAL, zombiesForWave } from '../../shared/survival.ts';
+import { SURVIVAL } from '../../shared/survival.ts';
 
 const o = opts({ out: 'phase-3.19.1/survival.json', port: 3370, seconds: 40, only: '' });
-const TUNING = JSON.stringify({ intermissionMs: 1200, stallMs: 700, pressureEveryMs: 350 });
+const TUNING = JSON.stringify({ intermissionMs: 1200, soloZombies: [24, 24, 24, 24, 24], zombiesPerExtraPlayer: 0 });
 
 const INSTALL = () => {
   window.__ws = { bytes: 0, msgs: 0, botBytes: 0, survBytes: 0 };
@@ -49,15 +50,26 @@ const RECORDER = () => {
 function raw(url, name) {
   return new Promise((resolve, reject) => {
     const s = io(url, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session: 'pf' + Math.random().toString(36).slice(2, 9) } });
-    const c = { s, room: null, st: null, seq: 1, bytes: { bots: 0, survival: 0, all: 0 } };
+    const c = { s, room: null, st: null, seq: 1, swingN: 1, pos: { x: 0, z: 0 }, bots: new Map(), bytes: { bots: 0, survival: 0, all: 0 } };
     s.onAny((ev, ...m) => { const n = JSON.stringify(m).length; c.bytes.all += n; if (ev === 'bots:state') c.bytes.bots += n; if (ev === 'survival:state') c.bytes.survival += n; });
     s.on('room:state', (r) => { c.room = r; });
-    s.on('world:init', (m) => { c.st = m.survival ?? c.st; if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
+    s.on('world:init', (m) => { c.st = m.survival ?? c.st; c.bots.clear(); for (const w of m.bots?.bots ?? []) c.bots.set(w[0], w); if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
+    s.on('bots:state', (m) => { if (m.full) c.bots.clear(); for (const w of m.bots) { if (w[5] === 6) c.bots.delete(w[0]); else c.bots.set(w[0], w); } });
     s.on('survival:state', (m) => { if (!c.st || m.n > c.st.n) c.st = m; });
     s.on('connect_error', (e) => reject(new Error(e.message)));
     s.once('room:state', () => resolve(c));
     c.req = (ev, ...a) => s.timeout(5000).emitWithAck(ev, ...a).catch(() => ({ ok: false }));
-    c.at = (x, y, z) => s.emit('player:move', [c.seq++, x, y, z, 0, 0, 0, 0]);
+    c.at = (x, y, z, yaw = 0) => { c.pos = { x, z }; s.emit('player:move', [c.seq++, x, y, z, yaw, 0, 0, 0]); };
+    /** Steps up to the nearest zombie (1.1 m, facing it) and attacks once. */
+    c.attack = () => {
+      let best = null, bestD = Infinity;
+      for (const w of c.bots.values()) { const d = Math.hypot(w[1] - c.pos.x, w[2] - c.pos.z); if (d < bestD) { best = w; bestD = d; } }
+      if (!best) return;
+      const ax = c.pos.x - best[1], az = c.pos.z - best[2], al = Math.hypot(ax, az) || 1;
+      const x = best[1] + (ax / al) * 1.1, z = best[2] + (az / al) * 1.1;
+      c.at(x, 0.12, z, Math.atan2(best[1] - x, best[2] - z));
+      s.emit('player:swing', c.swingN++);
+    };
     c.until = async (fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await sleep(40); } return false; };
   });
 }
@@ -168,7 +180,7 @@ async function horde() {
 }
 
 async function repeat() {
-  const server = await startServer(o.port, { MAX_POWERUPS: '0', ROOM_CLEANUP_MS: '1500', SURVIVAL_TUNING: JSON.stringify({ intermissionMs: 400, stallMs: 99999 }) });
+  const server = await startServer(o.port, { MAX_POWERUPS: '0', ROOM_CLEANUP_MS: '1500', SURVIVAL_TUNING: JSON.stringify({ intermissionMs: 400, soloZombies: [2, 2, 2, 2, 2], zombieHealth: 25 }) });
   const t0 = Date.now();
   const matches = [];
   try {
@@ -184,9 +196,8 @@ async function repeat() {
         await A.until(() => A.st?.wave === w && A.st.phase === 'wave', 15000);
         const end = Date.now() + 10000;
         while (Date.now() < end && A.st.wave === w && A.st.phase === 'wave') {
-          const c = A.st.cells[0];
-          if (c) { A.at(c[1], 0.12, c[2]); await sleep(120); A.at(c[1], 0.12, c[2]); }
-          await sleep(160);
+          A.attack();
+          await sleep(400);
         }
       }
       await A.until(() => A.room?.round?.survival, 8000);

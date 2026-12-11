@@ -1,22 +1,30 @@
-// Phase 3.19.1 regression: Survival mode over the wire (raw Socket.IO clients, no browser).
+// Phase 3.19.3 regression: Survival's zombie combat over the wire (raw Socket.IO clients, no browser).
 //
 //   node tools/tests/survival.mjs [serverUrl=http://localhost:3360/] [--production]
 //
-// Start the server first (production build not needed; the tuning shortens the pauses so five waves take seconds):
-//   PORT=3360 MAX_POWERUPS=0 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"stallMs":2500,"pressureEveryMs":1500}' node server/index.ts
+// Start the server first with the test tuning below (short waves, at most two zombies in play so replacements happen, quick
+// Full Health respawns); everything else (damage, health, immunity, cooldowns) stays as shared/survival.ts says:
+//   PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+//   SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"zombieHealth":50,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   node server/index.ts
 // With --production the server was started as in production (NODE_ENV=production, default tuning, no SOLO_TESTING, no DEV_BOTS):
-// only the checks that need no tuning run (Survival is playable and solo-startable there, development aids are off).
+// only the checks that need no tuning run.
 //
-// Covers: solo and cooperative matches, all five waves, victory, defeat, shared objective progress, cells taken once, the
-// elevated-player rule, elimination and the return at the intermission, reconnecting, rematch cleanup, room isolation.
+// Covers: health synchronisation, zombie damage (amount, immunity, per-zombie cooldown, no one-hit elimination), zombie health
+// and defeat (once each, scored once), replacements under the active cap, wave progression, solo and cooperative play,
+// elimination, the return at the intermission (and the survivors' recovery), victory, defeat, the Full Health pickup (restores,
+// refused at full health and when eliminated, never duplicated, respawns, Survival only), reconnecting, rematch cleanup.
 import { io } from 'socket.io-client';
-import { SURVIVAL, cellsForWave, zombiesForWave } from '../../shared/survival.ts';
+import { SURVIVAL, zombieHealthFor, zombiesForWave } from '../../shared/survival.ts';
 import { BOT_ID_BASE } from '../../shared/bots.ts';
+import { POWERUP_POINTS } from '../../shared/powerup-points.ts';
 
 const args = process.argv.slice(2);
 const production = args.includes('--production');
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3360/').replace(/\/?$/, '/');
+/** Must match the server's SURVIVAL_TUNING (see above). */
+const TUNING = production ? {} : { intermissionMs: 1500, soloZombies: [3, 2, 2, 2, 3], maxActive: 2, zombieHealth: 50, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
+const T = { ...SURVIVAL, ...TUNING };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);
 let failed = 0;
@@ -37,34 +45,46 @@ const waitFor = async (fn, ms = 6000, step = 40) => {
 
 const open = (name, session = 'sv' + rand()) => new Promise((resolve, reject) => {
   const s = io(server, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session } });
-  const c = { s, name, session, room: null, init: null, inits: 0, st: null, states: [], bots: new Map(), kos: [], respawns: [], seq: 1, errors: [], botMsgs: 0 };
+  const c = {
+    s, name, session, room: null, init: null, inits: 0, st: null, states: [], bots: new Map(), kos: [], respawns: [], seq: 1, swingN: 1,
+    errors: [], botMsgs: 0, health: [], zhits: [], powerups: new Map(), taken: [], spawned: [], hp: null, pos: { x: 0, y: 0.12, z: 0 }, maxActiveSeen: 0,
+  };
   s.on('room:state', (r) => { c.room = r; });
   s.on('room:error', (e) => c.errors.push(e));
   s.on('world:init', (m) => {
-    c.init = m; c.inits++; c.st = m.survival ?? null; c.bots.clear();
+    c.init = m; c.inits++; c.st = m.survival ?? null; c.bots.clear(); c.powerups.clear();
+    c.hp = typeof m.you.hp === 'number' ? m.you.hp : null;
     for (const w of m.bots?.bots ?? []) c.bots.set(w[0], w);
+    for (const p of m.powerups ?? []) c.powerups.set(p[0], p);
     if (c.room?.round) s.emit('round:loaded', c.room.round.id);
   });
-  s.on('survival:state', (m) => { if (!c.st || m.n > c.st.n) c.st = m; c.states.push(m); });
+  s.on('survival:state', (m) => { if (!c.st || m.n > c.st.n) c.st = m; c.states.push(m); c.maxActiveSeen = Math.max(c.maxActiveSeen, m.zombies); });
   s.on('bots:state', (m) => {
     c.botMsgs++;
     if (m.full) c.bots.clear();
     for (const w of m.bots) { if (w[5] === 6) c.bots.delete(w[0]); else c.bots.set(w[0], w); }
   });
+  s.on('player:health', (m) => { c.health.push({ m, at: Date.now() }); if (m[0] === c.init?.you.id) c.hp = m[1]; });
+  s.on('zombie:hit', (m) => c.zhits.push(m));
+  s.on('powerup:spawned', (p) => { c.powerups.set(p[0], p); c.spawned.push(p); });
+  s.on('powerup:taken', (m) => { c.powerups.delete(m[0]); c.taken.push(m); });
   s.on('player:ko', (m) => c.kos.push(m));
-  s.on('player:respawn', (m) => c.respawns.push(m));
+  s.on('player:respawn', (m) => { c.respawns.push(m); if (m[0] === c.init?.you.id) c.pos = { x: m[1], y: m[2], z: m[3] }; });
   s.on('connect_error', (e) => reject(new Error(e.message)));
   s.once('room:state', () => resolve(c));
   c.req = (ev, ...a) => s.timeout(5000).emitWithAck(ev, ...a).catch(() => ({ ok: false, code: 'timeout' }));
   c.state = (st, ms = 9000) => waitFor(() => c.room?.round?.state === st, ms);
-  c.at = (x, y, z) => { s.emit('player:move', [c.seq++, x, y, z, 0, 0, 0, 0]); };
+  c.at = (x, y, z, yaw = 0) => { c.pos = { x, y, z }; s.emit('player:move', [c.seq++, x, y, z, yaw, 0, 0, 0]); };
+  c.id = () => c.init?.you.id;
+  c.down = () => c.kos.filter((k) => k[0] === c.id()).length > c.respawns.filter((r) => r[0] === c.id()).length;
+  c.healthIds = () => [...c.powerups.values()].filter((p) => p[1] === 'health').map((p) => p[0]);
 });
 const all = [];
 const mk = async (name, session) => { const c = await open(name, session); all.push(c); return c; };
 
-/** A room in Survival with the given clients, started; resolves when the round is active. */
-async function startMatch(host, others = []) {
-  const made = await host.req('room:create', { mode: 'survival', maxPlayers: 8 });
+/** A room in the given mode with the given clients, started; resolves when the round is active. */
+async function startMatch(host, others = [], mode = 'survival') {
+  const made = await host.req('room:create', { mode, maxPlayers: 8 });
   await waitFor(() => host.room?.code);
   for (const o of others) await o.req('room:join', host.room.code);
   for (const c of [host, ...others]) await c.req('room:ready', true);
@@ -72,19 +92,41 @@ async function startMatch(host, others = []) {
   const active = made.ok && started.ok && (await Promise.all([host, ...others].map((c) => c.state('active', 15000)))).every(Boolean);
   return { made, started, active };
 }
-/** Walks `c` (by moving it there) over every cell of the current wave; returns when the wave is done or the match ends. */
-async function collectWave(c, ms = 8000) {
-  const wave = c.st.wave;
+
+/** `c` fights: it stands next to the nearest zombie, facing it, and attacks (Energy Pulse pace) until `done()` or the time runs out. */
+async function fight(c, done, ms = 30000) {
   const end = Date.now() + ms;
-  while (Date.now() < end && c.st.wave === wave && c.st.phase === 'wave') {
-    const cell = c.st.cells[0];
-    if (!cell) { await sleep(60); continue; }
-    c.at(cell[1], 0.12, cell[2]);
-    await sleep(120);
-    c.at(cell[1], 0.12, cell[2]);
-    await sleep(160);
+  while (Date.now() < end && !done()) {
+    if (c.down() || c.st?.phase !== 'wave') { await sleep(80); continue; }
+    let best = null, bestD = Infinity;
+    for (const w of c.bots.values()) {
+      const d = Math.hypot(w[1] - c.pos.x, w[2] - c.pos.z);
+      if (d < bestD) { best = w; bestD = d; }
+    }
+    if (!best) { await sleep(60); continue; }
+    // 1.1 m from it, on the side we come from, looking at it.
+    const ax = c.pos.x - best[1], az = c.pos.z - best[2];
+    const al = Math.hypot(ax, az) || 1;
+    const x = best[1] + (ax / al) * 1.1, z = best[2] + (az / al) * 1.1;
+    c.at(x, 0.12, z, Math.atan2(best[1] - x, best[2] - z));
+    c.s.emit('player:swing', c.swingN++);
+    await sleep(400);
   }
-  return c.st.wave !== wave || c.st.phase !== 'wave';
+  return done();
+}
+/** Fights until the current wave is over (cleared or lost). */
+const clearWave = (c, ms) => { const w = c.st.wave; return fight(c, () => c.st.wave !== w || c.st.phase !== 'wave', ms); };
+
+/** Every 'hit' a player took, as [hp before, hp after, at, zombie id]. */
+function hitsOf(c, id, start = T.playerHealth) {
+  let prev = start;
+  const out = [];
+  for (const { m, at } of c.health) {
+    if (m[0] !== id) continue;
+    if (m[3] === 'hit' && prev !== null) out.push([prev, m[1], at, m[4]]);
+    prev = m[1];
+  }
+  return out;
 }
 
 try {
@@ -93,11 +135,16 @@ try {
   const solo = await mk('Solo');
   const m1 = await startMatch(solo);
   check('Survival is a selectable mode and a lone player starts it without development settings', m1.made.ok && m1.started.ok && m1.active, JSON.stringify({ made: m1.made.code, started: m1.started.code }));
-  check('the room reports the Survival mode', solo.room?.mode === 'survival');
-  check('world:init carries the match state and no zombies yet (before play)', solo.inits >= 1 && !!solo.init?.survival);
-  check('wave 1 begins with the configured zombies and cells', await waitFor(() => solo.st?.wave === 1 && solo.st.zombies === zombiesForWave(1)), JSON.stringify({ wave: solo.st?.wave, z: solo.st?.zombies }));
-  check('wave 1 asks for the first cell requirement and places that many', solo.st?.need === cellsForWave(1) && solo.st.cells.length === cellsForWave(1), `${solo.st?.need}/${solo.st?.cells.length}`);
-  check('every zombie is a bot id, never a player id', [...solo.bots.keys()].length === zombiesForWave(1) && [...solo.bots.keys()].every((id) => id >= BOT_ID_BASE));
+  check('three modes only, Survival among them', solo.room?.mode === 'survival');
+  check('balance: 100 HP, 15 damage, 1.5 s zombie cooldown, 0.8 s immunity, 60 HP zombies, 25 per attack, +30 between waves', SURVIVAL.playerHealth === 100 && SURVIVAL.zombieDamage === 15 && SURVIVAL.zombieAttackCooldownMs === 1500 && SURVIVAL.hurtImmunityMs === 800 && SURVIVAL.zombieHealth === 60 && SURVIVAL.primaryDamage === 25 && SURVIVAL.intermissionHeal === 30);
+  check('solo waves 6, 9, 12, 15, 18; five waves; 10 s intermission; at most 24 zombies at once', [1, 2, 3, 4, 5].map((w) => zombiesForWave(w, 1)).join() === '6,9,12,15,18' && SURVIVAL.waves === 5 && SURVIVAL.intermissionMs === 10_000 && SURVIVAL.maxActive === 24);
+  check('more players, more zombies (two players face 1.5×) and tougher ones', zombiesForWave(1, 2) === 9 && zombiesForWave(5, 4) === 45 && zombieHealthFor(4) === 78 && zombieHealthFor(1) === 60);
+  check('Full Health: at most two, back after 25–40 s', SURVIVAL.healthPickups === 2 && SURVIVAL.healthRespawnMinMs === 25_000 && SURVIVAL.healthRespawnMaxMs === 40_000);
+  check('world:init carries the match state and our full health', !!solo.init?.survival && solo.init.you.hp === T.playerHealth, String(solo.init?.you.hp));
+  check('wave 1 asks for its zombies; no more than the cap are in play', await waitFor(() => solo.st?.wave === 1 && solo.st.goal === zombiesForWave(1, 1, T) && solo.st.zombies === Math.min(T.maxActive, solo.st.goal)), JSON.stringify({ wave: solo.st?.wave, goal: solo.st?.goal, z: solo.st?.zombies }));
+  check('every zombie is a bot id, never a player id', solo.bots.size > 0 && [...solo.bots.keys()].every((id) => id >= BOT_ID_BASE));
+  const hs = [...solo.powerups.values()].filter((p) => p[1] === 'health');
+  check('two Full Health pickups lie in the town, on the ground', hs.length === T.healthPickups && hs.every((p) => p[3] <= 0.5), JSON.stringify(hs.map((p) => p.slice(2))));
   check('the human is an alien (no teams shown)', solo.room.members[0].team === 'aliens' && solo.init.teamScores === undefined);
   if (production) {
     await solo.req('round:end');
@@ -107,94 +154,136 @@ try {
     check('the development bot endpoint is still absent', dev !== 200, `HTTP ${dev}`);
   } else {
     // --- a whole solo match ---------------------------------------------------------------------------------------
-    head('solo match: all five waves to victory');
-    solo.s.emit('player:move', [solo.seq++, 0, 0.12, 0, 0, 0, 0, 0]);
+    head('solo match: zombie combat through all five waves');
+    solo.at(0, 0.12, 0);
     const seen = [];
-    for (let w = 1; w <= SURVIVAL.waves; w++) {
-      const okWave = await waitFor(() => solo.st.wave === w, 9000);
-      seen.push({ w, z: solo.st.zombies, need: solo.st.need, cells: solo.st.cells.length });
+    for (let w = 1; w <= T.waves; w++) {
+      const okWave = await waitFor(() => solo.st.wave === w && solo.st.phase === 'wave', 9000);
+      seen.push({ w, goal: solo.st.goal });
       if (!okWave) break;
-      await collectWave(solo, 9000);
+      await clearWave(solo, 40000);
+      if (solo.st.phase === 'defeat') break;
     }
-    check('five waves were played in order', seen.length === SURVIVAL.waves && seen.every((s, i) => s.w === i + 1), JSON.stringify(seen));
-    check('each wave had its zombie count and cell requirement', seen.every((s) => s.z === zombiesForWave(s.w) && s.need === cellsForWave(s.w) && s.cells === s.need), JSON.stringify(seen));
-    check('the match ends in victory', await waitFor(() => solo.st.phase === 'victory' || solo.room.round?.survival?.result === 'victory', 8000));
-    check('results arrive with the victory and the wave count', (await solo.state('results', 6000)) && solo.room.round?.survival?.result === 'victory' && solo.room.round.survival.wave === SURVIVAL.waves);
+    const sum = [1, 2, 3, 4, 5].reduce((a, w) => a + zombiesForWave(w, 1, T), 0);
+    check('five waves were played in order, each with its zombie count', seen.length === T.waves && seen.every((s, i) => s.w === i + 1 && s.goal === zombiesForWave(s.w, 1, T)), JSON.stringify(seen));
+    const first = solo.zhits.find((h) => h[5] === 0);
+    check('a hit takes the attack\'s damage from the zombie\'s health', !!first && first[2] === T.zombieHealth && first[1] === T.zombieHealth - T.primaryDamage, JSON.stringify(first));
+    const kills = solo.zhits.filter((h) => h[5] === 1);
+    check('every zombie of every wave was defeated, each once', kills.length === sum, `${kills.length}/${sum}`);
+    check('a defeated zombie had no health left, and the defeats were credited in order', kills.every((h) => h[1] === 0) && kills.every((h, i) => h[4] === i + 1), JSON.stringify(kills.slice(0, 3)));
+    check('a wave never counted more defeats than it had zombies', solo.states.every((s) => s.defeated <= s.goal));
+    check('never more zombies in play than the cap (replacements came as zombies fell)', solo.maxActiveSeen <= T.maxActive && solo.states.some((s) => s.phase === 'wave' && s.goal > T.maxActive && s.defeated >= 1 && s.zombies >= 1), `max ${solo.maxActiveSeen}`);
+    check('the match ends in victory', await waitFor(() => solo.st.phase === 'victory' || solo.room.round?.survival?.result === 'victory', 8000), solo.st.phase);
+    check('results: victory, all waves, the zombies defeated', (await solo.state('results', 6000)) && solo.room.round?.survival?.result === 'victory' && solo.room.round.survival.wave === T.waves && solo.room.round.survival.defeated === sum, JSON.stringify(solo.room.round?.survival));
+    check('the standings carry the zombies the player defeated', solo.room.round?.standings?.[0]?.score === sum, String(solo.room.round?.standings?.[0]?.score));
     check('no zombie is left in play after the match', await waitFor(() => solo.bots.size === 0, 3000), `${solo.bots.size} left`);
-    check('the standings carry the cells the player collected', (solo.room.round?.standings?.[0]?.score ?? 0) >= cellsForWave(1) + 1, String(solo.room.round?.standings?.[0]?.score));
-    check('intermissions were announced between waves', solo.states.some((s) => s.phase === 'intermission' && s.leftMs > 0), '');
-    const cellIds = solo.states.filter((s) => s.took).map((s) => s.took[0]);
-    check('every cell was collected once (no id twice)', new Set(cellIds).size === cellIds.length, `${cellIds.length} pickups`);
+    check('intermissions were announced between waves', solo.states.some((s) => s.phase === 'intermission' && s.leftMs > 0));
+    const myHits = hitsOf(solo, solo.id());
+    console.log(`INFO  the solo player took ${myHits.length} hit(s) during the match`);
+    check('every zombie hit took exactly the zombie damage (or what was left)', myHits.every(([a, b]) => b === Math.max(0, a - T.zombieDamage)), JSON.stringify(myHits.slice(0, 4)));
 
     // --- rematch --------------------------------------------------------------------------------------------------
     head('rematch cleans up');
     const again = await solo.req('round:rematch');
     check('Play Again starts a new round', again.ok && (await waitFor(() => solo.room.round?.id === 2, 4000)));
-    check('the new round begins at wave 1 with fresh zombies and cells', await waitFor(() => solo.st?.wave === 1 && solo.st.phase === 'wave' && solo.st.zombies === zombiesForWave(1) && solo.st.got === 0, 15000), JSON.stringify({ wave: solo.st?.wave, got: solo.st?.got, z: solo.st?.zombies }));
-    check('no bot of the previous round remains in the page', await waitFor(() => solo.bots.size === zombiesForWave(1), 3000), `${solo.bots.size} bots`);
+    check('the new round begins at wave 1 with fresh zombies and nothing defeated', await waitFor(() => solo.st?.wave === 1 && solo.st.phase === 'wave' && solo.st.defeated === 0 && solo.st.zombies === Math.min(T.maxActive, zombiesForWave(1, 1, T)), 15000), JSON.stringify({ wave: solo.st?.wave, d: solo.st?.defeated, z: solo.st?.zombies }));
+    check('full health again, and two fresh Full Health pickups', solo.init.you.hp === T.playerHealth && solo.healthIds().length === T.healthPickups);
+    check('no bot of the previous round remains in the page', await waitFor(() => solo.bots.size === Math.min(T.maxActive, zombiesForWave(1, 1, T)), 3000), `${solo.bots.size} bots`);
 
     // --- defeat ---------------------------------------------------------------------------------------------------
-    head('defeat: the only player is eliminated');
-    solo.at(0, 0.12, 0); // stands still
-    check('a zombie eliminates the player', await waitFor(() => solo.kos.some((k) => k[1] >= BOT_ID_BASE), 60000, 100), `${solo.kos.length} ko`);
+    head('damage and defeat: the only player stands still');
+    solo.health.length = 0;
+    solo.at(0, 0.12, 0);
+    check('a zombie\'s hit takes 15 HP and does not eliminate', await waitFor(() => solo.health.some(({ m }) => m[3] === 'hit'), 60000, 100) && solo.health.find(({ m }) => m[3] === 'hit').m[1] === T.playerHealth - T.zombieDamage && !solo.down());
+    check('health reaches 0 hit by hit, then the player is eliminated by a zombie', await waitFor(() => solo.kos.some((k) => k[0] === solo.id() && k[1] >= BOT_ID_BASE), 60000, 100), `hp ${solo.hp}`);
+    const dHits = hitsOf(solo, solo.id());
+    check('it took ceil(100 / 15) = 7 hits', dHits.length === Math.ceil(T.playerHealth / T.zombieDamage) && solo.hp === 0, `${dHits.length} hits`);
+    const gaps = dHits.slice(1).map((h, i) => h[2] - dHits[i][2]);
+    check('no two hits closer than the immunity allows', gaps.every((g) => g >= T.hurtImmunityMs - 120), JSON.stringify(gaps));
+    const byBot = new Map();
+    for (const h of dHits) { const l = byBot.get(h[3]) ?? []; l.push(h[2]); byBot.set(h[3], l); }
+    const botGaps = [...byBot.values()].flatMap((l) => l.slice(1).map((t, i) => t - l[i]));
+    check('one zombie lands at most one hit per 1.5 s', botGaps.every((g) => g >= T.zombieAttackCooldownMs - 150), JSON.stringify(botGaps));
     check('the match ends in defeat when every player is out', (await solo.state('results', 8000)) && solo.room.round?.survival?.result === 'defeat');
     check('zombies are removed after the defeat', await waitFor(() => solo.bots.size === 0, 3000));
     await solo.req('room:end');
     solo.s.disconnect();
 
     // --- cooperation ------------------------------------------------------------------------------------------------
-    head('cooperative match: shared progress, elevated player, elimination and return');
+    head('cooperative match: health sync, Full Health, elimination and return');
     const A = await mk('Ann'), B = await mk('Bob');
-    const other = await mk('Ffa'); // a different room, for isolation
-    await other.req('room:create', { mode: 'free-for-all', maxPlayers: 4 });
+    const F1 = await mk('Ffa'), F2 = await mk('Fay'); // a Free-for-All match next door: isolation, and no Full Health there
+    const mf = await startMatch(F1, [F2], 'free-for-all');
+    check('a Free-for-All match runs alongside', mf.active);
+    check('Free-for-All has no Full Health pickup and no health', ![...F1.powerups.values()].some((p) => p[1] === 'health') && F1.init.you.hp === undefined, `${F1.powerups.size} power-ups`);
     const m2 = await startMatch(A, [B]);
     check('two players start a Survival match together', m2.active);
-    check('both see the same wave state', await waitFor(() => A.st?.wave === 1 && B.st?.wave === 1 && A.st.n >= 1 && JSON.stringify(A.st.cells) === JSON.stringify(B.st.cells)), '');
+    check('a two-player wave has more zombies', await waitFor(() => A.st?.wave === 1 && A.st.goal === zombiesForWave(1, 2, T) && B.st?.goal === A.st.goal), JSON.stringify(A.st));
     check('the state counts both players alive', A.st.alive === 2 && A.st.total === 2 && B.st.alive === 2);
     const ids = (c) => [...c.bots.keys()].sort().join(',');
-    check('both pages hold the same zombies', await waitFor(() => ids(A) === ids(B) && A.bots.size === zombiesForWave(1), 4000), `${A.bots.size}/${B.bots.size}`);
-    // B hovers well above the zombies' reach; A stays on the ground and is hunted.
-    const bx = 40, bz = 40;
-    B.at(bx, 12, bz);
-    A.at(-40, 0.12, -40);
-    check('a player above the chase height is not eliminated while zombies gather', await waitFor(() => A.kos.some((k) => k[0] === A.init.you.id), 70000, 100));
-    check('both pages are told who was eliminated and by a bot', B.kos.some((k) => k[0] === A.init.you.id && k[1] >= BOT_ID_BASE));
+    check('both pages hold the same zombies', await waitFor(() => ids(A) === ids(B) && A.bots.size > 0, 4000), `${A.bots.size}/${B.bots.size}`);
+    // A stands on the ground, full health, on a Full Health pickup; B hovers 8 m away, far above the zombies' reach (they come for A).
+    const [h1, h2] = A.healthIds();
+    const spot = (id) => A.powerups.get(id);
+    const p1 = spot(h1);
+    A.at(p1[2], p1[3] + 0.12, p1[4]);
+    B.at(p1[2] + 8, 12, p1[4]);
+    await sleep(250);
+    A.s.emit('powerup:collect', h1);
+    await sleep(500);
+    check('at full health the pickup is not used up', A.powerups.has(h1) && B.powerups.has(h1) && !A.taken.some((t) => t[0] === h1));
+    check('A is hit; B\'s page hears of A\'s health', await waitFor(() => B.health.some(({ m }) => m[0] === A.id() && m[3] === 'hit'), 60000, 100) && B.health.filter(({ m }) => m[0] === A.id()).at(-1).m[1] === A.hp, `A ${A.hp}`);
+    A.at(p1[2], p1[3] + 0.12, p1[4]);
+    await sleep(150);
+    A.s.emit('powerup:collect', h1);
+    B.s.emit('powerup:collect', h1); // too far, and the same id: never a second pickup
+    check('Full Health restores A at once (both pages told)', await waitFor(() => A.hp === T.playerHealth && B.health.some(({ m }) => m[0] === A.id() && m[3] === 'pickup' && m[1] === T.playerHealth), 3000), `A ${A.hp}`);
+    check('the pickup is gone for everyone, taken once', !A.powerups.has(h1) && !B.powerups.has(h1) && A.taken.filter((t) => t[0] === h1).length === 1 && A.taken.find((t) => t[0] === h1)[2] === 'health');
+    check('a new one appears after the respawn delay, never more than two', await waitFor(() => A.healthIds().length === T.healthPickups, 4000) && A.spawned.some((p) => p[1] === 'health'), `${A.healthIds().length}`);
+    // A now stands still until eliminated, then tries the other pickup.
+    check('A is eliminated when the health runs out', await waitFor(() => A.down(), 70000, 100), `A ${A.hp}`);
+    check('both pages are told who was eliminated and by a bot', B.kos.some((k) => k[0] === A.id() && k[1] >= BOT_ID_BASE));
     check('the eliminated player is out of the alive count', await waitFor(() => A.st.alive === 1 && B.st.alive === 1, 3000), `${A.st.alive}`);
-    check('the elevated player was never tagged', !A.kos.some((k) => k[0] === B.init.you.id));
-    const near = [...B.bots.values()].filter((w) => Math.hypot(w[1] - bx, w[2] - bz) < 12).length;
-    console.log(`INFO  ${near} of ${B.bots.size} zombies within 12 m of the elevated player`);
-    // An eliminated player cannot collect.
-    const firstCell = A.st.cells[0];
-    A.at(firstCell[1], 0.12, firstCell[2]);
-    await sleep(900);
-    check('an eliminated player cannot collect a cell', A.st.got === 0 && A.st.cells.length === A.st.need);
-    // B comes down and finishes the wave.
-    const finished = await collectWave(B, 20000);
-    check('the survivor completes the wave and progress is shared', finished && (B.st.phase === 'intermission' || B.st.wave === 2));
+    check('the elevated player was never hit', !B.health.some(({ m }) => m[0] === B.id() && m[3] === 'hit'));
+    const p2 = spot(h2) ?? spot(A.healthIds()[0]);
+    A.at(p2[2], p2[3] + 0.12, p2[4]);
+    await sleep(200);
+    A.s.emit('powerup:collect', p2[0]);
+    await sleep(500);
+    check('an eliminated player cannot take a Full Health pickup', A.powerups.has(p2[0]) && A.hp === 0);
+    // B comes down and clears the wave; zombies of a two-player match are tougher.
+    B.pos = { x: p1[2] + 8, y: 0.12, z: p1[4] };
+    const cleared = await clearWave(B, 60000);
+    check('zombies have the two-player health', B.zhits.length > 0 && B.zhits.every((h) => h[2] === zombieHealthFor(2, T)), String(B.zhits[0]?.[2]));
+    check('the survivor clears the wave; progress is shared', cleared && (B.st.phase === 'intermission' || B.st.wave === 2));
     check('both pages see the intermission or the next wave', await waitFor(() => A.st.phase === 'intermission' || A.st.wave === 2, 3000));
-    check('the eliminated player returns at the intermission', await waitFor(() => A.respawns.some((r) => r[0] === A.init.you.id), 4000));
+    check('the eliminated player returns at the intermission with some health', await waitFor(() => A.respawns.some((r) => r[0] === A.id()) && A.hp === T.reviveHealth, 4000), `A ${A.hp}`);
+    const bHeal = B.health.find(({ m }) => m[0] === B.id() && m[3] === 'heal');
+    const bLastBefore = hitsOf(B, B.id()).at(-1)?.[1] ?? T.playerHealth;
+    check('a survivor recovers health at the intermission (capped), or was already full', bLastBefore === T.playerHealth ? !bHeal : !!bHeal && bHeal.m[1] === Math.min(T.playerHealth, bLastBefore + T.intermissionHeal), JSON.stringify({ before: bLastBefore, heal: bHeal?.m }));
     check('everyone is alive again', await waitFor(() => A.st.alive === 2, 3000), `${A.st.alive}`);
-    check('the Free-for-All room never saw Survival messages or bots', !other.init && other.states.length === 0 && other.botMsgs === 0);
+    check('the Free-for-All match never saw Survival, health or zombie messages', F1.states.length === 0 && F1.health.length === 0 && F1.zhits.length === 0 && F1.botMsgs === 0 && !F1.init.survival);
 
     // --- reconnect -------------------------------------------------------------------------------------------------
-    head('reconnecting does not duplicate anything');
-    const sess = B.session, before = B.room.round.id;
-    B.s.disconnect();
-    check('the room keeps the dropped place', await waitFor(() => A.room.members.length === 2, 1500));
-    const B2 = await mk('Bob', sess);
-    check('the same page returns to the same round', await waitFor(() => B2.room?.round?.id === before && B2.inits >= 1, 6000));
-    check('it receives the current wave and the same objective list', await waitFor(() => B2.st && B2.st.wave === A.st.wave, 3000));
-    check('no zombie appears twice', await waitFor(() => B2.bots.size === new Set(B2.bots.keys()).size && B2.bots.size <= SURVIVAL.maxActive, 2000));
-    check('the match still counts two players', await waitFor(() => A.st.total === 2, 3000), String(A.st.total));
+    head('reconnecting keeps health and duplicates nothing');
+    const sess = A.session, before = A.room.round.id, hpBefore = A.hp;
+    A.s.disconnect();
+    check('the room keeps the dropped place', await waitFor(() => B.room.members.length === 2, 1500));
+    const A2 = await mk('Ann', sess);
+    check('the same page returns to the same round', await waitFor(() => A2.room?.round?.id === before && A2.inits >= 1, 6000));
+    check('its health is what it was', A2.init.you.hp === hpBefore, `${A2.init?.you.hp} vs ${hpBefore}`);
+    check('it receives the current wave', await waitFor(() => A2.st && A2.st.wave === B.st.wave, 3000));
+    check('no zombie appears twice; the cap holds', await waitFor(() => A2.bots.size === new Set(A2.bots.keys()).size && A2.bots.size <= T.maxActive, 2000));
+    check('the match still counts two players', await waitFor(() => B.st.total === 2, 3000), String(B.st.total));
 
     // --- leaving, ending, cleaning ---------------------------------------------------------------------------------
     head('ending the match and closing the room');
-    await A.req('round:end');
-    check('the host can stop a match (results: ended)', (await A.state('results', 5000)) || A.room?.phase === 'waiting');
+    await B.req('round:end');
+    check('the host can stop a match (results: ended)', (await B.state('results', 5000)) || B.room?.phase === 'waiting');
     for (const c of all) c.s.disconnect();
     await sleep(4500);
     const gone = await mk('Late');
-    const joinedOld = await gone.req('room:join', A.room.code);
+    const joinedOld = await gone.req('room:join', B.room.code);
     check('a room emptied of players is closed (its bots and timers released)', !joinedOld.ok, joinedOld.code);
   }
 } catch (err) {

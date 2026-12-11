@@ -242,15 +242,15 @@ export class Hud {
    * (a sweeping shade, plus seconds left for the special), and what the click does instead while
    * equipment is in hand. `null` hides it.
    */
-  setKit(kit: { team: TeamId | null; species: SpeciesId; primary: PrimaryId; special: SpecialId | null; primaryLeft: number; specialLeft: number; equipment: 'blaster' | 'snowball' | null } | null): void {
+  setKit(kit: { team: TeamId | null; species: SpeciesId; primary: PrimaryId; special: SpecialId | null; primaryLeft: number; specialLeft: number; equipment: 'blaster' | 'snowball' | null; survival?: boolean } | null): void {
     const el = $('kit');
-    const key = kit ? `${kit.team}|${kit.species}|${kit.primary}|${kit.special}` : '';
+    const key = kit ? `${kit.team}|${kit.species}|${kit.primary}|${kit.special}|${!!kit.survival}` : '';
     if (key !== this.kitKey) {
       this.kitKey = key;
       el.hidden = !kit;
       $('app').classList.toggle('has-kit', !!kit);
       $('help-special').hidden = !kit?.special;
-      $('help-primary').innerHTML = kit ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · tag an opponent to score` : '<b>Click</b>: primary ability · tag a player to score';
+      $('help-primary').innerHTML = kit ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · ${kit.survival ? 'hit a zombie (snowballs hit them too)' : 'tag an opponent to score'}` : '<b>Click</b>: primary ability · tag a player to score';
       if (kit?.special) $('help-special').innerHTML = `<kbd>Q</kbd>: ${SPECIALS[kit.special].name}`;
       this.kitPrimaryCd = this.kitSpecialCd = this.kitSpecialSecs = -1;
       this.kitPrimaryState = '';

@@ -6,8 +6,8 @@ lobby and the others join with its five-character code (Phase 3.14). In Free-for
 character carries a little woodcutter axe; tag other players with a swing to score in a friendly
 knockout game. In **Aliens vs. Zombies** (Phase 3.16) two teams play with their species' own
 powers: Energy Pulse and Teleport for the aliens, Zombie Swipe and Zombie Stomp for the zombies.
-In **Survival** (Phase 3.19.1) everyone plays an alien and works together against computer-controlled
-zombies for five waves. These are the game's **three modes**: Free-for-All, Aliens vs. Zombies and
+In **Survival** (Phase 3.19.1, combat since Phase 3.19.3) everyone plays an alien and works together to
+defeat five waves of computer-controlled zombies. These are the game's **three modes**: Free-for-All, Aliens vs. Zombies and
 Survival. Survival replaced the earlier Infection mode (Phase 3.17) in Phase 3.19.2.
 
 Until Phase 3.11 the game was called **Koreez Town**, with the Koreez mascot as its only
@@ -5434,7 +5434,7 @@ limits.
 
 ## Survival mode
 
-Cooperative: survive 5 waves of server-controlled zombies by collecting energy cells. Select Survival when creating a room (solo or up to 16 players). See docs/SURVIVAL.md.
+Cooperative: defeat 5 waves of server-controlled zombies with your attacks, with health, revival at intermissions and Full Health pickups. Select Survival when creating a room (solo or up to 16 players). See docs/SURVIVAL.md.
 
 ## Phase 3.19.2 — Survival replaces Infection
 
@@ -5455,3 +5455,15 @@ lobby and the room settings: **Free-for-All**, **Aliens vs. Zombies**, **Surviva
 - Free-for-All and Aliens vs. Zombies gameplay is unchanged. Tests: `infection.mjs`, `infection-ui.mjs` and `infection-perf.mjs`
   were removed; `lobby.mjs`, `mobile.mjs`, `team-mode.mjs`, `results.mjs`, `results-ui.mjs` and `release-browser.mjs` now expect
   three modes, and `lobby.mjs` checks that Infection requests are refused (see `tools/tests/README.md`).
+
+## Phase 3.19.3 — Survival becomes zombie combat
+
+The energy-cell objective is gone. Players now **defeat** each wave's zombies with their existing attacks (the alien primary attack
+and snowballs, 25 damage each; a zombie has 60 HP). A wave ends when all its zombies are defeated; five waves win, everyone down
+loses. Survival-only, server-authoritative health: players have 100 HP, a zombie swipe takes 15 (once per 1.5 s per zombie, then
+0.8 s immunity), so nobody falls to one hit. At each 10 s intermission survivors recover 30 HP and eliminated players return (50 HP)
+if a teammate survived. Waves: 6, 9, 12, 15, 18 zombies solo, +50% per extra player (+10% zombie health per extra player), at most
+24 in play with replacements as zombies fall. New **Full Health** pickup (Survival only): a rotating green cross that restores the
+collector to full; two at a time, respawning after 25–40 s. HUD: health bar, wave, zombies remaining, surviving teammates, your
+defeats, intermission countdown. Balancing is all in `shared/survival.ts`; details in `docs/SURVIVAL.md`. Free-for-All and
+Aliens vs. Zombies are unchanged.

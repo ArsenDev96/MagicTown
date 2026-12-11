@@ -76,7 +76,7 @@ import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 import { BOT_TUNING } from '../shared/bots.ts';
-import { SURVIVAL, type SurvivalResult } from '../shared/survival.ts';
+import { SURVIVAL, type HealthCause, type HealthMessage, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
@@ -96,7 +96,7 @@ export interface WorldConfig {
   /** The BotManager class, supplied by the server only when `bots` > 0 (so the normal game never loads the bots' code or navigation tables). */
   botManager?: typeof BotManager;
   /** Survival (Phase 3.19.1): the director class, supplied with `botManager` once the server has loaded them (never in a plain server's startup). */
-  survival?: { director: typeof SurvivalDirector; tuning?: Partial<typeof SURVIVAL> };
+  survival?: { director: typeof SurvivalDirector; tuning?: Partial<SurvivalTuning> };
 }
 
 /** A player entering the world, as the room knows them (name already unique within the room). */
@@ -161,6 +161,9 @@ export interface PlayerRecord {
   stompTimer: ReturnType<typeof setTimeout> | undefined;
   /** Round statistics (Phase 3.18): kept across a reconnect, measured only from validated events. */
   tally: Tally;
+  /** Survival (Phase 3.19.3): health left, and until when a new hit does nothing (ms). Unused in the other modes. */
+  hp: number;
+  hurtUntil: number;
 }
 
 /** What the server measures for one player over one round (see shared/awards.ts). */
@@ -189,6 +192,8 @@ interface Reservation {
   snow: number;
   /** When the special ability is ready again (Phase 3.16, ms): a reconnect never resets the cooldown. */
   specialReadyAt: number;
+  /** Survival (Phase 3.19.3): health, kept like the scores. */
+  hp: number;
   until: number;
 }
 
@@ -265,11 +270,19 @@ export class GameWorld {
   readonly survival: boolean;
   readonly director: SurvivalDirector | null = null;
   private readonly survivalEnd: ((result: SurvivalResult) => void) | null;
+  /** Survival's balance (shared/survival.ts, with the server's test tuning); null in every other mode. */
+  private readonly sv: SurvivalTuning | null;
+  /** Survival's Full Health pickups (Phase 3.19.3): how many may lie in the town at once (0 in the other modes) and where. */
+  private readonly healthMax: number;
+  private readonly healthSpots: readonly number[];
 
   constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number, survivalEnd: ((result: SurvivalResult) => void) | null = null) {
     this.io = io;
     this.survivalEnd = survivalEnd;
     this.survival = mode.rules.teams === 'survival';
+    this.sv = this.survival ? { ...SURVIVAL, ...cfg.survival?.tuning } : null;
+    this.healthMax = this.sv && cfg.survival ? Math.max(0, Math.floor(this.sv.healthPickups)) : 0;
+    this.healthSpots = cfg.survival?.director.healthSpots ?? [];
     this.label = `${code}#${round}`;
     // Its own channel per round: nothing addressed to an earlier round's world can reach this one.
     this.channel = `world:${code}#${round}`;
@@ -283,12 +296,14 @@ export class GameWorld {
     this.kinds = only.length ? only : modeKinds;
     // Power-ups lie in the town from the start, waiting for players.
     for (let i = 0; i < this.maxPowerups; i++) this.spawnCollectible();
+    for (let i = 0; i < this.healthMax; i++) this.spawnHealth();
     // Bots (development only): placed away from where the players start; they move once the round's play begins.
     const spawns = TOWN_SPAWNS.map((s) => ({ x: s.x, z: s.z }));
     if (this.survival) {
       // Survival: a pool of zombie slots (all out of play) that the director fills wave by wave. Available on any server, development flags or not.
       if (!cfg.botManager || !cfg.survival) throw new Error('Survival needs the bot modules');
-      this.bots = new cfg.botManager(this.botHost(), SURVIVAL.maxActive, hashString(this.channel), spawns, true);
+      this.bots = new cfg.botManager(this.botHost(), this.sv!.maxActive, hashString(this.channel), spawns, true);
+      this.bots.attackCooldownMs = this.sv!.zombieAttackCooldownMs;
       this.director = new cfg.survival.director(this.survivalHost(), this.bots, hashString(this.channel), cfg.survival.tuning);
     } else {
       this.bots = cfg.bots > 0 && cfg.botManager ? new cfg.botManager(this.botHost(), Math.min(cfg.bots, BOT_TUNING.maxBots), hashString(this.channel), spawns) : null;
@@ -304,24 +319,89 @@ export class GameWorld {
           fn({ id: i.id, x: i.x, y: i.y, z: i.z, alive: rec.respawnAt === 0 });
         }
       },
-      award: (id) => { const rec = this.players.get(id); if (rec) rec.info.ko++; },
-      revive: () => this.reviveAll(),
+      intermission: () => this.intermission(),
       send: (state) => { if (!this.disposed) this.emit('survival:state', state); },
       end: (result) => { if (!this.disposed) this.survivalEnd?.(result); },
     };
   }
 
-  /** Survival: every eliminated player returns (an intermission began), including pages that dropped while out. */
-  private reviveAll(): void {
-    for (const rec of [...this.players.values()]) if (rec.respawnAt > 0) this.respawn(rec);
-    for (const r of this.reservations.values()) if (r.respawnAt > 0) r.respawnAt = 1; // back as soon as the page returns
+  /**
+   * Survival: a wave was cleared. Survivors recover some health (never above the maximum) and every eliminated player returns
+   * (respawn gives them `reviveHealth`), including pages that dropped while out.
+   */
+  private intermission(): void {
+    const sv = this.sv!;
+    for (const rec of [...this.players.values()]) {
+      rec.hurtUntil = 0;
+      if (rec.respawnAt > 0) this.respawn(rec);
+      else if (rec.hp < sv.playerHealth) this.setHealth(rec, Math.min(sv.playerHealth, rec.hp + sv.intermissionHeal), 'heal', 0);
+    }
+    for (const r of this.reservations.values()) {
+      if (r.respawnAt > 0) r.respawnAt = 1; // back as soon as the page returns
+      else r.hp = Math.min(sv.playerHealth, r.hp + sv.intermissionHeal);
+    }
   }
 
-  /** Survival: a zombie's swipe landed. The player is out for the rest of the wave (they return at the next intermission). */
-  private eliminate(best: PlayerRecord, bot: BotView, now: number): void {
-    this.takeOut(best, bot.id, bot.tags, now, SURVIVAL.eliminatedHoldMs, 0);
-    this.log(`bot #${bot.id} eliminated ${best.info.name}`);
+  /** Survival: a player's health is now `hp` (everyone is told: the HUD's bar, and the team mates'). */
+  private setHealth(rec: PlayerRecord, hp: number, cause: HealthCause, by: number): void {
+    rec.hp = hp;
+    rec.info.hp = hp;
+    const msg: HealthMessage = [rec.info.id, hp, this.sv!.playerHealth, cause, by];
+    this.emit('player:health', msg);
+  }
+
+  /**
+   * Survival (Phase 3.19.3): a zombie's swipe landed. It takes `zombieDamage` unless the player was hit less than `hurtImmunityMs`
+   * ago; at 0 health the player is out for the rest of the wave (they return at the next intermission).
+   */
+  private hurt(rec: PlayerRecord, bot: BotView, now: number): void {
+    const sv = this.sv!;
+    if (now < rec.hurtUntil || rec.hp <= 0) return;
+    rec.hurtUntil = now + sv.hurtImmunityMs;
+    this.setHealth(rec, Math.max(0, rec.hp - sv.zombieDamage), 'hit', bot.id);
+    if (rec.hp > 0) return;
+    this.takeOut(rec, bot.id, bot.tags, now, sv.eliminatedHoldMs, 0);
+    this.log(`bot #${bot.id} eliminated ${rec.info.name}`);
     this.director?.changed();
+  }
+
+  /**
+   * Survival (Phase 3.19.3): `rec`'s attack reached zombie `id`. Its health goes down; at 0 it is defeated: `rec` scores, everyone
+   * hears of it before the zombie leaves play, and the director counts it. A zombie already defeated is never hit again.
+   */
+  private hitZombie(rec: PlayerRecord, id: number, amount: number): void {
+    if (!this.play || !this.bots || !this.director) return;
+    const r = this.bots.damage(id, amount);
+    if (!r) return;
+    if (r.defeated) rec.info.ko++;
+    const msg: ZombieHitMessage = [id, r.hp, r.max, rec.info.id, rec.info.ko, r.defeated ? 1 : 0];
+    this.emit('zombie:hit', msg);
+    if (!r.defeated) return;
+    this.bots.deactivate(id);
+    this.director.zombieDefeated();
+  }
+
+  /**
+   * Survival: the zombie a primary attack reaches, the way it would reach a player (nearest in range, inside the cone in front,
+   * at about the same height: the zombies stand on the town's ground, near 0), or null.
+   */
+  private zombieInReach(rec: PlayerRecord, range: number, halfAngle: number, maxRise: number): number | null {
+    if (!this.bots) return null;
+    const a = rec.info;
+    if (a.y > maxRise) return null; // on a roof or high in a jump: nothing below is in reach
+    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+    const minDot = Math.cos(halfAngle);
+    let best: number | null = null;
+    let bestD = range;
+    this.bots.forEachActive((b) => {
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bestD) return;
+      if (d > 0.3 && (dx * fx + dz * fz) / d < minDot) return; // behind or beside
+      best = b.id;
+      bestD = d;
+    });
+    return best;
   }
 
   /** What the bots need from this world: the aliens to hunt, the tagging rules, and the way to tell the pages. */
@@ -350,6 +430,7 @@ export class GameWorld {
         return null;
       } : undefined,
       send: (msg) => { if (!this.disposed) this.emit('bots:state', msg); },
+      hunt: this.survival, // Survival's horde always knows where the players are (Phase 3.19.3)
     };
   }
 
@@ -425,7 +506,13 @@ export class GameWorld {
       // A special's cooldown keeps running while away (a reconnect never resets it).
       specialReadyAt: reserved?.specialReadyAt ?? 0, specialSeq: -1, stompTimer: undefined,
       tally: this.tallyFor(e.session ?? `#${e.id}`),
+      hp: 0, hurtUntil: 0,
     };
+    // Survival: full health, or what a returning page had.
+    if (this.sv) {
+      rec.hp = reserved ? Math.max(0, Math.min(this.sv.playerHealth, reserved.hp)) : this.sv.playerHealth;
+      info.hp = rec.hp;
+    }
     this.players.set(e.id, rec);
     // Knocked out when the page dropped: still out for the rest of the countdown, then a normal
     // respawn (straight away if the countdown already ran out while disconnected).
@@ -472,7 +559,7 @@ export class GameWorld {
     if (reserve && rec.session) {
       this.reservations.set(rec.session, {
         ko: info.ko, out: info.out, respawnAt: rec.respawnAt, abilityUntil: [...rec.abilityUntil],
-        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, until: Date.now() + this.reservationMs,
+        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, hp: rec.hp, until: Date.now() + this.reservationMs,
       });
     }
     rec.socket.leave(this.channel);
@@ -691,6 +778,7 @@ export class GameWorld {
     if (cid === null || rec.respawnAt > 0 || info.seq < 0) return;
     const c = this.collectibles.get(cid);
     if (!c || !canReach(info, POWERUP_POINTS[c.spot])) return;
+    if (c.kind === 'health') return this.collectHealth(rec, c, cid);
     this.collectibles.delete(cid); // synchronous: a second request for it finds nothing
     const ability: AbilityKind = c.kind === 'mystery' ? ABILITY_KINDS[Math.floor(Math.random() * ABILITY_KINDS.length)] : c.kind;
     const durationMs = POWERUPS[ability].durationMs;
@@ -700,6 +788,22 @@ export class GameWorld {
     this.emit('powerup:taken', msg);
     this.scheduleCollectible(c.spot);
     this.log(`${info.name} collected ${c.kind}${c.kind === 'mystery' ? ' → ' + ability : ''}`);
+  }
+
+  /**
+   * Survival's Full Health pickup (Phase 3.19.3): restores the taker's health at once. A player already at full health leaves it
+   * lying (it is not used up); an eliminated one can't reach collect() at all. Another appears 25–40 s later.
+   */
+  private collectHealth(rec: PlayerRecord, c: Collectible, cid: number): void {
+    const sv = this.sv;
+    if (!sv || rec.hp <= 0 || rec.hp >= sv.playerHealth) return;
+    this.collectibles.delete(cid); // synchronous: a second request for it finds nothing
+    rec.tally.powerups++;
+    const msg: TakenMessage = [cid, rec.info.id, 'health', 0];
+    this.emit('powerup:taken', msg);
+    this.setHealth(rec, sv.playerHealth, 'pickup', 0);
+    this.scheduleHealth(c.spot);
+    this.log(`${rec.info.name} collected Full Health`);
   }
 
   /**
@@ -868,6 +972,8 @@ export class GameWorld {
     info.x = s.x; info.y = s.y; info.z = s.z; info.yaw = s.yaw; info.vx = 0; info.vz = 0; info.vy = 0;
     const msg: RespawnMessage = [info.id, s.x, s.y, s.z, s.yaw, SPAWN_PROTECTION_MS];
     this.emit('player:respawn', msg);
+    // Survival: an eliminated player returns (at an intermission) with some health back.
+    if (this.sv && rec.hp <= 0) this.setHealth(rec, Math.min(this.sv.playerHealth, this.sv.reviveHealth), 'revive', 0);
   }
 
   private scheduleRespawn(rec: PlayerRecord): void {
@@ -890,6 +996,12 @@ export class GameWorld {
     const def = PRIMARIES[rec.primary];
     const minDot = Math.cos(axe ? TAG_HALF_ANGLE : def.halfAngle);
     const maxRise = axe ? 1.2 : def.maxRise;
+    // Survival (Phase 3.19.3): the attack is for the zombies (team mates are never hit).
+    if (this.survival) {
+      const z = this.zombieInReach(rec, axe ? TAG_RANGE : def.range, axe ? TAG_HALF_ANGLE : def.halfAngle, maxRise);
+      if (z !== null) this.hitZombie(rec, z, this.sv!.primaryDamage);
+      return;
+    }
     let best: PlayerRecord | null = null;
     let bestD = axe ? TAG_RANGE : def.range;
     let stopped: PlayerRecord | null = null; // the nearest shielded foe the swing reached (Phase 3.18 statistic)
@@ -1033,11 +1145,11 @@ export class GameWorld {
     this.log(`${a.name} tagged ${best.info.name} (${a.ko} knockouts / ${best.info.out} times out)`);
   }
 
-  /** A bot's swipe landed on `best` (Phase 3.18.3A): the same knockout as any tag, credited to the bot (and, in a team mode, to the zombies). */
+  /** A bot's swipe landed on `best` (Phase 3.18.3A): the same knockout as any tag, credited to the bot (and, in a team mode, to the zombies); in Survival, damage. */
   private botTag(bot: BotView, best: PlayerRecord): void {
     const now = Date.now();
     if (!this.play || this.disposed || !this.live(best) || !taggable(best, now)) return;
-    if (this.survival) return this.eliminate(best, bot, now);
+    if (this.survival) return this.hurt(best, bot, now);
     if (this.teamMode) this.teamScores.zombies++;
     this.takeOut(best, bot.id, bot.tags, now);
     this.log(`bot #${bot.id} tagged ${best.info.name} (${best.info.out} times out)`);
@@ -1080,7 +1192,7 @@ export class GameWorld {
    * nothing else is free). Preferred: away from other power-ups and from players in play; then
    * just away from players; then anywhere free.
    */
-  private pickSpot(avoid: number): number | null {
+  private pickSpot(avoid: number, pool: readonly number[] | null = null): number | null {
     const used = new Set<number>();
     for (const c of this.collectibles.values()) used.add(c.spot);
     const quality = (i: number): number => {
@@ -1095,7 +1207,8 @@ export class GameWorld {
       return 2;
     };
     const free: number[] = [];
-    for (let i = 0; i < POWERUP_POINTS.length; i++) if (!used.has(i) && i !== avoid) free.push(i);
+    if (pool) { for (const i of pool) if (!used.has(i) && i !== avoid) free.push(i); }
+    else for (let i = 0; i < POWERUP_POINTS.length; i++) if (!used.has(i) && i !== avoid) free.push(i);
     if (free.length === 0) return avoid >= 0 && !used.has(avoid) ? avoid : null;
     const scored = free.map((i) => [i, quality(i)] as const);
     for (const level of [2, 1, 0]) {
@@ -1105,13 +1218,40 @@ export class GameWorld {
     return null;
   }
 
+  /** Collectibles of the random kinds lying in the town (Survival's Full Health pickups are counted apart). */
+  private countOf(health: boolean): number {
+    let n = 0;
+    for (const c of this.collectibles.values()) if ((c.kind === 'health') === health) n++;
+    return n;
+  }
+
   private spawnCollectible(avoid = -1): void {
-    if (this.disposed || this.collectibles.size >= this.maxPowerups) return;
+    if (this.disposed || this.countOf(false) >= this.maxPowerups) return;
     const spot = this.pickSpot(avoid);
     if (spot === null) return;
     const c: Collectible = { id: this.nextCollectibleId++, kind: this.pickKind(), spot };
     this.collectibles.set(c.id, c);
     this.emit('powerup:spawned', collectibleMessage(c));
+  }
+
+  /** Survival (Phase 3.19.3): a Full Health pickup on reachable ground (never while the match is over). */
+  private spawnHealth(avoid = -1): void {
+    if (this.disposed || this.director?.over || this.countOf(true) >= this.healthMax) return;
+    const spot = this.pickSpot(avoid, this.healthSpots);
+    if (spot === null) return;
+    const c: Collectible = { id: this.nextCollectibleId++, kind: 'health', spot };
+    this.collectibles.set(c.id, c);
+    this.emit('powerup:spawned', collectibleMessage(c));
+  }
+
+  /** A taken Full Health pickup is replaced after a random delay (healthRespawnMinMs–healthRespawnMaxMs). */
+  private scheduleHealth(emptied: number): void {
+    const sv = this.sv!;
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      this.spawnHealth(emptied);
+    }, sv.healthRespawnMinMs + Math.random() * Math.max(0, sv.healthRespawnMaxMs - sv.healthRespawnMinMs));
+    this.timers.add(t);
   }
 
   /** A replacement appears after a random delay (COLLECTIBLES.respawnMinMs–respawnMaxMs). */
@@ -1158,6 +1298,18 @@ export class GameWorld {
     return best ? { p: best, s: bestS } : null;
   }
 
+  /** Survival: the first zombie a snowball meets between `s0` and `s1` metres along its path (zombies stand on the ground, near 0). */
+  private zombieOnPath(f: Flight, s0: number, s1: number): { id: number; s: number } | null {
+    if (!this.bots) return null;
+    const handY = f.oy + SNOWBALLS.handUp;
+    let best: { id: number; s: number } | null = null;
+    this.bots.forEachActive((b) => {
+      const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, handY, s0, s1, b.x, 0, b.z);
+      if (s >= 0 && (!best || s < best.s)) best = { id: b.id, s };
+    });
+    return best;
+  }
+
   /** Advances every snowball to now: hits end it (one knockout per snowball), the end of its path removes it. */
   private flightTick(): void {
     const now = Date.now();
@@ -1165,6 +1317,20 @@ export class GameWorld {
       if (!this.live(f.owner)) { this.flights.delete(f.id); continue; } // thrower left: no one to score
       if (now < f.releaseAt) continue;
       const s1 = Math.min(f.stop, SNOWBALLS.handAhead + (SNOWBALLS.speed * (now - f.releaseAt)) / 1000);
+      // Survival (Phase 3.19.3): snowballs are for the zombies.
+      if (this.survival) {
+        const z = this.zombieOnPath(f, f.s, s1);
+        if (z) {
+          this.flights.delete(f.id); // synchronous: never hits twice
+          const msg: SnowHitMessage = [f.id, z.id, f.bx + f.dx * z.s, f.oy + SNOWBALLS.handUp + snowballHeight(z.s), f.bz + f.dz * z.s];
+          this.emit('snowball:hit', msg);
+          this.hitZombie(f.owner, z.id, this.sv!.snowballDamage);
+          continue;
+        }
+        f.s = s1;
+        if (s1 >= f.stop || now - f.releaseAt > SNOWBALL_MAX_FLIGHT_S * 1000 + 100) this.flights.delete(f.id);
+        continue;
+      }
       const hit = this.flightTarget(f, f.s, s1, now);
       if (hit) {
         this.flights.delete(f.id); // synchronous: never scores twice
@@ -1203,11 +1369,11 @@ export class GameWorld {
   }
 
   /** Test and log aid: what this world holds right now. */
-  describe(): { players: number; powerups: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null; bots: number } {
+  describe(): { players: number; powerups: number; health: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null; bots: number } {
     let stomps = 0;
     for (const p of this.players.values()) if (p.stompTimer) stomps++;
     return {
-      players: this.players.size, powerups: this.collectibles.size, flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length,
+      players: this.players.size, powerups: this.countOf(false), health: this.countOf(true), flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length,
       play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0) + stomps + (this.bots?.running ? 1 : 0), teams: this.teamMode ? { ...this.teamScores } : null,
       bots: this.bots?.active ?? 0,
     };

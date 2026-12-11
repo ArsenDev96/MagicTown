@@ -1,158 +1,125 @@
-# Survival (Phase 3.19.1): cooperative mode, MVP
+# Survival (Phase 3.19.3): cooperative zombie combat
 
-> Phase 3.19.2: Survival **replaced** Infection. The game has three modes: Free-for-All, Aliens vs. Zombies and Survival (the third
-> card, where Infection used to be). Infection is no longer playable and the server refuses requests for it.
+> History: Phase 3.19.1 introduced Survival as an energy-cell collection mode; Phase 3.19.2 made it **replace** Infection (the game
+> has three modes: Free-for-All, Aliens vs. Zombies, Survival); Phase 3.19.3 replaced the cell objective with combat (this page).
 
-Everyone in the room is an alien. The zombies are computer-controlled (the Phase 3.18.3A bots). Each wave the players collect energy
-cells scattered over the ground of the town without being tagged. Five waves, then victory. Play alone or with up to 16 friends.
-
-This is an MVP: it is complete (lobby → countdown → waves → intermissions → results, rematch, reconnect) and meant to be played and
-judged, not final. Nothing here changed the other two modes (Free-for-All, Aliens vs. Zombies).
+Everyone in the room is an alien. The zombies are computer-controlled (the Phase 3.18.3A bots). Each wave the players **defeat
+every zombie** with their normal attacks while the zombies wear the players' health down. Five waves, then victory. Play alone or
+with up to 16 friends. Nothing here changes Free-for-All or Aliens vs. Zombies: health and damage exist only in Survival.
 
 ## Play it locally
 
 ```
 npm run build
-npm start                      # http://localhost:3000/  (production-like: the page and the server on one port)
+npm start                      # http://localhost:3000/
 ```
 
-Open the page, enter a nickname, **Play**, pick the **Survival** card, **Create**, **Ready**, **Start**. A lone player can start it
-(no development settings: `NODE_ENV=production` works too). For friends on the same network use the `LAN:` address `npm start` prints.
-For a quick test with short pauses (development servers only, ignored in production):
+Enter a nickname, **Play**, the **Survival** card, **Create**, **Ready**, **Start**. A lone player can start it. For a quick test
+with short waves (development servers only, ignored when `NODE_ENV=production`):
 
 ```
-SURVIVAL_TUNING='{"intermissionMs":2000,"stallMs":4000}' npm start
+SURVIVAL_TUNING='{"intermissionMs":2000,"soloZombies":[2,2,2,2,2]}' npm start
 ```
-
-Development with hot reload: `npm run dev` as before; Survival needs nothing extra.
 
 ## The match
 
 ```
-Lobby → Countdown (3 s) → Wave 1 → cells collected → Intermission (10 s) → Wave 2 → … → Wave 5 → Victory
-                                   every player eliminated ─────────────────────────────→ Defeat
+Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission (10 s) → Wave 2 → … → Wave 5 → Victory
+                                   every player at 0 HP ──────────────────────────────────────→ Defeat
 ```
 
-| | Wave 1 | 2 | 3 | 4 | 5 |
-|---|---|---|---|---|---|
-| Energy cells to collect | 3 | 4 | 5 | 6 | 7 |
-| Zombies at the start | 6 | 9 | 12 | 15 | 18 |
+- **Combat.** The alien primary attack (click / tap) hits a zombie in front of you for 25; a snowball hit does 25 too. A zombie has
+  60 HP (three hits; more with more players, see below). A hit zombie flinches (pop, puff sound); a defeated one bursts (green burst,
+  stars) and is removed from play and from navigation at once. Each zombie is defeated and scored exactly once (to the attacker).
+- **Health.** Players have 100 HP. A zombie's landed swipe takes 15; each zombie can land at most one swipe every 1.5 s, and after
+  any hit the player is immune for 0.8 s. Nobody is eliminated by one hit (seven hits from full).
+- **Elimination.** At 0 HP a player is out for the rest of the wave (stays connected, sees the HUD). At the next intermission the
+  survivors recover 30 HP (capped at 100) and the eliminated return with 50 HP, as long as at least one teammate survived. When
+  every player is down the match is a **defeat**. Clearing wave 5 is a **victory**.
+- **Zombies** spawn at least 24 m from every player and hunt the players across the whole town (no detection range in Survival);
+  a player standing out of reach (higher than 2 m over the ground) makes them switch to a reachable target or gather beneath.
+- **At most 24 zombies are in play at once.** A wave that needs more sends replacements as zombies fall.
+- **Power-ups** (speed, jump, shield) are on as before; a shield blocks zombie damage for its duration.
+- **Full Health pickups** (Survival only): a floating, rotating green medical cross with a soft glow. Walking into one restores
+  your health to the maximum (green burst, healing chime, "Full Health!"). At most 2 lie in the town at once, only at reachable ground
+  spots; a collected one returns after a random 25–40 s. A player at full health walks through it without using it; an
+  eliminated player cannot collect it. The server decides each pickup once, so two players reaching it together cannot both
+  get it. No new pickups appear once the match has ended; all disappear when the round ends or restarts.
+- Late joining is off. A dropped page returns to its place, health and state within 30 s.
 
-- **Energy cells** are glowing green orbs with a tall beam you can see across the town, on reachable *ground* only (never on roofs,
-  benches or inside buildings). Walk into one to collect it. The count is shared: any player's pickup counts for all, each cell once.
-  An arrow at the bottom of the screen points to the nearest one.
-- **Zombies** wander, drift towards the players, notice them within about 28 m, chase and tag. They are slower than a walking player
-  (3.2 m/s against 4.2). A swipe reaches about 1.35 m; a jump above 1 m dodges it.
-- **Pressure**: if nobody collects a cell for 25 s, one more zombie joins every 12 s, up to 24. Waiting in one safe place does not work.
-- **Elimination**: a tagged player is out until the wave is done. They keep their connection and HUD ("You were tagged. You return
-  when the wave is done."), cannot collect cells, and come back at the next intermission as long as a teammate survived.
-  When every player is eliminated the match is a **defeat**. Finishing wave 5 is a **victory**.
-- **Power-ups** are on (speed, jump, shield only). A shield makes you untouchable for its duration.
-- Late joining is off (like Aliens vs. Zombies). A dropped page returns to its place and state within 30 s.
+## HUD and results
+
+Top panel: **Wave n / 5** (and "next in N s" during the intermission), **🧟 zombies remaining**, **👽 surviving teammates /
+players**, **💥 your defeats**, a wave progress bar. Bottom: your **health bar** (green, turns red when low; flashes on a hit,
+glows on a heal) plus a red screen-edge flash when you are hurt. Banners: "Wave n — Defeat X zombies!", "Wave n cleared!",
+Victory, Defeat; "You are down!" while eliminated. Results: Victory/Defeat, waves reached, zombies defeated, per player
+"Zombies defeated" and "Times down".
 
 ## Balancing: one file
 
-Every number is in [`shared/survival.ts`](../shared/survival.ts) (`SURVIVAL`) and the zombies' own in
+All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURVIVAL`); the zombies' movement in
 [`shared/bots.ts`](../shared/bots.ts) (`BOT_TUNING`).
 
 | Setting | Value | Meaning |
 |---|---|---|
 | `waves` | 5 | waves in a match |
-| `startingZombies` / `zombiesPerWave` | 6 / +3 | zombies in wave *n* = min(24, 6 + 3·(n−1)) |
-| `maxActive` | 24 | zombies at once, pressure included (the server's pool size) |
-| `targetVisible` | 16 | zombies a page draws at once (the nearest 16) |
-| `intermissionMs` | 10 000 | pause between waves; the eliminated return at its start |
-| `startingCells` / `cellsPerWave` | 3 / +1 | cells needed in wave *n* |
-| `pickupRadius` / `pickupHeight` | 1.7 m / 2.6 m | how close and how high a pickup works |
-| `cellSpacing` / `cellClearOfPlayers` | 28 m / 18 m | cells are spread out and away from the players (relaxed if the town has too few spots) |
-| `zombieClearOfPlayers` | 24 m | a zombie appears at least this far from every player |
-| `stallMs` / `pressureEveryMs` | 25 000 / 12 000 | no progress for this long, then one more zombie per interval |
-| `chaseHeight` | 2.0 m | above this over the ground a player is out of reach (see below) |
-| `tickMs`, `refreshMs` | 250, 5000 | the director's step; how often the full state is repeated |
+| `soloZombies` | 6, 9, 12, 15, 18 | zombies to defeat per wave, one player |
+| `zombiesPerExtraPlayer` | 0.5 | each extra player adds half the solo count (2 players 1.5×, 4 players 2.5×) |
+| `healthPerExtraPlayer` | 0.1 | each extra player adds 10% zombie health (4 players: 78 HP) |
+| `maxWaveZombies` | 80 | cap on a wave's total |
+| `maxActive` / `targetVisible` | 24 / 16 | zombies in play at once / drawn per page |
+| `intermissionMs` | 10 000 | pause between waves |
+| `zombieClearOfPlayers` | 24 m | spawn distance from every player |
+| `playerHealth` | 100 | |
+| `zombieDamage` | 15 | per landed swipe |
+| `zombieAttackCooldownMs` | 1 500 | per zombie |
+| `hurtImmunityMs` | 800 | after any hit |
+| `zombieHealth` | 60 | before multiplayer scaling |
+| `primaryDamage` / `snowballDamage` | 25 / 25 | |
+| `intermissionHeal` / `reviveHealth` | 30 / 50 | survivors' recovery (capped) / returning players' health |
+| `healthPickups` | 2 | Full Health pickups at once |
+| `healthRespawnMinMs` / `MaxMs` | 25 000 / 40 000 | random respawn delay |
+| `tickMs`, `refreshMs` | 250, 5 000 | the director's step; full-state repeat |
 
-`SURVIVAL_TUNING` (a JSON object with any of these keys) overrides them on a non-production server, for tests. It is ignored when
-`NODE_ENV=production`.
+Wave size = round(solo × (1 + 0.5 × (players − 1))), between 1 and 80. `SURVIVAL_TUNING` (JSON, any of these keys, arrays allowed)
+overrides them on a non-production server.
 
 ## How it is built
 
 ```
-shared/survival.ts      balancing, the state message (SurvivalState), the result, zombiesForWave / cellsForWave
-shared/modes.ts         the 'survival' mode (rules.teams: 'survival', players 1–16, no round clock)
-server/survival.ts      SurvivalDirector: waves, cells, pressure, defeat/victory, one timer per match
-server/bots.ts          BotManager (Phase 3.18.3A) + a slot pool, setPopulation(), the ground-relative chase rule
-server/world.ts         the match's world: elimination, revive, the bots, the director's host interface
-server/rooms.ts         the room: everyone is an alien, loads the bot modules on demand, ends the round on victory/defeat
-server/index.ts         loadSurvival(): the bot modules and navigation tables load when the first Survival game starts
-src/fx/SurvivalCells.ts the cells in the town (core, ring, beam, pop)
-src/ui/SurvivalHud.ts   the panel, banners, "tagged" line, arrow to the nearest cell
-src/net/Multiplayer.ts  `survival:state` and world:init's `survival`; pickups raise the scoreboard
+shared/survival.ts      balancing, SurvivalState, HealthMessage, ZombieHitMessage, zombiesForWave / zombieHealthFor
+server/survival.ts      SurvivalDirector: waves, goals and replacements, defeat/victory, intermission hook, one timer per match
+server/bots.ts          BotManager: per-zombie health, damage(), activate() for replacements, Survival hunt mode
+server/world.ts         players' health, hurt / immunity / elimination / revive, hitting zombies (swing + snowballs), Full Health
+server/rooms.ts         the room: everyone is an alien, ends the round on victory/defeat
+src/net/BotCrowd.ts     zombie hit pop and a short defeat animation before removal
+src/ui/SurvivalHud.ts   panel, health bar, hurt flash, banners
+src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts)
 ```
 
-- **Server-authoritative.** The director decides waves, cell placement and pickup (by the server's last known position of each
-  player), the zombie population, elimination, revival and the result. Pages send nothing about any of it; a page can only show
-  the state it is sent. (The server already trusts the positions pages report, as in every mode; see Limitations.)
-- **Bots on demand.** The bot code and the 6 MB navigation tables load the first time a Survival game starts (`loadSurvival()`),
-  not at server start, so a server nobody plays Survival on never carries them. `DEV_BOTS` and `SOLO_TESTING` are not needed and
-  stay development-only; production behaviour for the other modes is unchanged. If loading fails the start is cancelled with an error.
-- **One pool of 24 zombie slots per match**, created once; waves reuse the slots (`setPopulation`), so memory stays fixed. Ids are
-  `BOT_ID_BASE + slot` (never a player's id); a page removes a zombie when it is told `Inactive` and re-adds it when the slot is reused.
-- **State on the wire**: `survival:state` (whole match state, about 120–250 bytes) whenever something a page shows changes, at most
-  every 250 ms, plus a repeat every 5 s; the same object rides in `world:init`, so a late or reconnecting page gets the current wave,
-  the remaining cells, who is alive and the zombies at once. Pages ignore an older `n`.
-- **Cleanup**: ending the round, a rematch, closing the room or the last player leaving disposes the director (its timer), the bots
-  (their timer, slots and spatial hash) and the world; the tests check no zombie, cell or timer outlives a match.
-
-## Zombies and height (ground-relative chase)
-
-The town's ground is almost flat (respawn points between 0.03 and 0.18 m). The one-off scan of reachable elevated spots (power-up
-points are the hand-checked reachable places): ground spots at 0.03–0.18 m, and raised spots on benches, vehicles, containers and
-generators up to 1.85 m, all reachable with the standard 1.4 m jump. Nothing reachable is higher than 2.0 m except by building tops, which
-are not reachable on foot.
-
-- A player at or below `chaseHeight` (2.0 m) over the ground **is chased**, jump or not: the target is stable through ordinary
-  jumps (tested: repeated 1.4 m jumps never made a zombie let go). A swipe still lands only at 1.0 m or lower, so a well-timed
-  jump dodges one.
-- A player above 2.0 m, or on a spot with no walkable ground (a roof, a bench top), **cannot be tagged**: the zombies go to the nearest
-  walkable ground beneath or beside them and **gather there**, each on its own place on a ring around it (golden-angle spacing), pushing
-  apart so they do not pile up (tested: 12 of 16 within 9 m, closest pair 0.67 m, nobody tagged, then tags land once the player
-  comes down).
-- No rooftop navigation, no climbing, no special classes (deferred).
-- Design consequence: standing on a high spot is a defence, but not a win. Cells lie on the ground and pressure keeps growing, so
-  camping on a roof only delays the next wave while the horde reaches 24.
+- **Server-authoritative.** The server decides hits on zombies (reach and facing check against its own positions), zombie damage
+  to players, health, elimination, revival, pickups, wave goals and the result. New events: `player:health` (`[id, hp, max, cause,
+  by]`, cause `hit` | `heal` | `pickup` | `revive`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated]`); the Full Health
+  pickup reuses `powerup:spawn` / `powerup:taken` with ability `health`. `world:init` carries each player's `hp`.
+- **No duplicate defeats.** `damage()` ignores a zombie already at 0 HP or inactive; the defeat is counted, scored and deactivated
+  in the same step, so a second hit (swing and snowball in one tick, two players at once) does nothing.
+- **Bounded navigation.** One pool of 24 slots per match, reused across waves (`setPopulation`, `activate`); a defeated zombie
+  leaves the pool at once, so the navigation work never exceeds 24 zombies. Ground-relative chase is unchanged.
+- **Cleanup**: ending the round, a rematch, closing the room or the last player leaving disposes the director, bots, pickups and
+  timers (checked by the tests over repeated matches).
 
 ## Tests
 
-| Script | Covers | Needs |
-|---|---|---|
-| `tools/tests/survival-nav.mjs` | slot pool and population, gathering beneath an out-of-reach player, jump stability, crowd spacing, a full horde's cost | nothing (pure Node) |
-| `tools/tests/survival.mjs` | over the wire: solo start without dev settings, five waves to victory, defeat, rematch cleanup, two players (shared progress, elevated player, elimination, return, no collecting while out), reconnect without duplicates, room isolation, room cleanup | a server (see the file's header); `--production` runs only the production-safe part |
-| `tools/tests/survival-ui.mjs` | in Chrome: the mode card, create form, room, start, HUD panel, banner, arrow, cells drawn, ≤16 zombies drawn, five waves, victory screen | built page + the same server |
-| `tools/performance/survival.mjs` | client FPS and frame times, server CPU, network, memory, cleanup over eight matches | built page |
-
-## Performance (Intel i5-7400, AMD HD 5450, Chrome, production build)
-
-Raw results: `docs/performance/results/phase-3.19.1/` (`node tools/performance/survival.mjs --only wave1|horde|repeat`).
-
-| Scenario | Client | Network | Server |
-|---|---|---|---|
-| Wave 1, lone player, Auto graphics (6 zombies) | 49.7 FPS, p95 33.4 ms, 1088x612 medium | ~2.0 kB/s | 0.27% CPU |
-| Horde: 24 zombies gathered under a hovering player, Low | 41.6 FPS, p95 33.4 ms, 960x540 | ~6.8 kB/s | 0.7% CPU |
-| 8 complete matches in a row | - | - | RSS 65.9 -> 66.2 MB, heap 14.9 -> 15.5 MB, no rooms or timers left |
-
-Director + bot tick at 24 zombies: 0.146 ms mean, 1.79 ms worst (survival-nav). Client heap about 70 MB. Free Render CPU/memory were not measured; the local numbers suggest large headroom.
-
-## Regression results
-
-tsc (client, server) and production build pass. Passing: survival protocol (solo, 5 waves, victory, defeat, co-op, reconnect, rematch, isolation; also with `--production` on a NODE_ENV=production server, where `/__bots` is 404), survival-nav, bots-nav --quick, survival-ui (28 checks, real Chrome), lobby 185/185, rounds 149/149, team-mode 153/153 (one earlier timing miss on a swipe-effect check, unrelated), infection 199, bots protocol 39, minimap 153. Not rerun: audio, display, mobile, results (known baseline failures).
+| Script | Covers |
+|---|---|
+| `tools/tests/survival.mjs` | over the wire: health sync, damage, immunity and cooldown, no one-hit elimination, zombie health and single defeat/scoring, replacements under the cap, wave progression, solo and co-op, elimination, return and recovery, victory, defeat, Full Health (restore, refused at full and when eliminated, never duplicated, respawns, Survival only), reconnect, rematch cleanup. Server command in the file header. |
+| `tools/tests/survival-ui.mjs` | real Chrome: card, room, HUD, health bar, Full Health crosses, fighting zombies through five waves, victory screen |
+| `tools/tests/survival-nav.mjs` | slot pool, gathering beneath an out-of-reach player, jump stability, crowd spacing, cost |
+| `tools/performance/survival.mjs` | FPS, server CPU, network, memory; `--only repeat` plays eight short combat matches and checks cleanup |
 
 ## Known limitations
 
-- Cells are collected from client-reported positions (existing trust model); teleporting could collect them.
-- The alien primary cannot hurt zombies; there is no player-vs-bot body collision.
-- No cell markers on the minimap.
-- Zombies only react within detection range (28 m); gathering beneath an elevated player works best once they are near (wanderers drift toward players via lure).
-- UI verified headless on desktop only; phones, Safari, Firefox untested.
-
-## Next improvements
-
-Tune balance by playing; minimap cell markers; ground-relative height table; a way to damage or slow zombies; difficulty and special zombies later.
+- Positions are client-reported (existing trust model); the server checks reach and facing against them.
+- No player-vs-zombie body collision; no special zombies or bosses yet.
+- Full Health pickups stay visible on the results screen until the round's world is disposed (no new ones spawn after the end).
+- UI verified headless on desktop only.

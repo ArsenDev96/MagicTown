@@ -9,11 +9,18 @@
 
 /** Abilities a player can have; different kinds can be active at the same time. */
 export type AbilityKind = 'speed' | 'jump' | 'shield' | 'flame';
-/** What can lie in the town: an ability, or a Mystery Box that gives a random one. */
-export type CollectibleKind = AbilityKind | 'mystery';
+/**
+ * What can lie in the town: an ability, a Mystery Box that gives a random one, or (Survival only, Phase 3.19.3) a Full Health
+ * pickup that restores the taker's health. Full Health is never one of a mode's random power-ups: Survival places its own
+ * (shared/survival.ts: healthPickups), so the other modes never see one.
+ */
+export type CollectibleKind = AbilityKind | 'mystery' | 'health';
 
 export const ABILITY_KINDS: readonly AbilityKind[] = ['speed', 'jump', 'shield', 'flame'];
+/** The random power-ups ('all' in a mode's settings). */
 export const COLLECTIBLE_KINDS: readonly CollectibleKind[] = ['speed', 'jump', 'shield', 'flame', 'mystery'];
+/** Every kind that can be drawn (the random ones and Full Health). */
+export const DRAWN_KINDS: readonly CollectibleKind[] = [...COLLECTIBLE_KINDS, 'health'];
 
 export const POWERUPS = {
   speed: {
@@ -90,7 +97,7 @@ export const COLLECTIBLES = {
   respawnMinMs: 10_000,
   respawnMaxMs: 20_000,
   /** Relative chance of each kind when one appears. */
-  weights: { speed: 1, jump: 1, shield: 1, flame: 1, mystery: 1 } as Record<CollectibleKind, number>,
+  weights: { speed: 1, jump: 1, shield: 1, flame: 1, mystery: 1, health: 0 } as Record<CollectibleKind, number>,
   /** New collectibles keep at least this far (m) from other collectibles when possible... */
   minSpacing: 15,
   /** ...and from players in play, so nobody gets one dropped on their head. */
@@ -122,6 +129,7 @@ export function isAbilityKind(v: unknown): v is AbilityKind {
   return v === 'speed' || v === 'jump' || v === 'shield' || v === 'flame';
 }
 
+/** One of the random power-ups (Full Health is not: it is Survival's own). */
 export function isCollectibleKind(v: unknown): v is CollectibleKind {
   return isAbilityKind(v) || v === 'mystery';
 }

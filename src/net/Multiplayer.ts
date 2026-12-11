@@ -3,7 +3,7 @@ import { RESPAWN_POINTS } from '../../shared/respawn-points';
 import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import type { BotsMessage } from '../../shared/bots.ts';
-import type { SurvivalState } from '../../shared/survival.ts';
+import type { HealthMessage, SurvivalState, ZombieHitMessage } from '../../shared/survival.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -51,9 +51,10 @@ export interface MultiplayerHooks {
   onPowerupSpawned(c: CollectibleMessage): void;
   /**
    * Someone collected power-up `id` (what it was, if we knew it) and got `ability` for
-   * `durationMs`. The local or remote player's ability timer is already updated.
+   * `durationMs`. The local or remote player's ability timer is already updated. Survival's Full
+   * Health pickup (Phase 3.19.3) is `health` (0 ms; player:health brings the new health).
    */
-  onPowerupTaken(id: number, was: CollectibleKind | null, by: PlayerId, ability: AbilityKind, durationMs: number): void;
+  onPowerupTaken(id: number, was: CollectibleKind | null, by: PlayerId, ability: AbilityKind | 'health', durationMs: number): void;
   /**
    * Snowmen (Phase 3.9.5): `list` replaces what we knew (world:init: the snowmen down right now,
    * as [id, ms since they fell]); then one call per snowman knocked over while we're here.
@@ -93,6 +94,10 @@ export interface MultiplayerHooks {
    * replaces; `init`: it came with world:init (nothing to announce, just show it).
    */
   onSurvival?(state: SurvivalState | null, prev: SurvivalState | null, init: boolean): void;
+  /** Survival (Phase 3.19.3): a player's health changed (`mine`: ours; `hp` and `maxHp` are already updated). */
+  onHealth?(msg: HealthMessage, mine: boolean): void;
+  /** Survival (Phase 3.19.3): a player's attack hit a zombie (the attacker's score line is already updated). */
+  onZombieHit?(msg: ZombieHitMessage): void;
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -185,6 +190,9 @@ export class Multiplayer {
   teamScores: [number, number] | null = null;
   /** Survival: the match as the server last said (null outside Survival). */
   survival: SurvivalState | null = null;
+  /** Survival (Phase 3.19.3): our health and its maximum as the server last said (null outside Survival). */
+  hp: number | null = null;
+  maxHp = 100;
   specialReadyAt = 0;
   /** Our special-ability use counter (the server ignores repeats). */
   private specialSeq = 0;
@@ -269,6 +277,7 @@ export class Multiplayer {
       g.down = msg.you.down > 0;
       g.respawnAt = t + msg.you.down / 1000;
       g.protectUntil = msg.you.protect > 0 ? t + msg.you.protect / 1000 : 0;
+      this.hp = msg.survival && typeof msg.you.hp === 'number' ? msg.you.hp : null;
       // Our abilities as the server has them: a reconnect neither restarts nor extends them.
       const ab = this.abilities;
       for (let i = 0; i < ABILITY_KINDS.length; i++) {
@@ -301,6 +310,26 @@ export class Multiplayer {
     gated('survival:state', (m) => {
       this.stats.received++;
       this.setSurvival(m, false);
+    });
+    gated('player:health', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 5 || typeof m[1] !== 'number' || typeof m[2] !== 'number') return;
+      const mine = m[0] === this.you?.id;
+      if (mine) {
+        this.hp = m[1];
+        this.maxHp = m[2];
+      }
+      this.hooks.onHealth?.(m, mine);
+    });
+    gated('zombie:hit', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 6) return;
+      const r = this.roster.get(m[3]);
+      if (r && typeof m[4] === 'number' && r.ko !== m[4]) {
+        r.ko = m[4];
+        this.rosterVersion++;
+      }
+      this.hooks.onZombieHit?.(m);
     });
     gated('player:joined', (p) => {
       this.stats.received++;
@@ -369,6 +398,7 @@ export class Multiplayer {
       const was = this.powerups.get(id) ?? null;
       this.powerups.delete(id);
       this.asked.delete(id);
+      if (ability === 'health') return this.hooks.onPowerupTaken(id, was, by, ability, 0); // Survival's Full Health: no timer
       const i = ABILITY_KINDS.indexOf(ability);
       if (i < 0) return;
       const t = now();
@@ -573,6 +603,7 @@ export class Multiplayer {
     this.lastSnowHit = { victim: -1, at: 0 };
     this.teamScores = null;
     this.setSurvival(null, true);
+    this.hp = null;
     this.specialReadyAt = 0;
     this.radar.clear();
     this.last.x = NaN; // the next game publishes our position at once
@@ -584,15 +615,11 @@ export class Multiplayer {
     this.setStatus(this.stopped ? 'offline' : 'connecting');
   }
 
-  /** Takes a Survival state (an older one than we hold is ignored); a pickup raises that player's score line. */
+  /** Takes a Survival state (an older one than we hold is ignored). */
   private setSurvival(s: SurvivalState | null, init: boolean): void {
     const prev = this.survival;
     if (s && !init && prev && s.n <= prev.n) return;
     this.survival = s;
-    if (s?.took && !init) {
-      const r = this.roster.get(s.took[1]);
-      if (r) { r.ko++; this.rosterVersion++; }
-    }
     if (s || prev) this.hooks.onSurvival?.(s, prev, init);
   }
 
