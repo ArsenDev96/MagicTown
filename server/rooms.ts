@@ -31,14 +31,9 @@
  * (`looks`, from the handshake and every appearance change), never replacing their other look.
  * Team totals come from the world; a round with teams ends with the totals and the winner (or a draw).
  *
- * Infection (Phase 3.17): the room assigns the roles when a round begins (never a client): one
- * connected member, picked at random (not last round's first zombie while someone else is eligible),
- * is the first zombie; everyone else is an alien. `Member.team` is the role and the truth: the world
- * flips it on conversion (WorldHooks), a reconnecting page gets its current role back, and it is
- * cleared when the room returns to its lobby. The room counts survivors and infected over its
- * members (a dropped page keeps its role during the reconnect window), ends the round when the last
- * survivor is converted or leaves for good (zombies win), and aborts it when the last zombie leaves
- * for good. The timer's end is the aliens' win; the result keeps each player's starting and final role.
+ * Survival (Phase 3.19.1) replaced Infection (Phase 3.17) in Phase 3.19.2: Infection's rooms, roles,
+ * conversions and results are gone (Git history keeps them). Its mode id is no longer a valid mode, so
+ * a request for it (room:create, room:settings) is refused by parseRoomSettings as an unknown mode.
  */
 import { randomInt } from 'node:crypto';
 import { TEAM_SPECIES } from '../shared/abilities.ts';
@@ -62,11 +57,11 @@ import {
   type RoomSettings,
   type RoomView,
 } from '../shared/rooms.ts';
-import { infectionWinner, rankByScore, teamWinner, UNLIMITED, type InfectionPlayer, type InfectionResult, type RoundView, type TeamResult } from '../shared/rounds.ts';
-import type { InfectionCount } from '../shared/protocol.ts';
+import { rankByScore, teamWinner, UNLIMITED, type RoundView, type TeamResult } from '../shared/rounds.ts';
 import { computeAwards, EMPTY_STATS, type AwardId, type PlayerStats } from '../shared/awards.ts';
+import { SURVIVAL, type SurvivalResult } from '../shared/survival.ts';
 import { Round, type RoundTiming } from './round.ts';
-import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig, type WorldHooks } from './world.ts';
+import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig } from './world.ts';
 
 /** One connected page. */
 export interface Conn {
@@ -131,19 +126,8 @@ export interface Room {
   teamResult: TeamResult | null;
   /** The last start was a solo test start (a rematch may then be solo too). */
   solo: boolean;
-  /** Infection (Phase 3.17): this round's roles and statistics (null unless an Infection round is on or just ended). */
-  infection: InfectionRound | null;
-  infectionResult: InfectionResult | null;
-  /** The first zombie of the last Infection round (a rematch picks someone else if it can). */
-  lastFirst: Member | null;
-}
-
-/** One Infection round's record: the first zombie and, per member, the role they started with and what happened to them. */
-interface InfectionRound {
-  first: Member;
-  /** Every conversion this round, including those of players who have left. */
-  total: number;
-  stats: Map<Member, { start: TeamId; conversions: number; convertedAt: number; by: string | null }>;
+  /** Survival (Phase 3.19.1): how the last match ended (set by the world's director, or when the host ends it). */
+  survivalResult: SurvivalResult | null;
 }
 
 /** A line of a round's final standings (kept by member, so the view shows each player's current id). */
@@ -171,6 +155,8 @@ export interface LobbyOptions {
   /** Hosts may start alone, and quick play is allowed (SOLO_TESTING). */
   soloTesting: boolean;
   world: WorldConfig;
+  /** Survival: loads the bots' code once and puts it in `world` (false: it could not be loaded). */
+  loadSurvival?: () => Promise<boolean>;
   nextPlayerId: () => number;
   /** Round timing overrides (tests); production uses shared/rounds.ts. */
   roundTiming?: Partial<RoundTiming>;
@@ -264,10 +250,7 @@ export class Lobby {
     const changed = next.mode !== room.settings.mode;
     if (changed) for (const x of room.members) x.ready = false;
     room.settings = next;
-    if (changed) {
-      this.setTeams(room);
-      room.lastFirst = null;
-    }
+    if (changed) this.setTeams(room);
     this.reply(conn, ack, { ok: true });
     this.broadcast(room);
   }
@@ -335,6 +318,7 @@ export class Lobby {
     this.log(room, `starting${solo ? ' (solo test)' : ''} with ${connected.length} player${connected.length === 1 ? '' : 's'}`);
     this.reply(conn, ack, { ok: true });
     this.broadcast(room);
+    if (this.survivalMode(room)) void this.opts.loadSurvival?.(); // the bots' code loads while the countdown to the world runs
     room.startTimer = setTimeout(() => this.open(room, solo), ROOM_STARTING_MS);
   }
 
@@ -560,7 +544,7 @@ export class Lobby {
       code, settings: { ...settings }, phase: 'waiting', host: null, members: [], world: null, nextOrder: 0,
       createdAt: Date.now(), emptyTimer: undefined, startTimer: undefined, quick: false,
       round: null, rounds: 0, standings: null, teamResult: null, solo: false,
-      infection: null, infectionResult: null, lastFirst: null,
+      survivalResult: null,
     };
     this.rooms.set(code, room);
     return room;
@@ -574,13 +558,21 @@ export class Lobby {
     }
   }
 
+  private survivalMode(room: Room): boolean {
+    return MODES[room.settings.mode].rules.teams === 'survival';
+  }
+
+  /** The director says the match is won or lost: the round ends (once), with that result. */
+  private survivalEnded(room: Room, round: number, result: SurvivalResult): void {
+    const r = room.round;
+    if (!r || r.id !== round || room.survivalResult) return;
+    room.survivalResult = result;
+    r.complete();
+  }
+
   private newWorld(room: Room, round: number): GameWorld {
-    const hooks: WorldHooks | null = this.infectionMode(room) ? {
-      counts: () => this.infectionCounts(room),
-      convert: (victim, by, now) => this.converted(room, victim, by, now),
-      converted: () => this.afterConversion(room),
-    } : null;
-    return new GameWorld(this.io, room.code, round, MODES[room.settings.mode], this.opts.world, this.opts.reservationMs, hooks);
+    const survivalEnd = this.survivalMode(room) ? (result: SurvivalResult) => this.survivalEnded(room, round, result) : null;
+    return new GameWorld(this.io, room.code, round, MODES[room.settings.mode], this.opts.world, this.opts.reservationMs, survivalEnd);
   }
 
   private addMember(room: Room, conn: Conn): Member {
@@ -589,7 +581,7 @@ export class Lobby {
       requested: conn.requested, name: this.pickName(room, conn.requested, null), look: conn.look ?? lookToWire(DEFAULT_LOOK),
       looks: { ...conn.looks },
       // Team modes: the smaller team (the suggestion; the player can change it in the lobby).
-      team: this.teamMode(room) ? smallerTeam(this.teamSizes(room, false, null)) : null,
+      team: this.teamMode(room) ? smallerTeam(this.teamSizes(room, false, null)) : this.survivalMode(room) ? 'aliens' : null,
       ready: false, player: null, expiry: undefined,
     };
     room.members.push(m);
@@ -624,7 +616,6 @@ export class Lobby {
       room.host = null;
       this.ensureHost(room, m.name);
     }
-    this.afterDeparture(room);
     this.afterChange(room);
   }
 
@@ -677,7 +668,7 @@ export class Lobby {
   private enterWorld(m: Member): void {
     const world = m.room.world;
     if (!world || !m.conn || m.player) return;
-    m.player = world.add({ id: m.id, name: m.name, session: m.session, look: this.lookOf(m), socket: m.conn.socket, resume: m.conn.resume, team: m.team, apart: this.infectionMode(m.room) && m.room.infection?.first === m });
+    m.player = world.add({ id: m.id, name: m.name, session: m.session, look: this.lookOf(m), socket: m.conn.socket, resume: m.conn.resume, team: m.team });
     m.conn.resume = null; // only for the first entry after a reconnect
     m.room.round?.expect(m); // joined while the round is loading: the countdown waits for this page too
   }
@@ -698,6 +689,22 @@ export class Lobby {
       this.broadcast(room);
       return;
     }
+    if (this.survivalMode(room) && !this.opts.world.survival) {
+      // Survival's modules are not in yet: wait for them (a moment), then open; if they cannot load, the start is cancelled.
+      room.startTimer = setTimeout(() => undefined, 60_000); // keeps the room 'starting' and nothing else from opening it meanwhile
+      void (this.opts.loadSurvival?.() ?? Promise.resolve(false)).then((ok) => {
+        clearTimeout(room.startTimer);
+        room.startTimer = undefined;
+        if (room.phase !== 'starting' || this.rooms.get(room.code) !== room) return;
+        if (ok) return this.open(room, solo);
+        room.phase = 'waiting';
+        for (const x of room.members) x.ready = false;
+        room.host?.conn?.socket.emit('room:error', error('mode-unavailable', mode.name));
+        this.log(room, 'start cancelled: Survival could not be loaded');
+        this.broadcast(room);
+      });
+      return;
+    }
     this.log(room, `playing (${room.settings.mode})`);
     this.beginRound(room, false);
   }
@@ -712,7 +719,6 @@ export class Lobby {
     const id = ++room.rounds;
     room.phase = 'playing';
     room.world = this.newWorld(room, id);
-    if (this.infectionMode(room)) this.assignRoles(room);
     const round: Round = new Round(id, room.settings.roundSeconds, {
       onChange: () => this.roundChanged(room, round),
       onFinish: () => this.roundFinished(room, round),
@@ -730,7 +736,7 @@ export class Lobby {
 
   private roundChanged(room: Room, round: Round): void {
     if (room.round !== round) return;
-    room.world?.setPlay(round.live, round.endsAt);
+    room.world?.setPlay(round.live);
     if (round.state === 'countdown' || round.state === 'active') this.log(room, `round ${round.id} ${round.state}`);
     this.broadcast(room);
   }
@@ -750,9 +756,15 @@ export class Lobby {
     this.assignAwards(room, round);
   }
 
-  /** The mode's result (Infection roles, team totals, or the Free-for-All winners) is logged and kept. */
+  /** The mode's result (Survival's outcome, team totals, or the Free-for-All winners) is logged and kept. */
   private finishRound(room: Room, round: Round, world: GameWorld | null): void {
-    if (room.infection) return this.infectionFinished(room, round);
+    if (this.survivalMode(room)) {
+      // The director's own result (victory or defeat); the host ending the match early is `ended`.
+      const d = world?.director;
+      room.survivalResult ??= { result: 'ended', wave: d?.wave ?? 0, waves: SURVIVAL.waves, cells: d?.stats.pickups ?? 0 };
+      this.log(room, `round ${round.id} ${round.outcome}: ${room.survivalResult.result} (wave ${room.survivalResult.wave} of ${room.survivalResult.waves}, ${room.survivalResult.cells} cells)`);
+      return;
+    }
     // Team modes (Phase 3.16): the totals the world kept (including knockouts of players who left).
     if (world?.teamMode) {
       const scores = { ...world.teamScores };
@@ -771,13 +783,9 @@ export class Lobby {
   private assignAwards(room: Room, round: Round): void {
     const standings = room.standings;
     if (!standings) return;
-    const inf = room.infection;
-    const players = standings.map((s) => {
-      const st = inf?.stats.get(s.member);
-      return { id: s.member.id, name: s.name, score: s.score, out: s.out, rank: s.rank, team: s.team, start: st?.start ?? null, conversions: st?.conversions ?? 0, stats: s.stats };
-    });
+    const players = standings.map((s) => ({ id: s.member.id, name: s.name, score: s.score, out: s.out, rank: s.rank, team: s.team, stats: s.stats }));
     const mode = room.settings.mode;
-    const winner = room.infectionResult?.winner ?? room.teamResult?.winner ?? null;
+    const winner = room.teamResult?.winner ?? null;
     const awards = computeAwards({ mode, outcome: round.outcome ?? 'cancelled', winner, players });
     for (const s of standings) s.awards = awards.get(s.member.id) ?? [];
     if (awards.size) this.log(room, `awards: ${standings.filter((s) => s.awards.length).map((s) => `${s.name} ${s.awards.join('+')}`).join(', ')}`);
@@ -792,7 +800,6 @@ export class Lobby {
 
   private toLobby(room: Room, text: string): void {
     this.closeWorld(room);
-    if (this.infectionMode(room)) for (const x of room.members) x.team = null; // roles last one round
     room.phase = 'waiting';
     for (const x of room.members) x.ready = false;
     this.log(room, text);
@@ -805,8 +812,7 @@ export class Lobby {
     room.round = null;
     room.standings = null;
     room.teamResult = null;
-    room.infection = null;
-    room.infectionResult = null;
+    room.survivalResult = null;
     room.world?.dispose();
     room.world = null;
   }
@@ -859,7 +865,7 @@ export class Lobby {
       outcome: r.outcome, waitingFor: r.waitingFor,
       standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away, team: x.team, stats: { ...x.stats }, awards: [...x.awards] })) ?? null,
       teams: room.teamResult ? { scores: { ...room.teamResult.scores }, winner: room.teamResult.winner } : null,
-      infection: room.infectionResult ? { ...room.infectionResult, players: room.infectionResult.players.map((p) => ({ ...p })) } : null,
+      survival: room.survivalResult ? { ...room.survivalResult } : null,
     };
   }
 
@@ -867,112 +873,6 @@ export class Lobby {
 
   private teamMode(room: Room): boolean {
     return MODES[room.settings.mode].rules.teams === 'two-teams';
-  }
-
-  // --- Infection (Phase 3.17) -----------------------------------------------------------------
-
-  private infectionMode(room: Room): boolean {
-    return MODES[room.settings.mode].rules.teams === 'infection';
-  }
-
-  /** Survivors (aliens) and infected (zombies) over the room's members: a dropped page keeps its role for the reconnect window. */
-  private infectionCounts(room: Room): InfectionCount {
-    let survivors = 0, infected = 0;
-    for (const x of room.members) {
-      if (x.team === 'aliens') survivors++;
-      else if (x.team === 'zombies') infected++;
-    }
-    return [survivors, infected];
-  }
-
-  /**
-   * A new Infection round: one connected member (random, not last round's first zombie while another
-   * is eligible) is the first zombie, everyone else an alien. The server alone decides.
-   */
-  private assignRoles(room: Room): void {
-    const connected = room.members.filter((x) => x.conn);
-    const others = connected.filter((x) => x !== room.lastFirst);
-    const pool = others.length ? others : connected.length ? connected : room.members;
-    const first = pool[randomInt(pool.length)];
-    room.lastFirst = first;
-    const stats: InfectionRound['stats'] = new Map();
-    for (const x of room.members) {
-      x.team = x === first ? 'zombies' : 'aliens';
-      stats.set(x, { start: x.team, conversions: 0, convertedAt: 0, by: null });
-    }
-    room.infection = { first, total: 0, stats };
-    this.log(room, `infection: ${first.name} is the first zombie (${room.members.length - 1} survivors)`);
-  }
-
-  /** The world converted `victim` (called before anyone is told): the member's role, the statistics, their zombie look. */
-  private converted(room: Room, victim: PlayerRecord, by: PlayerRecord, now: number): { look: LookWire; counts: InfectionCount } {
-    const m = room.members.find((x) => x.player === victim);
-    const zombie = room.members.find((x) => x.player === by);
-    if (m && room.infection) {
-      m.team = 'zombies';
-      room.infection.total++;
-      const st = room.infection.stats.get(m);
-      if (st) {
-        st.convertedAt = now;
-        st.by = zombie?.name ?? null;
-      }
-      if (zombie) {
-        const zs = room.infection.stats.get(zombie);
-        if (zs) zs.conversions++;
-      }
-    }
-    return { look: m ? this.lookOf(m) : victim.info.look, counts: this.infectionCounts(room) };
-  }
-
-  /** Everyone knows about the conversion: with no survivor left the zombies have won (once; the round guards repeats). */
-  private afterConversion(room: Room): void {
-    const round = room.round;
-    this.broadcast(room); // the room's view carries every member's current role (a few hundred bytes, once per conversion)
-    if (!round || round.state !== 'active' || this.infectionCounts(room)[0] > 0) return;
-    this.log(room, `round ${round.id}: no survivors left`);
-    round.complete();
-  }
-
-  /**
-   * Someone left for good (not a dropped page: that keeps its role). Everyone hears the new counts;
-   * with no zombie left the round is aborted (nobody is made zombie silently); with no survivor left the zombies win.
-   */
-  private afterDeparture(room: Room): void {
-    const round = room.round;
-    if (!room.infection || !round || room.phase !== 'playing') return;
-    if (round.state !== 'loading' && round.state !== 'countdown' && round.state !== 'active') return;
-    const counts = this.infectionCounts(room);
-    room.world?.announceCounts(counts);
-    if (counts[1] === 0) {
-      this.log(room, `round ${round.id} aborted: no zombies left`);
-      const problem = error('round-aborted');
-      for (const x of room.members) x.conn?.socket.emit('room:error', problem);
-      round.cancel();
-    } else if (counts[0] === 0 && round.state === 'active') {
-      this.log(room, `round ${round.id}: no survivors left`);
-      round.complete();
-    }
-  }
-
-  /** The round's result: the winner, the first zombie and every player's starting and final role. */
-  private infectionFinished(room: Room, round: Round): void {
-    const inf = room.infection!;
-    const [survivors, infected] = this.infectionCounts(room);
-    const played = Math.max(0, round.endedAt - round.goAt);
-    const players: InfectionPlayer[] = [];
-    const conversions = inf.total;
-    for (const m of room.members) {
-      const st = inf.stats.get(m);
-      if (!st || !m.team) continue;
-      players.push({
-        id: m.id, name: m.name, look: this.lookOf(m), start: st.start, end: m.team, conversions: st.conversions,
-        aliveMs: st.start === 'zombies' ? 0 : Math.min(played, st.convertedAt ? Math.max(0, st.convertedAt - round.goAt) : played),
-        by: st.by, away: !m.conn,
-      });
-    }
-    players.sort((a, b) => (a.end === 'aliens' ? 0 : 1) - (b.end === 'aliens' ? 0 : 1) || b.conversions - a.conversions || b.aliveMs - a.aliveMs || a.name.localeCompare(b.name, undefined, { numeric: true }));
-    room.infectionResult = { winner: infectionWinner(survivors), first: inf.first.name, conversions, survivors, infected, players };
-    this.log(room, `round ${round.id} ${round.outcome}: ${room.infectionResult.winner === 'aliens' ? 'the aliens survived' : 'the town is infected'} (${survivors} survivors, ${infected} infected, ${conversions} conversions)`);
   }
 
   /** Members per team: everyone (`connected` false: dropped pages too) except `skip`. */
@@ -989,6 +889,7 @@ export class Lobby {
   private setTeams(room: Room): void {
     const teams = this.teamMode(room);
     for (const x of room.members) x.team = null;
+    if (this.survivalMode(room)) for (const x of room.members) x.team = 'aliens'; // everyone plays the aliens
     if (!teams) return;
     for (const x of room.members) x.team = smallerTeam(this.teamSizes(room, false, x));
   }

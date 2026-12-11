@@ -1451,7 +1451,7 @@ Working tree on top of `5ee342d` with the 3.16.5–3.16.6 changes, **not committ
 - **Screenshots:** `docs/screenshots/phase3/minimap/` (Free-for-All, team mode, revealed and expired opponent, full map, phone landscape and portrait; `*-radar.png` are close-ups of the radar).
 - **Limitations:** see the README section (client-side policy, ~70 ms position lag, picture from collision boxes, character stays vulnerable while the full map is open).
 
-## 19c. Phase 3.17 (Infection mode)
+## 19c. Phase 3.17 (Infection mode) — removed in Phase 3.19.2 (replaced by Survival, see 19k)
 
 Working tree on top of `5ee342d` with the 3.16.5–3.16.7 changes, **not committed**. Details in `README.md` ("Phase 3.17").
 
@@ -1786,3 +1786,11 @@ Reviewed `server/bots.ts`, `server/navigation.ts`, the `world.ts` and `rooms.ts`
 - **Release checks run** (page on one origin, server on another, `NODE_ENV=production`): `release-smoke` 20/20 (health, origin refused/allowed, create, join, start, movement reaches the other player, host-only end, results, Play Again, a dropped page returns with its name, leave, no dev endpoint); `release-browser` 6/6 (lobby connects to the server's address, three modes available, a room created through the UI, no console errors). `tsc` client and server and the build pass. Not repeated: the long regression suites, which this change does not touch beyond the socket URL.
 - **Observed:** the first browser run once timed out at 30 s waiting for the lobby on this slow machine (cold start of a heavy page); the timeout was raised to 90 s and it then passed. Not diagnosed further.
 - **Not done:** pushing, deploying, a real HTTPS/WSS run (only http/ws on loopback), phones, and load testing the free host.
+
+## 19j. Phase 3.19.1 (Survival mode MVP, branch feature/survival-mode, from a4ab119)
+
+Co-op Survival: 5 waves (6 zombies +3/wave, max 24, 16 drawn), shared energy-cell objectives (3 +1/wave), stall pressure, elimination with return at intermission, victory/defeat results. Server-authoritative (server/survival.ts, balancing in shared/survival.ts); bots load lazily for Survival rooms only, independent of DEV_BOTS/SOLO_TESTING. Production restrictions unchanged. Details, measurements and limitations: docs/SURVIVAL.md. Uncommitted; not pushed or deployed.
+
+## 19k. Phase 3.19.2 (Survival replaces Infection, branch feature/survival-mode)
+
+Survival replaces Infection rather than being a fourth mode. Exactly three modes: Free-for-All, Aliens vs. Zombies, Survival (third, Infection's old place). Removed: Infection's mode definition, card, room rules (first zombie, conversion, counts, abort), protocol (`player:converted`, `infection:count`, `WorldInit.infection`, `RoundView.infection`, `round-aborted`), HUD, results and celebration, the Last Survivor and Infection Master awards, and the lobby's `assigned` character policy. `mode: 'infection'` is refused by the server (`bad-settings`, unknown mode) on `room:create` and `room:settings`. Kept: zombie models, animations, abilities, bots and navigation, audio and effects (the conversion pop, burst and sound remain unused in the code). Free-for-All and Aliens vs. Zombies unchanged. Infection test suites removed; lobby, mobile, team-mode, results, results-ui and release-browser updated for three modes. Infection remains in the Git history (e.g. `430553b`).

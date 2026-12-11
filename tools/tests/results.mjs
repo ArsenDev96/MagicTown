@@ -65,13 +65,13 @@ const rand = () => Math.random().toString(36).slice(2, 12);
 // Part 0: the award rules (pure)
 // =============================================================================================
 const stats = (o = {}) => ({ powerups: 0, teleports: 0, blocked: 0, distance: 0, areas: 0, ...o });
-const P = (id, name, o = {}) => ({ id, name, score: 0, out: 0, rank: 1, team: null, start: null, conversions: 0, ...o, stats: stats(o.stats) });
+const P = (id, name, o = {}) => ({ id, name, score: 0, out: 0, rank: 1, team: null, ...o, stats: stats(o.stats) });
 const awardsOf = (input) => Object.fromEntries([...computeAwards(input)].map(([id, list]) => [id, list]));
 
 head('0 award rules');
 {
   const ffa = (players, extra = {}) => ({ mode: 'free-for-all', outcome: 'completed', winner: null, players, ...extra });
-  check('every award has a name, an icon and a rule text', AWARD_ORDER.every((a) => AWARDS[a]?.name && AWARDS[a].icon && AWARDS[a].text) && AWARD_ORDER.length === 8);
+  check('every award has a name, an icon and a rule text', AWARD_ORDER.every((a) => AWARDS[a]?.name && AWARDS[a].icon && AWARDS[a].text) && AWARD_ORDER.length === 6);
   check('a host-ended round has no awards, whatever the numbers', computeAwards(ffa([P(1, 'A', { score: 5, stats: { distance: 900, powerups: 4 } })], { outcome: 'host-ended' })).size === 0);
   check('a cancelled round has no awards', computeAwards(ffa([P(1, 'A', { score: 5 })], { outcome: 'cancelled' })).size === 0);
   check('nobody has anything: no awards (no zero-value achievements)', computeAwards(ffa([P(1, 'A'), P(2, 'B', { rank: 1 })])).size === 0);
@@ -106,27 +106,16 @@ head('0 award rules');
   check('the winning team without a scorer: no MVP', computeAwards(avz('zombies', [P(3, 'Z1', { team: 'zombies' }), P(1, 'A1', { team: 'aliens', score: 2 })])).size === 0);
   const tie2 = [P(1, 'Bea', { team: 'aliens', score: 2, out: 3 }), P(2, 'Abe', { team: 'aliens', score: 2, out: 3 }), P(3, 'Cy', { team: 'aliens', score: 2, out: 1 })];
   check('team MVP tie: fewer times out, then name', awardsOf(avz('aliens', tie2))[3]?.[0] === 'mvp' && !awardsOf(avz('aliens', tie2))[1]);
-  // Infection.
-  const inf = (winner, players) => ({ mode: 'infection', outcome: 'completed', winner, players });
-  const I = (id, name, start, end, conversions = 0, o = {}) => P(id, name, { start, team: end, conversions, score: conversions, ...o });
-  const aliensWin = inf('aliens', [I(1, 'Zoe', 'zombies', 'zombies', 2), I(2, 'Ann', 'aliens', 'aliens'), I(3, 'Bo', 'aliens', 'zombies'), I(4, 'Cy', 'aliens', 'zombies')]);
-  const a1 = awardsOf(aliensWin);
-  check('Last Survivor: the aliens won and exactly one player was never infected', a1[2]?.includes('last-survivor') && !a1[3] && !a1[4]);
-  check('Infection Master: the most conversions', a1[1]?.includes('infection-master'));
-  check('no MVP in Infection', Object.values(a1).every((l) => !l.includes('mvp')));
-  const two = inf('aliens', [I(1, 'Zoe', 'zombies', 'zombies', 1), I(2, 'Ann', 'aliens', 'aliens'), I(3, 'Bo', 'aliens', 'aliens'), I(4, 'Cy', 'aliens', 'zombies')]);
-  check('two survivors: no Last Survivor', Object.values(awardsOf(two)).every((l) => !l.includes('last-survivor')));
-  const zWin = inf('zombies', [I(1, 'Zoe', 'zombies', 'zombies', 2), I(2, 'Ann', 'aliens', 'zombies', 1), I(3, 'Bo', 'aliens', 'zombies')]);
-  const z1 = awardsOf(zWin);
-  check('a zombie victory: no Last Survivor, even for the last one converted', Object.values(z1).every((l) => !l.includes('last-survivor')));
-  check('…and the leading converter is the Infection Master', z1[1]?.includes('infection-master') && !z1[2]?.includes('infection-master'));
-  check('nobody infected anybody: no Infection Master', Object.values(awardsOf(inf('aliens', [I(1, 'Zoe', 'zombies', 'zombies'), I(2, 'Ann', 'aliens', 'aliens')]))).every((l) => !l.includes('infection-master')));
-  check('a converted player is never a Last Survivor, whatever else', !(awardsOf(inf('aliens', [I(1, 'Zoe', 'zombies', 'zombies', 1), I(2, 'Ann', 'aliens', 'zombies')]))[2] ?? []).includes('last-survivor'));
+  // Phase 3.19.2: Infection was replaced by Survival; its two awards went with it.
+  check('Infection’s awards are gone (Last Survivor, Infection Master)', !('last-survivor' in AWARDS) && !('infection-master' in AWARDS) && !AWARD_ORDER.some((a) => /survivor|infection/.test(a)) && !('infection-master' in AWARD_MIN));
+  const sv = (players) => ({ mode: 'survival', outcome: 'completed', winner: null, players });
+  const svp = [P(1, 'Ann', { team: 'aliens', score: 6, stats: { powerups: 2, distance: 300 } }), P(2, 'Bo', { team: 'aliens', score: 2 })];
+  check('Survival: no MVP, the shared awards only (collector, speedster…)', JSON.stringify(awardsOf(sv(svp))) === JSON.stringify({ 1: ['collector', 'speedster'] }), JSON.stringify(awardsOf(sv(svp))));
   // The cap and the order.
   const big = awardsOf(ffa([P(1, 'Ace', { score: 4, rank: 1, stats: { powerups: 5, distance: 900, areas: 30, teleports: 9, blocked: 4 } }), P(2, 'Bee', { rank: 2 })]));
   check(`at most ${MAX_AWARDS_PER_PLAYER} awards each, in priority order`, big[1].length === 3 && JSON.stringify(big[1]) === JSON.stringify(AWARD_ORDER.filter((a) => big[1].includes(a))) && big[1][0] === 'mvp', JSON.stringify(big[1]));
   check('the awards left out are not handed on to someone else', Object.keys(big).length === 1);
-  const sameTwice = JSON.stringify(awardsOf(aliensWin)) === JSON.stringify(awardsOf(aliensWin));
+  const sameTwice = JSON.stringify(awardsOf(avz('aliens', T))) === JSON.stringify(awardsOf(avz('aliens', T)));
   check('the same input always gives the same awards', sameTwice);
   check('the Teleport hop is far enough to measure (sanity: constants exist)', TELEPORT.distance > 0 && TELEPORT.cooldownMs > 0);
 }
@@ -136,7 +125,7 @@ head('0 award rules');
 // =============================================================================================
 const look = (species, body = 'golden') => (species === 'zombie' ? ZOMBIE(body) : ALIEN(body));
 const S = (id, name, score, rank, o = {}) => ({ id, name, look: look(o.species ?? 'alien'), score, out: 0, rank, away: false, team: o.team ?? null, stats: stats(), awards: o.awards ?? [] });
-const round = (o) => ({ id: 1, state: 'results', seconds: 40, serverNow: 0, goAt: 0, endsAt: 0, endedAt: 0, outcome: 'completed', standings: null, teams: null, infection: null, waitingFor: 0, ...o });
+const round = (o) => ({ id: 1, state: 'results', seconds: 40, serverNow: 0, goAt: 0, endsAt: 0, endedAt: 0, outcome: 'completed', standings: null, teams: null, survival: null, waitingFor: 0, ...o });
 
 head('1 celebration plans');
 {
@@ -171,18 +160,9 @@ head('1 celebration plans');
   check('a draw: neutral, both factions facing each other, the draw tune', p.kind === 'draw' && p.flavor === 'draw' && p.figures.some((f) => f.look.species === 'alien') && p.figures.some((f) => f.look.species === 'zombie'));
   p = planCelebration(teamRound('draw', [S(1, 'A1', 0, 1, { team: 'aliens' }), S(3, 'Z1', 0, 1, { team: 'zombies', species: 'zombie' })], { aliens: 0, zombies: 0 }));
   check('a 0–0 draw still has a neutral picture', p?.kind === 'draw' && p.figures.length === 2);
-  // Infection.
-  const IP = (id, name, start, end, conversions = 0, aliveMs = 0, by = null) => ({ id, name, look: look(end === 'zombies' ? 'zombie' : 'alien'), start, end, conversions, aliveMs, by, away: false });
-  const infRound = (winner, players, st = []) => round({ standings: st, infection: { winner, first: 'Zoe', conversions: 2, survivors: players.filter((x) => x.end === 'aliens').length, infected: players.filter((x) => x.end === 'zombies').length, players } });
-  const players = [IP(1, 'Zoe', 'zombies', 'zombies', 2), IP(2, 'Ann', 'aliens', 'aliens', 0, 30000), IP(3, 'Bo', 'aliens', 'zombies', 0, 5000, 'Zoe'), IP(4, 'Cy', 'aliens', 'aliens', 0, 30000)];
-  p = planCelebration(infRound('aliens', players));
-  check('Infection, aliens win: only the surviving aliens, not the converted', p.kind === 'survivors' && p.flavor === 'alien' && p.figures.map((f) => f.name).sort().join() === 'Ann,Cy' && p.figures.every((f) => f.look.species === 'alien'));
-  const zp = [IP(1, 'Zoe', 'zombies', 'zombies', 1), IP(2, 'Ann', 'aliens', 'zombies', 3, 8000, 'Zoe'), IP(3, 'Bo', 'aliens', 'zombies', 0, 5000, 'Ann')];
-  p = planCelebration(infRound('zombies', zp));
-  check('Infection, zombies win: the first zombie in front, then the leading converter, only zombies', p.kind === 'infected' && p.flavor === 'zombie' && p.figures[0].name === 'Zoe' && p.figures[1].name === 'Ann' && p.figures[1].title === 'Top converter' && p.figures.every((f) => f.look.species === 'zombie'));
-  p = planCelebration(infRound('zombies', [IP(1, 'Zoe', 'zombies', 'zombies', 2), IP(2, 'Ann', 'aliens', 'zombies', 0, 8000, 'Zoe')]));
-  check('…the first zombie who is also the top converter appears once', p.figures.filter((f) => f.name === 'Zoe').length === 1 && p.figures.length === 2);
-  check('Infection, host-ended: no celebration', planCelebration({ ...infRound('aliens', players), outcome: 'host-ended' }) === null);
+  // Phase 3.19.2: a stale round view from an older server may still carry Infection's result; it is ignored safely.
+  p = planCelebration(round({ standings: [S(1, 'Ann', 3, 1), S(2, 'Bo', 1, 2)], infection: { winner: 'zombies', first: 'Zoe', conversions: 2, survivors: 0, infected: 2, players: [] } }));
+  check('an obsolete Infection result in a round view is ignored (the normal podium, no Infection cast)', p?.kind === 'podium' && p.figures.length === 2);
   const spots = [1, 2, 3, 4, 5, 6].map((n) => arrange(n));
   check('the arrangement puts the first character front and as central as it gets, and never overlaps', spots.every((s) => s.length > 0 && s[0].z === 0 && s.every((q) => Math.abs(s[0].x) <= Math.abs(q.x) + 0.01) && s.every((a, i) => s.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) > 0.7))), JSON.stringify(spots.map((s) => s.map((q) => [q.x.toFixed(2), q.z]))));
 }

@@ -137,6 +137,7 @@ import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
 import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoice } from './rooms.ts';
 
 import type { BotsMessage } from './bots.ts';
+import type { SurvivalState } from './survival.ts';
 
 export type PlayerId = number;
 
@@ -258,15 +259,6 @@ export type RadarMessage = [id: PlayerId, x: number, z: number, ageMs: number];
 /** How long a radar ping stays on the map (ms). */
 export const RADAR_REVEAL_MS = 3000;
 
-/**
- * Infection (Phase 3.17): a zombie tagged an alien, who is a zombie from now on: [player id, the
- * zombie who tagged them, the converted player's zombie look, survivors left, infected]. Sent to
- * everyone in the world (the converted player included) exactly once per player and round.
- */
-export type ConvertedMessage = [id: PlayerId, by: PlayerId, look: LookWire, survivors: number, infected: number];
-/** Infection: how many aliens (survivors) and zombies (infected) the round has, as the server counts them. */
-export type InfectionCount = [survivors: number, infected: number];
-
 export interface WorldInit {
   you: PlayerInfo;
   /** Everyone else currently connected. */
@@ -284,10 +276,10 @@ export interface WorldInit {
   teamScores?: [aliens: number, zombies: number];
   /** Radar pings (Phase 3.16.7) of this player's opponents that are still showing (a reconnect keeps them); missing from older servers. */
   radar?: RadarMessage[];
-  /** Infection (Phase 3.17): survivors and infected so far; missing in other modes. */
-  infection?: InfectionCount;
   /** Zombie bots (Phase 3.18.3A): every bot in this world right now (a full snapshot, see BotsMessage); missing without bots. */
   bots?: BotsMessage;
+  /** Survival: the match as it stands (wave, cells, who is alive). */
+  survival?: SurvivalState;
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -340,10 +332,9 @@ export interface ServerToClientEvents {
   'ability:used': (msg: UsedMessage) => void;
   'ability:ready': (readyInMs: number) => void;
   'radar:ping': (msg: RadarMessage) => void;
-  'player:converted': (msg: ConvertedMessage) => void;
-  'infection:count': (msg: InfectionCount) => void;
   /** Zombie bots (Phase 3.18.3A): what changed since the last snapshot (about 10 per second while any bot moves), or every bot. */
   'bots:state': (msg: BotsMessage) => void;
+  'survival:state': (msg: SurvivalState) => void;
 }
 
 export interface ClientToServerEvents {

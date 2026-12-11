@@ -17,12 +17,12 @@
  *  - A player shows at most MAX_AWARDS_PER_PLAYER, chosen in AWARD_ORDER.
  */
 
-import type { TeamId } from './modes.ts';
+import type { ModeId, TeamId } from './modes.ts';
 
-export type AwardId = 'mvp' | 'last-survivor' | 'infection-master' | 'shield-master' | 'teleport-master' | 'collector' | 'speedster' | 'explorer';
+export type AwardId = 'mvp' | 'shield-master' | 'teleport-master' | 'collector' | 'speedster' | 'explorer';
 
 /** Priority when a player earned more than MAX_AWARDS_PER_PLAYER: the first ones are kept. */
-export const AWARD_ORDER: readonly AwardId[] = ['mvp', 'last-survivor', 'infection-master', 'shield-master', 'teleport-master', 'collector', 'speedster', 'explorer'];
+export const AWARD_ORDER: readonly AwardId[] = ['mvp', 'shield-master', 'teleport-master', 'collector', 'speedster', 'explorer'];
 export const MAX_AWARDS_PER_PLAYER = 3;
 
 export interface AwardDefinition {
@@ -35,8 +35,6 @@ export interface AwardDefinition {
 
 export const AWARDS: Record<AwardId, AwardDefinition> = {
   mvp: { id: 'mvp', name: 'MVP', icon: '🏆', text: 'Most knockouts on the winning side' },
-  'last-survivor': { id: 'last-survivor', name: 'Last Survivor', icon: '🛡️', text: 'The only alien never infected' },
-  'infection-master': { id: 'infection-master', name: 'Infection Master', icon: '🧟', text: 'Infected the most players' },
   'shield-master': { id: 'shield-master', name: 'Shield Master', icon: '🔰', text: 'Stopped the most attacks with a shield' },
   'teleport-master': { id: 'teleport-master', name: 'Teleport Master', icon: '🌀', text: 'Teleported the most' },
   collector: { id: 'collector', name: 'Collector', icon: '⭐', text: 'Collected the most power-ups' },
@@ -51,7 +49,6 @@ export const AWARD_MIN = {
   collector: 1,
   'shield-master': 1,
   'teleport-master': 3,
-  'infection-master': 1,
 } as const;
 
 /** Side of a map cell (m) for the Explorer's "areas visited". */
@@ -85,24 +82,21 @@ export const EMPTY_STATS: Readonly<PlayerStats> = { powerups: 0, teleports: 0, b
 export interface AwardCandidate {
   id: number;
   name: string;
-  /** Knockouts (Free-for-All, Aliens vs. Zombies) or conversions' knockouts counted by the world. */
+  /** Knockouts (Free-for-All, Aliens vs. Zombies) or energy cells (Survival). */
   score: number;
   out: number;
   /** Free-for-All rank (1 = first); ignored in team modes. */
   rank: number;
-  /** The team at the end (team modes); Infection: the final role. */
+  /** The team (team modes). */
   team: TeamId | null;
-  /** Infection: the role the player started with, and aliens they infected. */
-  start: TeamId | null;
-  conversions: number;
   stats: PlayerStats;
 }
 
 export interface AwardInput {
-  mode: 'free-for-all' | 'aliens-vs-zombies' | 'infection';
+  mode: ModeId;
   /** Only 'completed' rounds are awarded. */
   outcome: 'completed' | 'host-ended' | 'cancelled';
-  /** Team modes: the winning team or a draw; Infection: the winning side. */
+  /** Team modes: the winning team or a draw. */
   winner: TeamId | 'draw' | null;
   players: readonly AwardCandidate[];
 }
@@ -139,21 +133,13 @@ export function computeAwards(input: AwardInput): Map<number, AwardId[]> {
   const all = input.players;
 
   // MVP: Free-for-All: the winner(s) by the existing ranking (shared first place shares it);
-  // Aliens vs. Zombies: the best scorer of the winning team (no MVP in a draw). Infection has none.
+  // Aliens vs. Zombies: the best scorer of the winning team (no MVP in a draw). Survival has none.
   if (input.mode === 'free-for-all') {
     for (const p of all) if (p.rank === 1 && p.score > 0) give(p, 'mvp');
   } else if (input.mode === 'aliens-vs-zombies' && input.winner && input.winner !== 'draw') {
     give(holder(all.filter((p) => p.team === input.winner), (p) => p.score, 1), 'mvp');
   }
 
-  if (input.mode === 'infection') {
-    give(holder(all, (p) => p.conversions, AWARD_MIN['infection-master']), 'infection-master');
-    // Last Survivor: the aliens won and exactly one player was never infected.
-    if (input.winner === 'aliens') {
-      const alive = all.filter((p) => p.team === 'aliens' && p.start === 'aliens');
-      if (alive.length === 1) give(alive[0], 'last-survivor');
-    }
-  }
   give(holder(all, (p) => p.stats.blocked, AWARD_MIN['shield-master']), 'shield-master');
   give(holder(all, (p) => p.stats.teleports, AWARD_MIN['teleport-master']), 'teleport-master');
   give(holder(all, (p) => p.stats.powerups, AWARD_MIN.collector), 'collector');

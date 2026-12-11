@@ -64,8 +64,8 @@ export const BOT_TUNING = {
   tagRange: 1.35,
   tagSlack: 1.6,
   tagCooldownMs: 1600,
-  /** Players above this height are out of reach (on a roof or high in a jump): not chased, not tagged above `tagHeight`. */
-  chaseHeight: 1.4,
+  /** A player above this height over the ground (a roof, a ledge) is out of reach: the zombies gather beneath instead of chasing; ordinary jumps stay below it. A swipe reaches up to `tagHeight`. */
+  chaseHeight: 2.0,
   tagHeight: 1.0,
   /** Idle pauses between wandering legs, and how far a wander goal is. */
   idleMs: [500, 2600],

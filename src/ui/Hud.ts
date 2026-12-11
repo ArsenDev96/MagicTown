@@ -180,7 +180,7 @@ export class Hud {
    * Rows sorted by knockouts (desc), then fewer times knocked out, then name. Team modes (Phase 3.16):
    * grouped by team, each group under a heading with the team's icon, name and total (`teamScores`).
    */
-  renderScoreboard(rows: { id: number; name: string; swatch: string; ko: number; out: number; team?: TeamId | null }[], meId: number | null, teamScores: [number, number] | null = null, infection = false): void {
+  renderScoreboard(rows: { id: number; name: string; swatch: string; ko: number; out: number; team?: TeamId | null }[], meId: number | null, teamScores: [number, number] | null = null): void {
     const sorted = [...rows].sort((a, b) => b.ko - a.ko || a.out - b.out || a.name.localeCompare(b.name, undefined, { numeric: true }));
     const row = (r: (typeof rows)[number]) => {
       const tr = document.createElement('tr');
@@ -217,9 +217,7 @@ export class Hud {
       const th = document.createElement('th');
       th.colSpan = 3;
       const total = teamScores[team === 'aliens' ? 0 : 1];
-      // Infection (Phase 3.17): the groups are the survivors and the infected, with how many each has.
-      const title = infection ? (team === 'aliens' ? 'Survivors' : 'Infected') : TEAM_NAME[team];
-      th.append(teamBadge(team, title), Object.assign(document.createElement('b'), { className: 'sb-team-score', textContent: infection ? `${total} player${total === 1 ? '' : 's'}` : `${total} KO` }));
+      th.append(teamBadge(team, TEAM_NAME[team]), Object.assign(document.createElement('b'), { className: 'sb-team-score', textContent: `${total} KO` }));
       head.append(th);
       const members = sorted.filter((r) => r.team === team);
       el.replaceChildren(head, ...members.map(row));
@@ -244,15 +242,15 @@ export class Hud {
    * (a sweeping shade, plus seconds left for the special), and what the click does instead while
    * equipment is in hand. `null` hides it.
    */
-  setKit(kit: { team: TeamId | null; species: SpeciesId; primary: PrimaryId; special: SpecialId | null; primaryLeft: number; specialLeft: number; equipment: 'blaster' | 'snowball' | null; infection?: boolean } | null): void {
+  setKit(kit: { team: TeamId | null; species: SpeciesId; primary: PrimaryId; special: SpecialId | null; primaryLeft: number; specialLeft: number; equipment: 'blaster' | 'snowball' | null } | null): void {
     const el = $('kit');
-    const key = kit ? `${kit.team}|${kit.species}|${kit.primary}|${kit.special}|${kit.infection ? 'i' : ''}` : '';
+    const key = kit ? `${kit.team}|${kit.species}|${kit.primary}|${kit.special}` : '';
     if (key !== this.kitKey) {
       this.kitKey = key;
       el.hidden = !kit;
       $('app').classList.toggle('has-kit', !!kit);
       $('help-special').hidden = !kit?.special;
-      $('help-primary').innerHTML = kit?.infection ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · ${kit.team === 'zombies' ? 'tag survivors to infect them' : 'knock zombies out to slow them down'}` : kit ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · tag an opponent to score` : '<b>Click</b>: primary ability · tag a player to score';
+      $('help-primary').innerHTML = kit ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · tag an opponent to score` : '<b>Click</b>: primary ability · tag a player to score';
       if (kit?.special) $('help-special').innerHTML = `<kbd>Q</kbd>: ${SPECIALS[kit.special].name}`;
       this.kitPrimaryCd = this.kitSpecialCd = this.kitSpecialSecs = -1;
       this.kitPrimaryState = '';
@@ -266,7 +264,7 @@ export class Hud {
       icon.innerHTML = TEAM_ICON[look];
       const member = TEAM_MEMBER[look];
       team.replaceChildren(icon, Object.assign(document.createElement('span'), {
-        textContent: kit.infection && kit.team ? `${kit.team === 'zombies' ? 'Infected' : 'Survivor'} · you are ${member === 'Alien' ? 'an' : 'a'} ${member}` : kit.team ? `${TEAM_NAME[kit.team]} · you are ${member === 'Alien' ? 'an' : 'a'} ${member}` : `You are ${member === 'Alien' ? 'an' : 'a'} ${member}`,
+        textContent: kit.team ? `${TEAM_NAME[kit.team]} · you are ${member === 'Alien' ? 'an' : 'a'} ${member}` : `You are ${member === 'Alien' ? 'an' : 'a'} ${member}`,
       }));
       team.title = kit.team ? `Your team: ${TEAM_NAME[kit.team]} (${kit.species})` : `Your species: ${kit.species}`;
       const slot = (id: string, icon: string, name: string) => {

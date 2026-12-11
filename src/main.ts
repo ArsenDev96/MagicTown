@@ -42,6 +42,8 @@ import { SpeciesFx } from './fx/SpeciesFx';
 import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
 import { Multiplayer } from './net/Multiplayer';
 import { BotCrowd } from './net/BotCrowd';
+import { SurvivalCells } from './fx/SurvivalCells';
+import { SurvivalHud } from './ui/SurvivalHud';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
@@ -405,13 +407,6 @@ async function start(): Promise<void> {
     // player chose for Free-for-All stays (unless it is the same species). Phase 3.16.1: also from
     // a team mode's waiting lobby.
     const team = teamNow() ?? (lobby.policy === 'team' ? rooms.me?.team ?? null : null);
-    // Server-assigned species (Phase 3.16.1, prepared for Infection): both looks were edited; send
-    // the other one too (the server keeps one per species).
-    if (welcome.describe().speciesEdit === 'both') {
-      const both = welcome.savedLooks.looks;
-      const other = next.species === 'alien' ? both.zombie : both.alien;
-      net.setLook(other);
-    }
     if (!team || next.species === look.species) look = next;
     syncSavedLooks();
     if (team) {
@@ -553,6 +548,10 @@ async function start(): Promise<void> {
   const remotes = new RemotePlayers(scene, stubGround, stubCollision, document.getElementById('labels')!); // the town's ground comes with buildWorld
   // Zombie bots (Phase 3.18.3A): drawn from the server's snapshots; none in the normal game.
   const bots = new BotCrowd(scene, stubGround);
+  // Survival (Phase 3.19.1): the energy cells in the town and the match HUD; both empty outside a Survival game.
+  const survivalCells = new SurvivalCells(scene);
+  const survivalHud = new SurvivalHud(app);
+  const cameraDir = new Vector3();
   let scoreVersion = -1;
   let scoreboardShown = false;
   let scoreboardVersion = -1;
@@ -740,28 +739,28 @@ async function start(): Promise<void> {
       bots.apply(msg, performance.now() / 1000);
     },
     onBotsReset: () => bots.clear(),
+    // Survival: the server's match state. The cells in the town follow it; a pickup is heard and announced; a wave starting or ending has its cue.
+    onSurvival: (s, prev, init) => {
+      const t = performance.now() / 1000;
+      survivalHud.set(s, t);
+      const at = s?.took && !init ? prev?.cells.find((c) => c[0] === s.took![0]) : undefined;
+      survivalCells.set(s?.cells ?? [], !!s && !init);
+      if (!s || init) return;
+      if (s.took && at) {
+        const mine = s.took[1] === net.you?.id;
+        audio.powerup('shield', null, mine, { x: at[1], y: town.heightfield.sample(at[1], at[2]) + 1, z: at[2] });
+        hud.feed(mine ? `You collected an energy cell (${s.got}/${s.need})` : `${nameOf(s.took[1])} collected an energy cell (${s.got}/${s.need})`, mine);
+      }
+      if (s.phase === 'wave' && s.wave > 0 && s.wave !== prev?.wave) audio.round('go');
+      else if (s.phase === 'intermission' && prev?.phase === 'wave') audio.round('victory', 'alien');
+      else if (s.phase === 'defeat' && prev?.phase !== 'defeat') audio.round('end');
+    },
     // Special abilities (Phase 3.16): effects and sounds for everyone; ours also moves or animates us.
     onSpecial: (m, mine) => onSpecialUsed(m, mine),
     onSpecialRefused: (ms) => {
       const k = net.kit.special;
       if (!k) return;
       hud.snowToast(ms > 0 ? `${SPECIALS[k].name} ready in ${Math.ceil(ms / 1000)} s` : `Can't ${k === 'teleport' ? 'teleport there' : 'stomp now'}`, true);
-    },
-    // Infection (Phase 3.17): the server converted someone. Everything about the new role is already in
-    // the network layer (team, look, kit, roster, radar); this shows it: the swapped species with a short
-    // squash-and-pop, a green burst, one sound, and the line in the feed.
-    onConverted: (id, by, mine) => {
-      const p = mine ? state.position : remotes.positionOf(id);
-      if (mine) {
-        applyTeam(net.you?.look);
-        character.convertPop();
-        hud.snowToast('You joined the infected!');
-        hud.feed(`${nameOf(by)} infected you`, true);
-      } else {
-        hud.feed(by === net.you?.id ? `You infected ${nameOf(id)}! ★` : `${nameOf(by)} infected ${nameOf(id)}`, by === net.you?.id);
-      }
-      if (p) speciesFx.convert(p.x, p.y, p.z);
-      audio.convert(mine, p ? { x: p.x, y: p.y + 1, z: p.z } : null);
     },
     onPowerupsReset: (list) => {
       collectibles.sync(list);
@@ -961,17 +960,14 @@ async function start(): Promise<void> {
     lobby.hide();
     welcome.show(nickname, look);
   };
-  lobby.onCustomize = (species) => {
+  lobby.onCustomize = () => {
     // Choosing again (Phase 3.16.1): Ready is withdrawn until the player is back, so the host can't
     // start while someone is still customizing.
     void lobby.unready();
     lobby.hide();
     const me = rooms.me;
     const policy = lobby.policy;
-    if (policy === 'assigned') {
-      // The server will assign the species: either look can be prepared.
-      welcome.edit(loadLooks().looks[species ?? look.species], 'both');
-    } else if (policy === 'team' && me?.team) {
+    if (policy === 'team' && me?.team) {
       // Team modes (Phase 3.16): customize the team species' look (the room shows that one).
       welcome.edit(sanitizeLook(me.look), 'locked');
     } else welcome.edit(look, 'free');
@@ -1256,6 +1252,7 @@ async function start(): Promise<void> {
     audio.setWorld({ surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
     remotes.setWorld(town.heightfield, town.collision, town.ceiling);
     bots.setGround(town.heightfield);
+    survivalCells.setGround(town.heightfield);
     flames.obstacles = town.collision; // the flame stops at walls (Phase 3.6.1)
     christmas = new ChristmasTown(town);
     christmas.snowmen.onSound = (kind, x, y, z, variant) => audio.snowman(kind, x, y, z, variant);
@@ -1470,6 +1467,20 @@ async function start(): Promise<void> {
     flames.follow(localFlame, character, state, dt, true);
     remotes.update(dt, now);
     bots.update(dt, now, camera);
+    // Survival: the cells turn and bob; the HUD's arrow points at the nearest one (relative to where the camera looks).
+    survivalCells.update(dt, now);
+    if (net.survival) {
+      const near = survivalCells.nearest(state.position.x, state.position.z);
+      let cell: { angle: number; dist: number } | null = null;
+      if (near) {
+        camera.getWorldDirection(cameraDir);
+        const fl = Math.hypot(cameraDir.x, cameraDir.z) || 1;
+        const fx = cameraDir.x / fl, fz = cameraDir.z / fl;
+        const dx = near.x - state.position.x, dz = near.z - state.position.z;
+        cell = { angle: Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz), dist: near.d };
+      }
+      survivalHud.update(now, game.down, cell);
+    }
     // Sounds (Phase 3.11): footsteps, jumps, landings, power-ups running out, moving sources,
     // ambience one-shots. Heard from the character, panned as the camera looks.
     if (!audioBroken) {
@@ -1531,7 +1542,7 @@ async function start(): Promise<void> {
     }
 
     // HUD (DOM touched only when something changed).
-    hud.setKnockout(game.by, game.down ? Math.ceil(game.respawnAt - now) : null);
+    hud.setKnockout(game.by, game.down && !net.survival ? Math.ceil(game.respawnAt - now) : null); // Survival: the HUD's own line says when an eliminated player returns
     hud.setAbilities(abilityLeft, net.abilities.total);
     hud.setSnowballs(playing ? net.snow : null, SNOWBALLS.capacity);
     hud.setRefillPrompt(nearSupply < 0 ? null : net.snow >= SNOWBALLS.capacity ? 'full' : 'refill');
@@ -1543,12 +1554,9 @@ async function start(): Promise<void> {
     }
     // Rounds (Phase 3.15): time left, countdown, warnings, score and place.
     const myTeam = teamNow();
-    // Infection (Phase 3.17): the status (survivors, infected, our role) replaces the team scores.
-    const infectionOn = !!myTeam && rooms.room?.mode === 'infection';
     roundUi.update(
       cpuStart, net.status === 'connected' ? (net.me ?? null) : null, roundScores, net.count,
-      myTeam && !infectionOn && net.teamScores ? { scores: net.teamScores, mine: myTeam } : null,
-      infectionOn && net.infection ? { ...net.infection, mine: myTeam } : null,
+      myTeam && net.teamScores ? { scores: net.teamScores, mine: myTeam } : null,
     );
     // Species abilities (Phase 3.16): team, primary and special with cooldowns; a chime when Q is ready.
     const specialLeft = net.specialLeft(now);
@@ -1562,7 +1570,6 @@ async function start(): Promise<void> {
       primaryLeft: abilityLeft[3] > 0 ? 0 : Math.max(0, controller.tuning.swingCooldown - state.swingTime),
       specialLeft,
       equipment: abilityLeft[3] > 0 ? 'blaster' : net.snow > 0 ? 'snowball' : null,
-      infection: infectionOn,
     } : null);
     const cooling = inGame && specialLeft > 0;
     if (specialWasCooling && !cooling && inGame && !game.down) audio.specialReady();
@@ -1644,8 +1651,7 @@ async function start(): Promise<void> {
       hud.renderScoreboard(
         [...net.roster.values()].map((r) => ({ ...r, swatch: bodySwatch(r.body) })),
         net.you?.id ?? null,
-        infectionOn && net.infection ? [net.infection.survivors, net.infection.infected] : teamNow() ? net.teamScores ?? [0, 0] : null,
-        infectionOn,
+        teamNow() ? net.teamScores ?? [0, 0] : null,
       );
     }
 
@@ -1788,6 +1794,15 @@ async function start(): Promise<void> {
     /** Phase 3.18.3A: the zombie bots as drawn (empty without bots), and the crowd's counters. */
     bots: () => bots.describe(),
     botStats: () => ({ ...bots.stats, count: bots.size }),
+    /** Phase 3.19.1: Survival as the page shows it (the server's state, the cells drawn, the HUD's text, how many zombies are drawn). */
+    survival: () => ({
+      state: net.survival,
+      cells: survivalCells.size,
+      eliminated: !!net.survival && net.game.down,
+      zombiesDrawn: bots.stats.animated,
+      zombiesTotal: bots.size,
+      hud: Array.from(document.querySelectorAll('.sv-panel, .sv-banner, .sv-out, .sv-arrow')).map((e) => ({ cls: (e as HTMLElement).className.split(' ').find((c) => c.startsWith('sv-')) ?? '', hidden: (e as HTMLElement).hidden, text: (e as HTMLElement).innerText })),
+    }),
     /** Development and benchmarks: shows a made-up snapshot (a crowd in view) or forgets every bot; the server is not involved. */
     botsApply: (msg: Parameters<typeof bots.apply>[0]) => bots.apply(msg, performance.now() / 1000),
     botsClear: () => bots.clear(),
@@ -1802,7 +1817,6 @@ async function start(): Promise<void> {
       team: net.team,
       kit: net.kit,
       teamScores: net.teamScores,
-      infection: net.infection,
       specialLeft: net.specialLeft(),
       swingCooldown: controller.tuning.swingCooldown,
       state: { primary: state.primary, special: state.special, specialTime: state.specialTime, swingTime: state.swingTime },
@@ -1866,7 +1880,7 @@ async function start(): Promise<void> {
     },
     minimapPoint: (x: number, y: number) => minimap.fullPointToWorld(x, y),
     radar: () => [...net.radar].map(([id, r]) => ({ id, x: r.x, z: r.z, age: performance.now() / 1000 - r.at })),
-    /** The character policy (Phase 3.16.1) of a mode: choose / team / assigned. */
+    /** The character policy (Phase 3.16.1) of a mode: choose / team. */
     characterPolicy: (id: keyof typeof MODES) => characterPolicy(MODES[id]),
     /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
     lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),

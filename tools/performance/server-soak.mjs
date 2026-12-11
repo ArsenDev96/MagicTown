@@ -3,7 +3,8 @@
 //   node tools/performance/server-soak.mjs [--rooms 60] [--players 8] [--out server-soak.json] [--port 3340]
 import { startServer, makeRoom, startRound, walk, bots, sleep, save, opts, r2 } from './lib.mjs';
 const o = opts({ rooms: 60, players: 8, out: 'server-soak.json', port: 3340 });
-const MODES = ['free-for-all', 'aliens-vs-zombies', 'infection'];
+// Survival has its own benchmark (tools/performance/survival.mjs); Infection was removed in Phase 3.19.2.
+const MODES = ['free-for-all', 'aliens-vs-zombies'];
 const server = await startServer(o.port, { MAX_POWERUPS: '12', PERF_PROBE_GC: '1', ROOM_CLEANUP_MS: '2000', RESERVATION_MS: '1500' });
 await sleep(2500);
 const rows = [];
@@ -12,7 +13,7 @@ const sample = (i) => { const s = server.probe(Date.now() - 1500).at(-1); if (s)
 sample(0);
 for (let i = 1; i <= o.rooms; i++) {
   try {
-    const cs = await makeRoom(server.url, MODES[i % 3], o.players, { seconds: 180 });
+    const cs = await makeRoom(server.url, MODES[i % MODES.length], o.players, { seconds: 180 });
     await startRound(cs);
     const stop = walk(cs); cs[0].swing(); await sleep(2500); stop();
     if (i % 4 === 0) await cs[0].req('round:end', {});

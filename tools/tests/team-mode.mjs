@@ -155,7 +155,7 @@ head('1 rules and balance parameters');
   const a = MODES[AVZ];
   check('Aliens vs. Zombies is playable: two teams, 2–16 players, 5 min, team and individual scoring', a.available && a.rules.teams === 'two-teams' && a.players.min === 2 && a.players.max === 16 && a.roundSeconds === 300 && a.rules.scoring === 'team-and-individual');
   check('no friendly tagging; the higher team total wins', !a.rules.friendlyTagging && a.rules.victory === 'team-knockouts');
-  check('Infection is playable since Phase 3.17 (tools/tests/infection.mjs); Aliens vs. Zombies is unchanged by it', MODES.infection.available && MODES.infection.rules.teams === 'infection' && a.rules.teams === 'two-teams');
+  check('Infection was replaced by Survival (Phase 3.19.2); Aliens vs. Zombies is unchanged by it', !('infection' in MODES) && MODES.survival.available && a.rules.teams === 'two-teams');
   const axe = PRIMARIES.axe;
   check('the axe keeps its Phase 3.0 values (Free-for-All unchanged)', axe.range === TAG_RANGE && Math.abs(axe.halfAngle - TAG_HALF_ANGLE) < 1e-9 && axe.cooldownMs === SWING_COOLDOWN_MS, JSON.stringify(axe));
   // Phase 3.16.5: the species decides the abilities in every mode (it was the axe and no special in Free-for-All before).

@@ -110,6 +110,8 @@ export function parseRoomSettings(raw: unknown, base: RoomSettings, present = 0,
   } else if (r.mode !== undefined && r.mode !== base.mode) {
     out.roundSeconds = mode.roundSeconds;
   }
+  // A Survival match ends with its waves, never on a clock: whatever length is sent, it plays untimed.
+  if (mode.rules.teams === 'survival') out.roundSeconds = mode.roundSeconds;
   if (r.name !== undefined) {
     const n = normalizeRoomName(r.name);
     if (!n.ok) return fail('bad-settings', n.message);
@@ -139,8 +141,7 @@ export interface RoomMemberView {
   connected: boolean;
   /**
    * Team modes (Phase 3.16): the player's team, which decides their species (`species` and `look`
-   * are already their saved look of that species). null in Free-for-All. Infection (Phase 3.17): null
-   * in the lobby; during the round the role the server last gave them (it changes on conversion).
+   * are already their saved look of that species). null in Free-for-All; always 'aliens' in Survival.
    */
   team: TeamId | null;
 }
@@ -196,7 +197,6 @@ export type RoomErrorCode =
   | 'not-ready'
   | 'empty-team'
   | 'no-teams'
-  | 'round-aborted'
   | 'solo-disabled'
   | 'solo-only-alone'
   | 'too-many-rooms'
@@ -245,8 +245,6 @@ export function roomErrorMessage(code: RoomErrorCode, detail?: string | number):
       return 'Both teams need at least one player.';
     case 'no-teams':
       return 'This mode has no teams.';
-    case 'round-aborted':
-      return 'The round was stopped: no zombies were left to play.';
     case 'solo-disabled':
       return 'Solo starts are a development option and are off on this server.';
     case 'solo-only-alone':

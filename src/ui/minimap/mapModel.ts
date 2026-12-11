@@ -14,7 +14,7 @@
  *   action), shown at the place of that action for RADAR_SHOW_S seconds and not following them.
  * A teammate is a player on my team; with no team (Free-for-All) everybody else is an opponent, so a
  * player's species never decides it. Teams are read live on every update, so a team that changes
- * during a game (a later Infection mode) is followed without any special case.
+ * during a game (no current mode does this) is followed without any special case.
  */
 import type { TeamId } from '../../../shared/modes.ts';
 import { RADAR_REVEAL_MS } from '../../../shared/protocol.ts';

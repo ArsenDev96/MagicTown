@@ -30,6 +30,8 @@ export interface BotHost {
   tag(bot: BotView, victim: BotTarget): void;
   /** Sends a snapshot to every page in the world. */
   send(msg: BotsMessage): void;
+  /** Survival: where a wandering bot should drift (a random player in play; `r` is a random number in [0, 1)), or null. */
+  lure?(r: number): { x: number; z: number } | null;
 }
 
 /** What the host may read of a bot. */
@@ -76,6 +78,11 @@ interface Bot extends BotView {
   /** Recovery direction. */
   rx: number;
   rz: number;
+  /** Gathering beneath an out-of-reach player: the target it was worked out for, when, and the spot (NaN = none). */
+  gatherFor: BotTarget | null;
+  gatherAt: number;
+  gatherX: number;
+  gatherZ: number;
   /** What was last sent (centimetres, units of 0.1 m/s), so only changes travel. */
   sentX: number;
   sentZ: number;
@@ -146,13 +153,46 @@ export class BotManager {
   private readonly rng: () => number;
   private readonly dirty: BotWire[] = [];
 
-  constructor(host: BotHost, count: number, seed: number, avoid: { x: number; z: number }[]) {
+  /**
+   * `count` bots, placed away from `avoid`. With `pool`, they are only slots: all Inactive until setPopulation() brings some
+   * into play (Survival: waves of different sizes reuse the same slots, so memory stays fixed).
+   */
+  constructor(host: BotHost, count: number, seed: number, avoid: { x: number; z: number }[], pool = false) {
     this.host = host;
     this.rng = mulberry32(seed);
     const n = Math.max(0, Math.min(T.maxBots, Math.floor(count)));
     this.next = new Int32Array(n);
     this.cellOf = new Int32Array(n).fill(-1);
-    for (let k = 0; k < n; k++) this.bots.push(this.spawn(k, avoid));
+    for (let k = 0; k < n; k++) {
+      const b = this.spawn(k, avoid, 22);
+      if (pool) b.state = BotState.Inactive;
+      this.bots.push(b);
+    }
+  }
+
+  /**
+   * Survival: exactly the first `n` slots are in play. Slots that were out of play appear at fresh spots at least `clear` metres
+   * from `avoid`; slots beyond `n` leave (pages are told in one message). Returns how many are in play.
+   */
+  setPopulation(n: number, avoid: { x: number; z: number }[], clear: number): number {
+    if (this.disposed) return 0;
+    const want = Math.max(0, Math.min(this.bots.length, Math.floor(n)));
+    const gone: BotWire[] = [];
+    let added = 0;
+    for (let k = 0; k < this.bots.length; k++) {
+      const b = this.bots[k];
+      if (k < want) {
+        if (b.state === BotState.Inactive) { this.bots[k] = this.spawn(k, avoid, clear); added++; }
+      } else if (b.state !== BotState.Inactive) {
+        b.state = BotState.Inactive;
+        b.speed = 0;
+        b.target = null;
+        gone.push(this.wireOf(b).slice() as BotWire);
+      }
+    }
+    if (gone.length) this.host.send({ n: ++this.tick, bots: gone });
+    if (added) this.publish(); // the new ones' first position, at once
+    return this.active;
   }
 
   get size(): number {
@@ -229,7 +269,7 @@ export class BotManager {
 
   // --- Spawning ---------------------------------------------------------------------------------------------------
 
-  private spawn(index: number, avoid: { x: number; z: number }[]): Bot {
+  private spawn(index: number, avoid: { x: number; z: number }[], clear: number): Bot {
     const rng = mulberry32(Math.floor(this.rng() * 4294967296) + index);
     let x = 0, z = 0, ok = false;
     // A walkable spot with room around it, away from the players' start and from the other bots.
@@ -244,8 +284,8 @@ export class BotManager {
       }
       if (!walkable(x, z) || room(x, z) < 2) continue;
       ok = true;
-      for (const a of avoid) if (Math.hypot(a.x - x, a.z - z) < 22) { ok = false; break; }
-      if (ok) for (let k = 0; k < this.bots.length; k++) if (Math.hypot(this.bots[k].x - x, this.bots[k].z - z) < 3) { ok = false; break; }
+      for (const a of avoid) if (Math.hypot(a.x - x, a.z - z) < clear) { ok = false; break; }
+      if (ok) for (let k = 0; k < this.bots.length; k++) if (k !== index && this.bots[k].state !== BotState.Inactive && Math.hypot(this.bots[k].x - x, this.bots[k].z - z) < 3) { ok = false; break; }
     }
     if (!ok) { // a crowded map: any walkable spot will do
       const r = RESPAWN_POINTS[index % RESPAWN_POINTS.length];
@@ -260,6 +300,7 @@ export class BotManager {
       path: new Float32Array(128), pathLen: 0, pathAt: 0,
       goalX: x, goalZ: z, hasGoal: false, needsPath: false, pathedAt: 0, planFails: 0, pathGoalX: 0, pathGoalZ: 0,
       until: 0, scanAt: 0, checkX: x, checkZ: z, checkAt: 0, stuck: 0, rx: 0, rz: 0,
+      gatherFor: null, gatherAt: 0, gatherX: NaN, gatherZ: NaN,
       sentX: NaN, sentZ: NaN, sentYaw: NaN, sentSpeed: NaN, sentState: -1, sentSwing: -1,
       wire: [BOT_ID_BASE + index, x, z, yaw, 0, BotState.Idle, 0],
       rng,
@@ -352,6 +393,7 @@ export class BotManager {
           b.tags++;
           this.stats.tags++;
           this.host.tag(b, v);
+          if ((b.state as BotStateId) === BotState.Inactive) return; // the tag ended the wave (Survival): this bot left play with the rest
         }
         b.tagReadyAt = now + T.tagCooldownMs;
         b.state = live ? BotState.Pursue : BotState.Idle;
@@ -370,8 +412,7 @@ export class BotManager {
     if (b.state === BotState.Pursue || b.state === BotState.Navigate) {
       const v = this.keepTarget(b, targets, nt);
       if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, T.wanderSpeed); return; }
-      const dx = v.info.x - b.x, dz = v.info.z - b.z;
-      const d = Math.hypot(dx, dz);
+      const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
       if (d <= T.tagRange && now >= b.tagReadyAt && v.info.y <= T.tagHeight) {
         b.state = BotState.Tag;
         b.swing++;
@@ -380,15 +421,17 @@ export class BotManager {
         this.stats.swipes++;
         return;
       }
+      // Where to go: at the player, or (out of reach: on a roof, behind a wall) to the ground beneath, spread around it.
+      if (!this.aim(b, v, now)) { b.target = null; b.state = BotState.Idle; b.until = now + 500; b.scanAt = now + 800; return; }
+      b.hasGoal = true;
       // Straight at it when the line is clear (cheap check, every tick); else around the obstacles.
-      b.goalX = v.info.x; b.goalZ = v.info.z; b.hasGoal = true;
-      if (d < 1.2 || lineClear(b.x, b.z, v.info.x, v.info.z)) {
+      if (Math.hypot(b.goalX - b.x, b.goalZ - b.z) < 1.2 || lineClear(b.x, b.z, b.goalX, b.goalZ)) {
         b.state = BotState.Pursue;
         b.needsPath = false;
         b.pathLen = 0;
       } else {
         b.state = BotState.Navigate;
-        const moved = Math.hypot(b.pathGoalX - v.info.x, b.pathGoalZ - v.info.z);
+        const moved = Math.hypot(b.pathGoalX - b.goalX, b.pathGoalZ - b.goalZ);
         if ((b.pathLen === 0 || b.pathAt >= b.pathLen || moved > 1.5) && now - b.pathedAt > T.repathMs) b.needsPath = true;
       }
       return;
@@ -403,6 +446,31 @@ export class BotManager {
         b.until = now + T.idleMs[0] + b.rng() * (T.idleMs[1] - T.idleMs[0]);
       }
     }
+  }
+
+  /**
+   * Sets the bot's goal for `v`: the player's own spot when it is reachable ground, otherwise the nearest walkable ground
+   * beneath or beside it, on a ring (each bot its own place on it, so a crowd spreads out instead of piling up).
+   * A player above `chaseHeight` is out of reach whatever is below. Returns false when there is no ground to go to.
+   */
+  private aim(b: Bot, v: BotTarget, now: number): boolean {
+    const px = v.info.x, pz = v.info.z;
+    if (v.info.y <= T.chaseHeight && walkable(px, pz)) { b.goalX = px; b.goalZ = pz; return true; }
+    if (b.gatherFor !== v || now - b.gatherAt > 500) {
+      b.gatherFor = v;
+      b.gatherAt = now;
+      b.gatherX = NaN;
+      if (nearestWalkable(px, pz, 14, near)) {
+        const a = b.index * 2.399963; // the golden angle: neighbours land far apart
+        const r = 1.0 + (b.index % 4) * 0.8;
+        const gx = near.x + Math.sin(a) * r, gz = near.z + Math.cos(a) * r;
+        if (walkable(gx, gz) && room(gx, gz) >= 1 && lineClear(near.x, near.z, gx, gz)) { b.gatherX = gx; b.gatherZ = gz; }
+        else { b.gatherX = near.x; b.gatherZ = near.z; }
+      }
+    }
+    if (b.gatherX !== b.gatherX) return false; // NaN: nowhere to stand
+    b.goalX = b.gatherX; b.goalZ = b.gatherZ;
+    return true;
   }
 
   /** The bot's target if it is still a valid one (in the list, within loseRange), else null. */
@@ -442,8 +510,10 @@ export class BotManager {
 
   /** Picks a place to go and starts walking (straight if the line is clear, else a path is requested). */
   private wanderSomewhere(b: Bot, now: number): void {
+    const lure = this.host.lure ? this.host.lure(b.rng()) : null;
     for (let attempt = 0; attempt < 14; attempt++) {
-      const a = b.rng() * Math.PI * 2;
+      // A horde drifts towards the players (Survival); otherwise any direction.
+      const a = lure && attempt < 10 ? Math.atan2(lure.x - b.x, lure.z - b.z) + (b.rng() - 0.5) * 1.4 : b.rng() * Math.PI * 2;
       const r = T.wanderLeg[0] + b.rng() * (T.wanderLeg[1] - T.wanderLeg[0]);
       const gx = b.x + Math.sin(a) * r, gz = b.z + Math.cos(a) * r;
       if (Math.abs(gx) > WANDER_HALF || Math.abs(gz) > WANDER_HALF || !walkable(gx, gz) || room(gx, gz) < 1) continue;

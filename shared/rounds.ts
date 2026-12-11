@@ -23,6 +23,7 @@
 import type { LookWire } from './cosmetics.ts';
 import type { AwardId, PlayerStats } from './awards.ts';
 import type { TeamId } from './modes.ts';
+import type { SurvivalResult } from './survival.ts';
 
 /** Round lengths the host can choose (s); 0 = unlimited (until the host ends it). */
 export const ROUND_DURATIONS = [60, 180, 300, 600, 900, 0] as const;
@@ -84,43 +85,6 @@ export function teamWinner(scores: Record<TeamId, number>): TeamId | 'draw' {
   return scores.aliens > scores.zombies ? 'aliens' : scores.zombies > scores.aliens ? 'zombies' : 'draw';
 }
 
-/**
- * One player's Infection round (Phase 3.17): the role they started with and the one they ended with
- * (kept apart: a converted player did not survive as an alien), how long they stayed an alien, and
- * whom they infected.
- */
-export interface InfectionPlayer {
-  id: number;
-  name: string;
-  look: LookWire;
-  start: TeamId;
-  end: TeamId;
-  /** Aliens this player converted. */
-  conversions: number;
-  /** Time as an alien (ms): until converted, or the whole round (zombies who started as zombies: 0). */
-  aliveMs: number;
-  /** Name of the zombie who converted them (null: not converted). */
-  by: string | null;
-  away: boolean;
-}
-
-/** An Infection round's result: the winners, the first zombie and every player's round. */
-export interface InfectionResult {
-  winner: 'aliens' | 'zombies';
-  /** The starting zombie's name. */
-  first: string;
-  conversions: number;
-  survivors: number;
-  infected: number;
-  /** Everyone still in the room at the end, best first. */
-  players: InfectionPlayer[];
-}
-
-/** The side that wins an Infection round: the aliens if anyone is still uninfected, else the zombies. */
-export function infectionWinner(survivors: number): 'aliens' | 'zombies' {
-  return survivors > 0 ? 'aliens' : 'zombies';
-}
-
 /** The room's current round as one player sees it (part of RoomView). */
 export interface RoundView {
   /** Round number in this room: 1 for the first, a new one for every rematch. */
@@ -141,8 +105,8 @@ export interface RoundView {
   standings: RoundStanding[] | null;
   /** Team modes (Phase 3.16): final team totals and the winner (results and returning only); null otherwise. */
   teams: TeamResult | null;
-  /** Infection (Phase 3.17): the round's result (results and returning only); null otherwise. */
-  infection: InfectionResult | null;
+  /** Survival: how the match ended (results and returning only); null otherwise. */
+  survival: SurvivalResult | null;
   /** Players the server is still waiting for (loading only). */
   waitingFor: number;
 }

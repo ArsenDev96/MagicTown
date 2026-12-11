@@ -395,18 +395,6 @@ export class RemotePlayers {
     this.players.get(id)?.setLook(look);
   }
 
-  /** Infection (Phase 3.17): a remote player was converted: the zombie team and look, a fresh label and the pop. Order: team first, then the look decides the abilities. */
-  convert(id: PlayerId, look: Look): void {
-    const r = this.players.get(id);
-    if (!r) return;
-    r.setTeam('zombies');
-    r.setLook(look);
-    r.character.convertPop();
-    this.markAlly(r);
-    r.specialKind = null; // the alien's Teleport pose must not carry over
-    r.specialAt = -NO_SWING;
-  }
-
   /** Our own team (Phase 3.16): labels say whether each player is a team mate or an opponent. */
   setMyTeam(team: TeamId | null): void {
     this.myTeam = team;

@@ -1,7 +1,7 @@
 import { sanitizeLook, type Look } from '../../shared/cosmetics.ts';
 import type { AwardId } from '../../shared/awards.ts';
 import type { TeamId } from '../../shared/modes.ts';
-import type { InfectionPlayer, RoundStanding, RoundView } from '../../shared/rounds.ts';
+import type { RoundStanding, RoundView } from '../../shared/rounds.ts';
 import type { RoundFlavor } from '../audio/GameAudio';
 import type { StageFigure, StagePlatform, StageSpec } from './ResultsStage';
 
@@ -11,7 +11,7 @@ import type { StageFigure, StagePlatform, StageSpec } from './ResultsStage';
  * winner: tied scores share the podium step, a draw is neutral, a round nobody scored in (or that was
  * ended early by the host) has no celebration at all.
  */
-export type CelebrationKind = 'podium' | 'team' | 'draw' | 'survivors' | 'infected';
+export type CelebrationKind = 'podium' | 'team' | 'draw';
 
 export interface CelebrationFigure extends StageFigure {
   id: number;
@@ -159,49 +159,12 @@ function teams(r: RoundView): CelebrationPlan | null {
   return mk(ordered, w === 'aliens' ? 'aliens' : 'zombies', 'team', w === 'aliens' ? 'alien' : 'zombie');
 }
 
-/** Infection: the surviving aliens, or the infected with the first zombie and the leading converter in front. */
-function infection(r: RoundView): CelebrationPlan | null {
-  const inf = r.infection!;
-  const awards = new Map<number, AwardId[]>((r.standings ?? []).map((s) => [s.id, s.awards ?? []]));
-  const mkFig = (p: InfectionPlayer, spot: { x: number; z: number; yaw: number }, hero: boolean, title: string, detail: string, i: number) =>
-    figure(sanitizeLook(p.look), spot, { id: p.id, name: p.name, role: hero ? 'winner' : 'short', delay: i * 0.12, scale: hero ? 1.12 : 1, title, detail, awards: awards.get(p.id) ?? [] });
-  if (inf.winner === 'aliens') {
-    // Only players who are aliens at the end (never presented as survivors if they were converted).
-    const alive = sort(inf.players.filter((p) => p.end === 'aliens' && p.start === 'aliens'), (p) => p.aliveMs);
-    if (!alive.length) return null;
-    const last = alive.findIndex((p) => (awards.get(p.id) ?? []).includes('last-survivor'));
-    const ordered = last > 0 ? [alive[last], ...alive.filter((_, i) => i !== last)] : alive;
-    const shown = ordered.slice(0, MAX_STAGE_FIGURES);
-    const spots = arrange(shown.length);
-    const figures = shown.map((p, i) => mkFig(p, spots[i], i === 0, (awards.get(p.id) ?? []).includes('last-survivor') ? '🛡️ Last Survivor' : 'Survivor', p.conversions ? `${p.conversions} infected` : 'uninfected', i));
-    return {
-      kind: 'survivors', flavor: 'alien', figures, more: Math.max(0, alive.length - shown.length),
-      stage: { figures, platforms: [], colors: THEMES.aliens.colors, confetti: THEMES.aliens.confetti, halfWidth: 1.2 + shown.length * 0.32, top: 2.0, floor: true },
-    };
-  }
-  // Zombie victory: the starting zombie, the leading converter, then other infected players.
-  const zombies = inf.players.filter((p) => p.end === 'zombies');
-  if (!zombies.length) return null;
-  const first = zombies.find((p) => p.start === 'zombies') ?? zombies[0];
-  const lead = sort(zombies.filter((p) => p.conversions > 0), (p) => p.conversions)[0];
-  const order: InfectionPlayer[] = [first];
-  if (lead && lead !== first) order.push(lead);
-  for (const p of sort(zombies, (z) => z.conversions)) if (!order.includes(p) && order.length < MAX_STAGE_FIGURES) order.push(p);
-  const spots = arrange(order.length);
-  const figures = order.map((p, i) => mkFig(p, spots[i], i === 0, p === first ? '🧟 First infected' : p === lead ? 'Top converter' : p.start === 'zombies' ? 'Infected' : `Infected${p.by ? ` by ${p.by}` : ''}`, p.conversions ? `${p.conversions} infected` : '', i));
-  return {
-    kind: 'infected', flavor: 'zombie', figures, more: Math.max(0, zombies.length - order.length),
-    stage: { figures, platforms: [], colors: THEMES.zombies.colors, confetti: THEMES.zombies.confetti, halfWidth: 1.2 + order.length * 0.32, top: 2.0, floor: true },
-  };
-}
-
 /**
  * The plan for a round's results, or null where there is nothing honest to celebrate: a round that did
  * not run its course (host-ended), a Free-for-All round nobody scored in, or no results.
  */
 export function planCelebration(r: RoundView): CelebrationPlan | null {
   if (r.outcome !== 'completed' || (r.state !== 'results' && r.state !== 'returning')) return null;
-  if (r.infection) return infection(r);
   if (r.teams) return teams(r);
   return podium(r);
 }

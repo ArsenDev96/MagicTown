@@ -987,7 +987,6 @@ kbd {
 .lb-cards { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .lb-card { --acc: #f0803e; display: flex; flex-direction: column; min-height: 0; overflow: hidden; transition: transform 0.15s, box-shadow 0.15s; }
 .lb-card[data-mode='aliens-vs-zombies'] { --acc: #8a4fe0; }
-.lb-card[data-mode='infection'] { --acc: #4f9e33; }
 .lb-card:not(.soon):hover { transform: translateY(-3px); box-shadow: 0 0 0 3px var(--acc), 0 14px 38px rgba(40, 30, 70, 0.32); }
 .lb-card-art { position: relative; flex: none; aspect-ratio: 360 / 200; background: linear-gradient(#ffe9d6, #f3eefe); }
 .lb-card-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -1081,7 +1080,6 @@ kbd {
 .lb-room-title .lb-h { max-width: 100%; }
 .lb-mode-chip { padding: 4px 11px; border-radius: 999px; background: rgba(240, 128, 62, 0.14); color: #b4581f; font-size: 13px; font-weight: 800; }
 .lb-mode-chip[data-mode='aliens-vs-zombies'] { background: rgba(138, 79, 224, 0.12); color: #6a33c2; }
-.lb-mode-chip[data-mode='infection'] { background: rgba(110, 190, 80, 0.16); color: #3f7d29; }
 .lb-code-box { display: flex; flex-direction: column; gap: 4px; }
 .lb-code-row { display: flex; align-items: center; gap: 8px; }
 .lb-code { padding: 4px 12px; border-radius: 12px; background: #f3ecff; color: #5d2aa8; font: 800 28px/1.2 ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: 0.16em; }
@@ -2133,34 +2131,6 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   .mf-canvas { height: calc(100vh - 28px - var(--sat) - var(--sab)); max-height: 340px; }
 }
 
-/* --- Infection (Phase 3.17) ------------------------------------------------------------------- */
-/* The starting-role announcement under the countdown number: a pill in the role's colour, no extra screen. */
-.round-role {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  margin-top: 10px;
-  padding: 8px 18px 9px;
-  max-width: min(90vw, 460px);
-  border-radius: 18px;
-  background: var(--team-soft);
-  color: var(--team-ink);
-  text-shadow: none;
-  box-shadow: 0 6px 22px rgba(40, 20, 70, 0.35), inset 0 0 0 2px var(--team);
-  animation: role-in 0.35s ease-out both;
-}
-.round-role strong { font: 900 clamp(15px, 3.4vw, 22px)/1.1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.04em; }
-.round-role em { font-style: normal; font-weight: 700; font-size: clamp(12px, 2.6vw, 15px); opacity: 0.85; }
-@keyframes role-in { from { transform: translateY(8px) scale(0.92); opacity: 0; } }
-/* The round bar's Infection status: survivors, infected and our role. */
-.rb-teams[data-mode='infection'] { align-items: center; }
-.rb-role { font-size: 11.5px; font-weight: 800; padding: 1px 8px; border-radius: 999px; background: var(--team); color: white; white-space: nowrap; }
-.rb-role:empty { display: none; }
-#app.touch-ui .rb-teams[data-mode='infection'] .rb-team-name { display: none; }
-#app.touch-ui .rb-role { font-size: 10.5px; padding: 0 6px; }
-@media (prefers-reduced-motion: reduce) { .round-role { animation: none; } }
-
 /* ---- Phase 3.18: results celebration, personal results and awards -------------------------------
    Two views of the same card: data-view="celebrate" (the stage with the winners, drawn by the game's
    renderer behind a transparent window, with only the title above and the buttons below) and
@@ -2223,3 +2193,79 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   .rs-award-pop.in, .results[data-view='celebrate'] .rs-title { animation: none; }
 }
+
+/* --- Survival (Phase 3.19.1): panel, banner, eliminated line, arrow to the nearest energy cell --- */
+.sv-panel {
+  top: 104px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 236px;
+  padding: 6px 14px 8px;
+  text-align: center;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.sv-wave { font: 800 15px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.03em; color: #3b2d63; }
+.sv-stats { display: flex; justify-content: center; gap: 14px; margin-top: 3px; font-size: 14px; }
+.sv-stat { display: inline-flex; align-items: center; gap: 4px; }
+.sv-stat b { font-variant-numeric: tabular-nums; font-weight: 800; }
+.sv-bar { height: 6px; margin-top: 5px; border-radius: 999px; background: rgba(42, 33, 64, 0.14); overflow: hidden; }
+.sv-bar i { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #4fd88e, #b6f070); transition: width 0.35s ease; }
+.sv-panel.done .sv-wave { color: #1f8a57; }
+.sv-panel.danger .sv-alive, .sv-panel.danger .sv-stat:last-child b { color: #d6362f; }
+#app.survival .feed { top: 190px; }
+#app.survival .abilities-hint { display: none; }
+.sv-banner {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 24%;
+  transform: translateX(-50%);
+  text-align: center;
+  color: white;
+  text-shadow: 0 2px 10px rgba(30, 14, 60, 0.7);
+  pointer-events: none;
+}
+.sv-banner.pop { animation: sv-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.sv-banner-title { font: 900 44px/1.05 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.02em; color: #fff6c2; }
+.sv-banner-sub { margin-top: 4px; font-size: 17px; font-weight: 700; }
+@keyframes sv-pop { from { transform: translateX(-50%) scale(0.6); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+.sv-out {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 38%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: rgba(60, 28, 90, 0.72);
+  color: white;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+.sv-arrow {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 118px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #eafff2;
+  text-shadow: 0 1px 6px rgba(10, 60, 30, 0.8);
+  pointer-events: none;
+}
+.sv-arrow-ico { font-size: 34px; line-height: 1; color: #6dffb0; filter: drop-shadow(0 0 6px rgba(40, 200, 120, 0.7)); }
+.sv-arrow-text { font-size: 13px; font-weight: 800; }
+@media (max-width: 720px) {
+  .sv-panel { top: 52px; min-width: 0; padding: 4px 10px 6px; }
+  .sv-wave { font-size: 13px; }
+  .sv-stats { gap: 10px; font-size: 13px; }
+  #app.survival .feed { top: 118px; }
+  .sv-banner-title { font-size: 32px; }
+  .sv-arrow { bottom: 150px; }
+}
+@media (prefers-reduced-motion: reduce) { .sv-banner.pop { animation: none; } .sv-bar i { transition: none; } }
+#app.survival #help-primary { display: none; }

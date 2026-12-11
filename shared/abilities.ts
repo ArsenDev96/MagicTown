@@ -112,7 +112,7 @@ export const SPECIES_ABILITIES: Readonly<Record<SpeciesId, { primary: PrimaryId;
   zombie: { primary: 'zombie-swipe', special: 'zombie-stomp' },
 };
 
-/** The species a team plays (Aliens vs. Zombies and Infection). */
+/** The species a team plays (Aliens vs. Zombies; Survival plays the aliens). */
 export const TEAM_SPECIES: Readonly<Record<TeamId, SpeciesId>> = { aliens: 'alien', zombies: 'zombie' };
 
 export const TEAM_IDS: readonly TeamId[] = ['aliens', 'zombies'];

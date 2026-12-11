@@ -365,7 +365,7 @@ export const SOUNDS = {
   convert: def({
     duration: 0.7, variants: 3, gain: 0.44, max: 2, range: 34, priority: 4,
     render(ctx, out, v, r) {
-      // Infection (Phase 3.17): an alien turns into a zombie. A comical, wobbly "bloop-glorp" sliding
+      // An alien turns into a zombie (made for Phase 3.17's Infection; kept for reuse). A comical, wobbly "bloop-glorp" sliding
       // down from an electronic chirp to a rubbery grumble, a squelchy puff, and a last small sparkle.
       tone(ctx, out, 0, { type: 'square', freq: 1320 + v * 60, freqTo: 330, glide: 0.14, gain: 0.1, attack: 0.002, hold: 0.02, decay: 0.05 });
       tone(ctx, out, 0.08, { type: 'triangle', freq: 330 + r() * 20, freqTo: 120, glide: 0.3, gain: 0.45, attack: 0.01, hold: 0.1, decay: 0.2, vibrato: [15, 0.12] });

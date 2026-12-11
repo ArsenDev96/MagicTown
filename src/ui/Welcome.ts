@@ -118,10 +118,9 @@ type Mode = 'welcome' | 'edit';
 type Step = 'entry' | 'species' | 'customize';
 /**
  * What the customization screen may do with the species (Phase 3.16.1, from the room's mode):
- * `free` switch species (Free-for-All, and outside rooms), `locked` keep the one the team decides,
- * `both` edit either look without choosing one (modes where the server assigns the species).
+ * `free` switch species (Free-for-All, and outside rooms), `locked` keep the one the team decides.
  */
-export type SpeciesEdit = 'free' | 'locked' | 'both';
+export type SpeciesEdit = 'free' | 'locked';
 type Filter = 'all' | CollectionId;
 
 interface ItemButton {
@@ -415,10 +414,7 @@ export class Welcome {
     document.getElementById('cz-species-sub')!.textContent =
       mode !== 'edit'
         ? 'Choose your species and a nickname, then pick a game mode.'
-        : this.speciesEdit === 'both'
-          ? 'Prepare both looks: the server decides which species you play when the round starts.'
-          : 'Switch species: each one keeps its own look. Everyone sees the change when you press Apply.';
-    document.getElementById('cz-change-species')!.lastChild!.textContent = this.speciesEdit === 'both' ? ' Other species' : ' Change species';
+        : 'Switch species: each one keeps its own look. Everyone sees the change when you press Apply.';
     this.cancel.hidden = mode !== 'edit';
     if (mode === 'edit') this.submit.textContent = 'Apply';
     else if (this.entryFlow) {

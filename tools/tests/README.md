@@ -631,6 +631,9 @@ are recorded in the main README. The tools that did survive are `tools/benchmark
 
 ## Phase 3.17 notes (Infection)
 
+> **Removed in Phase 3.19.2.** Survival replaced Infection; `infection.mjs`, `infection-ui.mjs` and `infection-perf.mjs` were
+> deleted with it (they remain in the Git history). The notes below are kept as history.
+
 - `node tools/tests/infection.mjs <production url> <server url> --shield <url of a server with all power-ups> [--shots docs/screenshots/phase3/infection] [--protocol-only]` (179 checks, about 9 minutes with the rendered part; `--protocol-only` needs no browser and takes about 4). Needs `SOLO_TESTING=1` (short round lengths and solo starts) and **`RESERVATION_MS=2500`** (a short reconnect window; the default is 30 s) on both servers. The main server runs with `MAX_POWERUPS=0` so that no random power-up changes an assertion (deterministic fixtures); the `--shield` server runs `MAX_POWERUPS=46` (every kind) for the shield and equipment checks.
 - Protocol part (sections 0–13, raw Socket.IO clients): mode registration, 3–16 players, finite durations only, exactly one server-chosen first zombie and that it is skipped on a rematch, conversion (once only, look, kit, counts), no friendly tagging, aliens knock zombies out and zombies respawn as zombies, radar pings after a team change, zombie win, alien win by the timer, the deadline ordering, host-ended and aborted rounds, reconnecting inside and after the window (a converted player returns as a zombie), the first zombie leaving for good, rematch with clean state, isolated rooms, shield and equipment restoration.
 - Rendered part (`infection-ui.mjs`, loaded by the same file): the mode card (no "Coming soon"), room creation (no Unlimited), the waiting lobby (random role, both looks), the countdown announcements, the HUD and counts, a remote conversion and the local one (look, kit, touch icons, feed, mini-map relations), a phone in landscape, results on desktop and phone, Play Again. The 40 s test length is chosen in the room's settings (the creation form never offers test lengths).
@@ -661,3 +664,25 @@ are recorded in the main README. The tools that did survive are `tools/benchmark
   `--plain` points at a second server started without `DEV_BOTS` to check that it sends no bots.
 - `tools/tests/bots-multi.mjs <url>`: two real Chrome pages and a raw host in one room with the server's bots (start the server with
   `DEV_BOTS=20`): same bots and places on both pages, smooth walking, reload and late join without duplicates, bots gone after the round ends.
+
+## Survival (Phase 3.19.1)
+
+- `node tools/tests/survival.mjs <url> [--production]` protocol suite (any server; use SURVIVAL_TUNING to shorten waits in non-production).
+- `node tools/tests/survival-nav.mjs` pure Node bot behaviour.
+- `node tools/tests/survival-ui.mjs <url> [--shots DIR]` real Chrome.
+
+## Phase 3.19.2 — Survival replaces Infection
+
+The game has exactly three modes (Free-for-All, Aliens vs. Zombies, Survival). Infection's suites were removed and these were updated:
+
+- `lobby.mjs`: three modes in order (shared definitions, cards, the create form's mode selector); the Survival card and its creation
+  form (1–16 players, no round length); **new protocol checks** that `room:create` and `room:settings` with `mode: 'infection'` are
+  refused (`bad-settings`, unknown mode), create no room, change no room, and that no Infection event is ever sent; no Infection text
+  on the mode screen.
+- `mobile.mjs`: three cards with Survival third; Survival's character policy is `team` (the `assigned` policy is gone).
+- `team-mode.mjs`: Infection is no longer a mode; Aliens vs. Zombies unchanged.
+- `results.mjs`: six awards (Last Survivor and Infection Master removed); Survival gets no MVP; a stale round view carrying an
+  Infection result is ignored (normal podium). `results-ui.mjs`: the Infection outcomes section was removed.
+- `release-browser.mjs`: three modes can be created.
+- Benchmarks: the Infection scenarios were dropped from `server.mjs`, `server-soak.mjs`, `net.mjs`, `special.mjs` (J) and
+  `lifecycle.mjs`; Survival has its own `tools/performance/survival.mjs`.

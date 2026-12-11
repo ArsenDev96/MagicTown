@@ -308,7 +308,7 @@ export class GameAudio {
     }
   }
 
-  /** Infection (Phase 3.17): a player became a zombie: one brief sound, ours or positional. Voices are limited (the sound's own cap). */
+  /** A player became a zombie (made for Phase 3.17's Infection; no current mode plays it, kept for reuse): one brief sound, ours or positional. Voices are limited (the sound's own cap). */
   convert(mine: boolean, at: { x: number; y: number; z: number } | null): void {
     if (mine) this.engine.play('convert', { local: true });
     else if (at) this.engine.play('convert', { at });
