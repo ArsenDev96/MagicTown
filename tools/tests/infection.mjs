@@ -174,7 +174,7 @@ head('0 server');
 head('1 mode registration and configuration');
 {
   const m = MODES[INF];
-  check('Infection is playable and listed third', m.available && MODE_LIST.map((x) => x.id).join() === 'free-for-all,aliens-vs-zombies,infection');
+  check('Infection is playable and listed third (Survival, Phase 3.19.1, is fourth)', m.available && MODE_LIST.map((x) => x.id).join() === 'free-for-all,aliens-vs-zombies,infection,survival');
   check('card text: "One zombie. Everyone else must survive. Get tagged and join the infected."', m.description === 'One zombie. Everyone else must survive. Get tagged and join the infected.', m.description);
   check('3–16 players, 3 minutes by default, no unlimited rounds', m.players.min === 3 && m.players.max === 16 && m.roundSeconds === 180 && m.unlimitedRounds === false);
   check('one starting zombie, no friendly tagging, survival scoring, assigned species', m.rules.startingZombies === 1 && !m.rules.friendlyTagging && m.rules.scoring === 'survival' && m.rules.species === 'team' && m.rules.teams === 'infection');

@@ -3,6 +3,7 @@ import { RESPAWN_POINTS } from '../../shared/respawn-points';
 import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import type { BotsMessage } from '../../shared/bots.ts';
+import type { SurvivalState } from '../../shared/survival.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -92,6 +93,11 @@ export interface MultiplayerHooks {
    */
   onBots?(msg: BotsMessage, init: boolean): void;
   onBotsReset?(): void;
+  /**
+   * Survival (Phase 3.19.1): the match's authoritative state (null: not a Survival game, or the game ended). `prev` is the one it
+   * replaces; `init`: it came with world:init (nothing to announce, just show it).
+   */
+  onSurvival?(state: SurvivalState | null, prev: SurvivalState | null, init: boolean): void;
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -182,6 +188,8 @@ export class Multiplayer {
    * Free-for-All), and when our special ability is ready again (local s, the server's cooldown).
    */
   teamScores: [number, number] | null = null;
+  /** Survival: the match as the server last said (null outside Survival). */
+  survival: SurvivalState | null = null;
   specialReadyAt = 0;
   /** Infection (Phase 3.17): survivors and infected as the server counts them (null in other modes). */
   infection: { survivors: number; infected: number } | null = null;
@@ -292,10 +300,15 @@ export class Multiplayer {
       this.setInfection(msg.infection);
       if (msg.bots) this.hooks.onBots?.(msg.bots, true);
       else this.hooks.onBotsReset?.();
+      this.setSurvival(msg.survival ?? null, true);
       this.hooks.onWelcome(msg.you, !this.joined);
       this.joined = true;
       this.force = true; // publish our real position right away
       this.setStatus('connected');
+    });
+    gated('survival:state', (m) => {
+      this.stats.received++;
+      this.setSurvival(m, false);
     });
     gated('player:joined', (p) => {
       this.stats.received++;
@@ -601,6 +614,7 @@ export class Multiplayer {
     this.snow = 0;
     this.lastSnowHit = { victim: -1, at: 0 };
     this.teamScores = null;
+    this.setSurvival(null, true);
     this.specialReadyAt = 0;
     this.infection = null;
     this.radar.clear();
@@ -611,6 +625,18 @@ export class Multiplayer {
       this.hooks.onSnowballsReset?.([]);
     }
     this.setStatus(this.stopped ? 'offline' : 'connecting');
+  }
+
+  /** Takes a Survival state (an older one than we hold is ignored); a pickup raises that player's score line. */
+  private setSurvival(s: SurvivalState | null, init: boolean): void {
+    const prev = this.survival;
+    if (s && !init && prev && s.n <= prev.n) return;
+    this.survival = s;
+    if (s?.took && !init) {
+      const r = this.roster.get(s.took[1]);
+      if (r) { r.ko++; this.rosterVersion++; }
+    }
+    if (s || prev) this.hooks.onSurvival?.(s, prev, init);
   }
 
   private setInfection(c: unknown): void {

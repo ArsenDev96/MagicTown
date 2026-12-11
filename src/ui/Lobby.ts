@@ -1,5 +1,6 @@
 import { applyPreset, DEFAULT_LOOKS, PRESETS, sanitizeLook, SPECIES, type Look, type SpeciesId } from '../../shared/cosmetics.ts';
-import { DEFAULT_MODE, MODE_LIST, MODES, type ModeId } from '../../shared/modes.ts';
+import { DEFAULT_MODE, MODE_LIST, MODES, type ModeDefinition, type ModeId } from '../../shared/modes.ts';
+import { SURVIVAL } from '../../shared/survival.ts';
 import {
   defaultRoomSettings,
   normalizeRoomCode,
@@ -50,6 +51,15 @@ const MODE_ART: Record<ModeId, { colors: [string, string, string]; figures: Figu
       { look: Z, x: 0.62, yaw: -1.25, pose: 'swing' },
     ],
   },
+  survival: {
+    colors: ['#ffcf9e', '#fff1dc', '#b8e0a6'],
+    figures: [
+      { look: A, x: -0.95, z: -0.3, yaw: 1.3, pose: 'run' },
+      { look: { ...A, body: 'golden' } as Look, x: -0.1, z: -0.5, yaw: 1.2, pose: 'run' },
+      { look: { ...Z, body: 'lime' } as Look, x: 1.0, z: 0.1, yaw: -1.35, pose: 'swing' },
+      { look: Z, x: 1.55, z: -0.45, yaw: -1.3, pose: 'run' },
+    ],
+  },
   infection: {
     colors: ['#b9e6a0', '#effbe6', '#9fd98c'],
     figures: [
@@ -59,6 +69,9 @@ const MODE_ART: Record<ModeId, { colors: [string, string, string]; figures: Figu
     ],
   },
 };
+
+/** The length chip of a mode: a clock for timed modes, the wave count for Survival. */
+const lengthChip = (m: ModeDefinition) => (m.rules.teams === 'survival' ? { icon: '🌊', text: `${SURVIVAL.waves} waves` } : { icon: '⏱', text: roundLabel(m.roundSeconds) });
 
 /** "5 minutes", "1 minute", "Unlimited" (the round-length choices). */
 const durationName = (seconds: number) =>
@@ -97,6 +110,7 @@ class SettingsFields {
   private readonly max: HTMLInputElement;
   private readonly range: HTMLElement;
   private readonly duration: HTMLSelectElement;
+  private readonly durationField: HTMLElement;
   private readonly durationNote: HTMLElement;
   private readonly testGroup: HTMLOptGroupElement;
   /** The "Unlimited" round-length choice (hidden in modes without unlimited rounds). */
@@ -206,6 +220,7 @@ class SettingsFields {
     this.durationNote = document.createElement('span');
     this.durationNote.className = 'lb-note';
     const durLabel = field('Round length', duration, this.durationNote);
+    this.durationField = durLabel;
     durLabel.id = `${prefix}-duration-label`;
     duration.setAttribute('aria-labelledby', durLabel.id);
   }
@@ -237,6 +252,7 @@ class SettingsFields {
     // Infection (Phase 3.17) needs a deadline for the survivors: no unlimited rounds.
     if (this.unlimitedOption) this.unlimitedOption.hidden = this.unlimitedOption.disabled = !mode.unlimitedRounds;
     this.duration.value = String(s.roundSeconds);
+    this.durationField.hidden = mode.rules.teams === 'survival'; // a Survival match ends with its last wave, not on a clock
     this.durationNote.textContent =
       s.roundSeconds === UNLIMITED
         ? 'The round goes on until the host ends it.'
@@ -510,7 +526,7 @@ export class Lobby {
       desc.textContent = m.description;
       const meta = document.createElement('div');
       meta.className = 'lb-meta';
-      meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip('⏱', roundLabel(m.roundSeconds)));
+      meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip(lengthChip(m).icon, lengthChip(m).text));
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'lb-card-btn';
@@ -577,7 +593,7 @@ export class Lobby {
     p.textContent = m.description;
     const meta = document.createElement('div');
     meta.className = 'lb-meta';
-    meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip('⏱', `${roundLabel(m.roundSeconds)} default`));
+    meta.append(chip('👥', `${m.players.min}–${m.players.max} players`), chip(lengthChip(m).icon, lengthChip(m).text + (m.rules.teams === 'survival' ? '' : ' default')));
     box.append(img, h, p, meta);
   }
 
@@ -633,8 +649,8 @@ export class Lobby {
     const chipEl = $('lb-room-mode');
     chipEl.textContent = mode.name;
     chipEl.dataset.mode = mode.id;
-    $('lb-room-time').textContent = `⏱ ${roundLabel(room.roundSeconds)}`;
-    $('lb-room-time').title = room.roundSeconds === UNLIMITED ? 'Unlimited round: it goes on until the host ends it' : `Round length: ${durationName(room.roundSeconds)}`;
+    $('lb-room-time').textContent = mode.rules.teams === 'survival' ? `${lengthChip(mode).icon} ${lengthChip(mode).text}` : `⏱ ${roundLabel(room.roundSeconds)}`; // the room's own length, not the mode's default
+    $('lb-room-time').title = mode.rules.teams === 'survival' ? `Survive ${SURVIVAL.waves} waves` : room.roundSeconds === UNLIMITED ? 'Unlimited round: it goes on until the host ends it' : `Round length: ${durationName(room.roundSeconds)}`;
     $('lb-count').textContent = `${room.members.length} / ${room.maxPlayers}`;
 
     // Players, then open places (team modes: the two teams side by side).

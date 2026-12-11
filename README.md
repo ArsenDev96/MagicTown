@@ -5422,3 +5422,7 @@ Server-authoritative zombie bots on a shared walkable grid, in preparation for S
 developers can try them with `SOLO_TESTING=1 DEV_BOTS=8 node server/index.ts`. See `docs/BOTS.md` for the architecture,
 navigation, measurements (up to 16 visible zombies is the conservative starting population on the weak office GPU) and
 limits.
+
+## Survival mode
+
+Cooperative: survive 5 waves of server-controlled zombies by collecting energy cells. Select Survival when creating a room (solo or up to 16 players). See docs/SURVIVAL.md.

@@ -23,6 +23,7 @@
 import type { LookWire } from './cosmetics.ts';
 import type { AwardId, PlayerStats } from './awards.ts';
 import type { TeamId } from './modes.ts';
+import type { SurvivalResult } from './survival.ts';
 
 /** Round lengths the host can choose (s); 0 = unlimited (until the host ends it). */
 export const ROUND_DURATIONS = [60, 180, 300, 600, 900, 0] as const;
@@ -143,6 +144,8 @@ export interface RoundView {
   teams: TeamResult | null;
   /** Infection (Phase 3.17): the round's result (results and returning only); null otherwise. */
   infection: InfectionResult | null;
+  /** Survival: how the match ended (results and returning only); null otherwise. */
+  survival: SurvivalResult | null;
   /** Players the server is still waiting for (loading only). */
   waitingFor: number;
 }

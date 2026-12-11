@@ -17,7 +17,7 @@ export type CharacterPolicy = 'choose' | 'team' | 'assigned';
 
 export function characterPolicy(mode: ModeDefinition): CharacterPolicy {
   if (mode.rules.species === 'player') return 'choose';
-  return mode.rules.teams === 'two-teams' ? 'team' : 'assigned';
+  return mode.rules.teams === 'two-teams' || mode.rules.teams === 'survival' ? 'team' : 'assigned';
 }
 
 /** The species a member plays in the lobby, if it's known yet (null: assigned by the server later). */

@@ -16,26 +16,27 @@
 
 import type { SpeciesId } from './cosmetics.ts';
 import type { CollectibleKind } from './powerups.ts';
+import { SURVIVAL } from './survival.ts';
 
-export const MODE_IDS = ['free-for-all', 'aliens-vs-zombies', 'infection'] as const;
+export const MODE_IDS = ['free-for-all', 'aliens-vs-zombies', 'infection', 'survival'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
 export type TeamId = 'aliens' | 'zombies';
 
 export interface ModeRules {
   /** How players are grouped: not at all, by team (alien / zombie), or infection (one zombie to start, tagged aliens convert). */
-  teams: 'none' | 'two-teams' | 'infection';
+  teams: 'none' | 'two-teams' | 'infection' | 'survival';
   /** Who decides each player's species: the player (either is allowed), or the team they are on. */
   species: 'player' | 'team';
   /** Whether team mates can tag each other (meaningless without teams). */
   friendlyTagging: boolean;
   /** What is scored: knockouts per player; team totals plus individual knockouts; survival. */
-  scoring: 'individual' | 'team-and-individual' | 'survival';
+  scoring: 'individual' | 'team-and-individual' | 'survival' | 'cells';
   /** Where players (re)appear: the shared spawn points, each team on its own side, or the first zombie away from the aliens. */
   spawns: 'shared' | 'team-sides' | 'zombie-apart';
   /** How a round is won: `most-knockouts` (Phase 3.15: the highest score wins, ties share first place), `team-knockouts` (Phase 3.16: the higher team total wins, equal totals are a draw). */
-  victory: 'most-knockouts' | 'team-knockouts' | 'all-converted-or-time';
+  victory: 'most-knockouts' | 'team-knockouts' | 'all-converted-or-time' | 'waves';
   /** What a round's results would show. */
-  results: 'individual' | 'team' | 'survivors';
+  results: 'individual' | 'team' | 'survivors' | 'waves';
   /** Can players join a room while its game is running (drop-in)? */
   joinInProgress: boolean;
   /** Players who start the round as zombies, picked at random (Infection: one; 0 = none). */
@@ -138,6 +139,29 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
       startingZombies: 1,
     },
     teams: SPECIES_TEAMS,
+  },
+  survival: {
+    id: 'survival',
+    name: 'Survival',
+    tagline: 'Team up against the horde.',
+    description: `Everyone is an alien; the zombies are computer-controlled. Collect the energy cells in each of ${SURVIVAL.waves} waves without being tagged. Play alone or with friends.`,
+    available: true,
+    players: { min: 1, max: 16, default: 4 },
+    roundSeconds: 0,
+    unlimitedRounds: true,
+    powerups: { enabled: true, kinds: ['speed', 'jump', 'shield'] },
+    rules: {
+      teams: 'survival',
+      species: 'team',
+      friendlyTagging: false,
+      scoring: 'cells',
+      spawns: 'shared',
+      victory: 'waves',
+      results: 'waves',
+      joinInProgress: false,
+      startingZombies: 0,
+    },
+    teams: [],
   },
 };
 

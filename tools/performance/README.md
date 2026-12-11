@@ -42,3 +42,7 @@ Phase 3.18.2B: results are in `docs/performance/results/phase-3.18.2b/` (`before
   the draw-call limit.
 
 Run them one at a time and do not rebuild `dist/` meanwhile. Results: `docs/performance/results/phase-3.18.3a/`.
+
+## Survival (Phase 3.19.1)
+
+`node tools/performance/survival.mjs --only wave1|horde|repeat` (needs dist/; one scenario at a time). Results in docs/performance/results/phase-3.19.1/.

@@ -10,6 +10,7 @@ import { Celebration } from './Celebration';
 import { planCelebration } from './celebrationPlan';
 import { avatarKey, avatarSpec, type PortraitStudio } from './Portraits';
 import { TEAM_ICON, TEAM_NAME, teamBadge } from './teamIcons';
+import { SurvivalHud } from './SurvivalHud';
 
 /** Team modes (Phase 3.16): the team totals right now and our team, for the round bar. */
 export interface TeamScoreView {
@@ -443,10 +444,11 @@ export class RoundUi {
   private renderResults(r: RoundView): void {
     const room = this.room!;
     const host = room.hostId === room.you;
-    const key = JSON.stringify([r.id, r.state, room.hostId, room.you, r.standings, r.teams, r.infection]);
+    const key = JSON.stringify([r.id, r.state, room.hostId, room.you, r.standings, r.teams, r.infection, r.survival]);
     if (key === this.resultsKey) return;
     this.resultsKey = key;
-    if (r.infection) this.renderInfectionResults(r, r.infection);
+    if (r.survival) this.renderSurvivalResults(r, r.survival);
+    else if (r.infection) this.renderInfectionResults(r, r.infection);
     else if (r.teams) this.renderTeamResults(r, r.teams);
     else this.renderSoloResults(r);
     $('rs-teams').hidden = !r.teams && !r.infection;
@@ -455,7 +457,8 @@ export class RoundUi {
 
     const elapsed = Math.max(0, r.endedAt - r.goAt);
     const played = elapsed - (elapsed % 1000); // time played counts whole seconds down (the clock counts up)
-    $('rs-meta').textContent = `${MODES[room.mode].name} · Round ${r.id} · ${r.seconds === UNLIMITED ? 'Unlimited round' : `${roundLabel(r.seconds)} round`} · played ${formatClock(played)}`;
+    if (r.survival) $('rs-meta').textContent = `Survival · Round ${r.id} · wave ${r.survival.wave} of ${r.survival.waves} · played ${formatClock(played)}`;
+    else $('rs-meta').textContent = `${MODES[room.mode].name} · Round ${r.id} · ${r.seconds === UNLIMITED ? 'Unlimited round' : `${roundLabel(r.seconds)} round`} · played ${formatClock(played)}`;
 
     const returning = r.state === 'returning';
     const again = $<HTMLButtonElement>('rs-again');
@@ -481,7 +484,7 @@ export class RoundUi {
    * celebrated for start on the details. Once per round: re-rendering never restarts it or repeats its sounds.
    */
   private presentation(r: RoundView): void {
-    const plan = planCelebration(r);
+    const plan = r.survival ? null : planCelebration(r); // Survival has its own banner; no celebration plan yet
     const note = $('rs-note');
     note.hidden = r.outcome !== 'host-ended';
     if (!note.hidden) note.textContent = 'The host ended this round early: these are the standings as they stood, with no celebration or awards.';
@@ -495,7 +498,7 @@ export class RoundUi {
   /** The celebration again (silent), from the button in the details. */
   private replay(): void {
     const r = this.round;
-    const plan = r ? planCelebration(r) : null;
+    const plan = r && !r.survival ? planCelebration(r) : null;
     if (!r || !plan || this.reducedMotion()) return;
     this.celebration.start(plan, { audio: false, awards: this.myAwards(r) });
   }
@@ -523,8 +526,8 @@ export class RoundUi {
       stats.push(chip('🧟', 'Infected', String(inf.conversions), inf.conversions === 0));
       if (inf.start === 'aliens') stats.push(chip('⏱', 'Alien for', mmss(inf.aliveMs)));
     } else {
-      stats.push(chip('🎯', 'Knockouts', String(me.score), me.score === 0));
-      stats.push(chip('💫', 'Times out', String(me.out), me.out === 0));
+      stats.push(chip(r.survival ? '🔋' : '🎯', r.survival ? 'Energy cells' : 'Knockouts', String(me.score), me.score === 0));
+      stats.push(chip('💫', r.survival ? 'Tagged' : 'Times out', String(me.out), me.out === 0));
     }
     stats.push(chip('⭐', 'Power-ups', String(s.powerups), s.powerups === 0));
     stats.push(chip('🌀', 'Teleports', String(s.teleports), s.teleports === 0));
@@ -749,6 +752,27 @@ export class RoundUi {
     conv.textContent = `${p.conversions} infected`;
     li.append(badge, av, name, alive, conv);
     return li;
+  }
+
+  /** Survival (Phase 3.19.1): one result for everyone (the team won or lost); the board ranks the cells each player collected. */
+  private renderSurvivalResults(r: RoundView, sv: NonNullable<RoundView['survival']>): void {
+    const room = this.room!;
+    const list = r.standings ?? [];
+    const me = list.find((s) => s.id === room.you) ?? null;
+    const { title, sub } = SurvivalHud.describe(sv);
+    this.kicker(r);
+    $('rs-title').textContent = title;
+    $('rs-title').dataset.team = sv.result === 'victory' ? 'aliens' : sv.result === 'defeat' ? 'zombies' : '';
+    $('rs-sub').textContent = sub;
+    this.winnersArt(sv.result === 'victory' ? list.slice(0, 3).map((s) => sanitizeLook(s.look)) : [], ['#b8f0c8', '#f2fff5', '#fff3a8']);
+    const you = $('rs-you');
+    you.className = 'rs-you';
+    if (!me) you.textContent = 'You joined after this match ended.';
+    else {
+      you.textContent = `You collected ${me.score} energy cell${me.score === 1 ? '' : 's'}${me.out ? ` and were tagged ${me.out} time${me.out === 1 ? '' : 's'}` : ''}.`;
+      if (sv.result === 'victory') you.classList.add('win');
+    }
+    $('rs-board').replaceChildren(...list.map((s) => this.row(s, room.you)));
   }
 
   private renderSoloResults(r: RoundView): void {

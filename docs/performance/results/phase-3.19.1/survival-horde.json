@@ -1,0 +1,87 @@
+{
+  "when": "2026-12-11T14:35:33.279Z",
+  "note": "Phase 3.19.1. wave1 = a real page plays wave 1 (Auto graphics); horde = 24 zombies gathered in front of the page; repeat = eight matches in a row (server memory and cleanup).",
+  "wave1": null,
+  "horde": {
+    "kind": "horde",
+    "client": {
+      "fpsMean": 41.6,
+      "fpsMin": 26,
+      "frameMs": {
+        "p50": 16.7,
+        "p95": 33.4,
+        "p99": 50,
+        "max": 316.6,
+        "over33": 58,
+        "frames": 1670
+      },
+      "canvas": "960x540",
+      "features": "low",
+      "tier": "low",
+      "tiersSeen": [
+        "1088x612 medium medium-no-shadows",
+        "1088x612 low low",
+        "960x540 low low"
+      ],
+      "drawCalls": {
+        "mean": 149.2,
+        "max": 177
+      },
+      "zombies": {
+        "drawnMean": 8.55,
+        "drawnMax": 10,
+        "total": 24
+      },
+      "jsHeapMB": {
+        "start": 82.8,
+        "end": 71.17
+      }
+    },
+    "network": {
+      "bytesPerSecond": 6787,
+      "messagesPerSecond": 14.3,
+      "zombieBytesPerSecond": 6528,
+      "stateBytesPerSecond": 40
+    },
+    "server": {
+      "process": {
+        "seconds": 40,
+        "cpuPctOfOneCore": {
+          "mean": 0.7,
+          "p95": 3.09,
+          "max": 3.16
+        },
+        "eventLoopUtilization": {
+          "mean": 0.02,
+          "max": 0.1
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.68,
+          "p95": 40.76,
+          "p99": 84.28,
+          "worstSampleP99": 84.28,
+          "max": 84.28
+        },
+        "rssMB": {
+          "start": 67.17,
+          "end": 67.73,
+          "max": 68.64
+        },
+        "heapUsedMB": {
+          "start": 15.13,
+          "end": 15.17,
+          "max": 15.63
+        }
+      },
+      "reachedLimit": true,
+      "zombiesNearHover": 14,
+      "aliveAtEnd": 2,
+      "rawClientBytesPerSecond": {
+        "all": 6443,
+        "zombies": 6407,
+        "state": 36
+      }
+    }
+  },
+  "repeat": null
+}

@@ -40,8 +40,9 @@ import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import { COLLECTIBLES, FLAME_RANGE_MAX, POWERUPS, isCollectibleKind } from '../shared/powerups.ts';
 import { parseResume, parseSession, type ClientToServerEvents, type ServerToClientEvents } from '../shared/protocol.ts';
 import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
+import { SURVIVAL } from '../shared/survival.ts';
 import { Lobby, type Conn } from './rooms.ts';
-import type { GameWorld, PlayerRecord } from './world.ts';
+import type { GameWorld, PlayerRecord, WorldConfig } from './world.ts';
 
 const DEV = process.argv.includes('--dev');
 const HOST = process.env.HOST ?? (DEV ? '127.0.0.1' : '0.0.0.0');
@@ -78,6 +79,21 @@ const DEV_BOTS = SOLO_TESTING ? Math.min(BOT_TUNING.maxBots, Math.max(0, Math.fl
 // The bots' code and navigation tables (about 10 MB) load only when bots are on, never in the normal game.
 const botsCode = DEV_BOTS > 0 ? await import('./bots.ts') : null;
 const navCode = DEV_BOTS > 0 ? await import('./navigation.ts') : null;
+/**
+ * Survival's balance can be overridden for tests (SURVIVAL_TUNING='{"intermissionMs":1500}'), never in production.
+ */
+function survivalTuning(): Partial<typeof SURVIVAL> {
+  if (PRODUCTION || !process.env.SURVIVAL_TUNING) return {};
+  try {
+    const raw = JSON.parse(process.env.SURVIVAL_TUNING) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw)) if (k in SURVIVAL && typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    return out as Partial<typeof SURVIVAL>;
+  } catch {
+    console.warn('[mp] SURVIVAL_TUNING is not valid JSON: ignored');
+    return {};
+  }
+}
 const MAX_POWERUPS = Math.max(0, Math.min(POWERUP_POINTS.length, Math.floor(Number(process.env.MAX_POWERUPS ?? COLLECTIBLES.activeCount)) || 0));
 /** Testing aid: limit the collectible kinds that appear (unknown names are ignored). */
 const ONLY_KINDS = (process.env.POWERUP_KINDS ?? '').split(',').map((k) => k.trim()).filter(isCollectibleKind);
@@ -221,12 +237,34 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(http, {
 let nextId = 1;
 /** Connected pages, by socket id. */
 const conns = new Map<string, Conn>();
+const worldConfig: WorldConfig = { maxPowerups: MAX_POWERUPS, onlyKinds: ONLY_KINDS, flameRange: FLAME_RANGE, bots: DEV_BOTS, botManager: botsCode?.BotManager };
+/**
+ * Survival (Phase 3.19.1) needs the bots' code and the navigation tables (about 10 MB). They are loaded the first time a Survival
+ * game is about to start, not at startup: a server nobody plays Survival on never carries them. Memoised; false if loading failed.
+ */
+let survivalLoading: Promise<boolean> | null = null;
+function loadSurvival(): Promise<boolean> {
+  survivalLoading ??= (async () => {
+    try {
+      const [bots, survival] = await Promise.all([import('./bots.ts'), import('./survival.ts')]);
+      worldConfig.botManager ??= bots.BotManager;
+      worldConfig.survival = { director: survival.SurvivalDirector, tuning: survivalTuning() };
+      return true;
+    } catch (err) {
+      console.error('[mp] Survival could not be loaded:', err);
+      survivalLoading = null; // a later start may try again
+      return false;
+    }
+  })();
+  return survivalLoading;
+}
 const lobby = new Lobby(io, {
   maxRooms: MAX_ROOMS,
   cleanupMs: ROOM_CLEANUP_MS,
   reservationMs: RESERVATION_MS,
   soloTesting: SOLO_TESTING,
-  world: { maxPowerups: MAX_POWERUPS, onlyKinds: ONLY_KINDS, flameRange: FLAME_RANGE, bots: DEV_BOTS, botManager: botsCode?.BotManager },
+  world: worldConfig,
+  loadSurvival,
   // Player ids stay below the bots' id range (BOT_ID_BASE and up), however long the server runs.
   nextPlayerId: () => {
     if (nextId >= BOT_ID_BASE) nextId = 1;

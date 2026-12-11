@@ -137,6 +137,7 @@ import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
 import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoice } from './rooms.ts';
 
 import type { BotsMessage } from './bots.ts';
+import type { SurvivalState } from './survival.ts';
 
 export type PlayerId = number;
 
@@ -288,6 +289,8 @@ export interface WorldInit {
   infection?: InfectionCount;
   /** Zombie bots (Phase 3.18.3A): every bot in this world right now (a full snapshot, see BotsMessage); missing without bots. */
   bots?: BotsMessage;
+  /** Survival: the match as it stands (wave, cells, who is alive). */
+  survival?: SurvivalState;
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -344,6 +347,7 @@ export interface ServerToClientEvents {
   'infection:count': (msg: InfectionCount) => void;
   /** Zombie bots (Phase 3.18.3A): what changed since the last snapshot (about 10 per second while any bot moves), or every bot. */
   'bots:state': (msg: BotsMessage) => void;
+  'survival:state': (msg: SurvivalState) => void;
 }
 
 export interface ClientToServerEvents {

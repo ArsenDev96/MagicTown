@@ -98,7 +98,7 @@ const hosts = (room) => room?.members.filter((m) => m.host).map((m) => m.name) ?
 // =============================================================================================
 
 head('1 modes');
-check('three modes, Free-for-All first', JSON.stringify(MODE_IDS) === JSON.stringify(['free-for-all', 'aliens-vs-zombies', 'infection']));
+check('four modes (Survival, Phase 3.19.1, is the fourth), Free-for-All first', JSON.stringify(MODE_IDS) === JSON.stringify(['free-for-all', 'aliens-vs-zombies', 'infection', 'survival']));
 {
   const f = MODES['free-for-all'], a = MODES['aliens-vs-zombies'], i = MODES.infection;
   check('Free-for-All: playable, 2–16 players, 5 min, individual scoring', f.available && f.players.min === 2 && f.players.max === 16 && f.roundSeconds === 300 && f.rules.scoring === 'individual' && f.rules.teams === 'none');
@@ -106,7 +106,7 @@ check('three modes, Free-for-All first', JSON.stringify(MODE_IDS) === JSON.strin
   check('Aliens vs. Zombies: playable, two teams, 2–16, 5 min, no friendly tagging', a.available && a.rules.teams === 'two-teams' && a.teams.length === 2 && a.players.min === 2 && a.players.max === 16 && a.roundSeconds === 300 && !a.rules.friendlyTagging);
   // Phase 3.17: Infection became playable (it was "coming soon" until Phase 3.16.7).
   check('Infection: playable, 3–16, 3 min, one starting zombie, no unlimited rounds', i.available && i.players.min === 3 && i.players.max === 16 && i.roundSeconds === 180 && i.rules.startingZombies === 1 && !i.unlimitedRounds);
-  check('every mode defines players, round, power-ups, rules and results', MODE_IDS.every((id) => { const m = MODES[id]; return m.players.default >= m.players.min && m.players.default <= m.players.max && m.roundSeconds > 0 && m.powerups && m.rules.victory && m.rules.results && m.rules.spawns; }));
+  check('every mode defines players, round, power-ups, rules and results', MODE_IDS.every((id) => { const m = MODES[id]; return m.players.default >= m.players.min && m.players.default <= m.players.max && (m.roundSeconds > 0 || m.rules.victory === 'waves') && m.powerups && m.rules.victory && m.rules.results && m.rules.spawns; }));
 }
 
 head('lobby first');
@@ -537,7 +537,7 @@ head('1 mode selection (UI)');
   check('the art of all three cards is rendered', await waitL(A, () => window.koreez.lobby().cards.every((c) => c.art), null, 20000));
   const l = await L(A);
   check('not in a game yet', !l.playing && l.room === null && (await A.evaluate(() => window.koreez.net().status)) !== 'connected');
-  check('three cards in order', l.cards.map((c) => c.id).join() === 'free-for-all,aliens-vs-zombies,infection');
+  check('four cards in order (Survival, Phase 3.19.1, is the fourth)', l.cards.map((c) => c.id).join() === 'free-for-all,aliens-vs-zombies,infection,survival');
   check('Free-for-All can be created', l.cards[0].available && l.cards[0].enabled && /create/i.test(l.cards[0].button));
   // Phase 3.16: Aliens vs. Zombies too; Phase 3.17: Infection (it said "Coming soon" before).
   check('Aliens vs. Zombies can be created (Phase 3.16)', l.cards[1].available && l.cards[1].enabled && /create/i.test(l.cards[1].button));
@@ -560,7 +560,7 @@ let code = '';
   await A.click('.lb-card[data-mode="free-for-all"] .lb-card-btn');
   check('Create room screen', (await L(A)).screen === 'create');
   const seg = await A.evaluate(() => [...document.querySelectorAll('#lb-create-fields .lb-seg-btn')].map((b) => ({ m: b.dataset.mode, d: b.disabled, c: b.getAttribute('aria-checked') })));
-  check('mode selector: Free-for-All chosen, Aliens vs. Zombies and Infection selectable (Phase 3.17)', seg.length === 3 && seg[0].c === 'true' && !seg[0].d && !seg[1].d && !seg[2].d, JSON.stringify(seg));
+  check('mode selector: Free-for-All chosen, the other three selectable (Phases 3.17, 3.19.1)', seg.length === 4 && seg[0].c === 'true' && seg.every((s) => !s.d), JSON.stringify(seg));
   check('defaults: 8 players, 5 minutes', (await A.inputValue('#lb-create-max')) === '8' && (await A.inputValue('#lb-create-duration')) === '300');
   await A.fill('#lb-create-name', 'A name that is far too long for it');
   await A.press('#lb-create-name', 'Tab');

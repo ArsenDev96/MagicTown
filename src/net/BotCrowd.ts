@@ -71,6 +71,9 @@ export class BotCrowd {
   private readonly primary = kitFor(null, 'zombie').primary;
   /** A bot began a swipe (the swing counter went up): the page plays the zombie swipe's sound and effect. */
   onSwipe: ((id: number, state: PlayerState) => void) | null = null;
+  /** How many zombies are drawn at once (the nearest; shared/survival.ts says 16). */
+  maxVisible = 16;
+  private readonly distances: number[] = [];
   /** Counters for the benchmark: bots animated and bots skipped (outside the view) in the latest update. */
   readonly stats = { animated: 0, culled: 0, snapshots: 0, ignored: 0 };
 
@@ -170,6 +173,15 @@ export class BotCrowd {
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewProjection);
     const cam = camera.position;
+    // At most `maxVisible` zombies are drawn and animated: the nearest ones (the rest keep walking, unseen). Survival's crowd can be 24.
+    let cutoff = Infinity;
+    if (this.bots.size > this.maxVisible) {
+      const d = this.distances;
+      d.length = 0;
+      for (const b of this.bots.values()) d.push((b.tx - cam.x) ** 2 + (b.tz - cam.z) ** 2);
+      d.sort((p, q) => p - q);
+      cutoff = d[this.maxVisible - 1];
+    }
     let animated = 0, culled = 0;
     for (const b of this.bots.values()) {
       const s = b.state;
@@ -197,7 +209,7 @@ export class BotCrowd {
       // Far or off screen: nothing to draw, nothing to animate.
       this.sphere.center.set(s.position.x, s.position.y + 0.9, s.position.z);
       const dx = s.position.x - cam.x, dz = s.position.z - cam.z;
-      const visible = dx * dx + dz * dz < DRAW_DISTANCE * DRAW_DISTANCE && this.frustum.intersectsSphere(this.sphere);
+      const visible = dx * dx + dz * dz < DRAW_DISTANCE * DRAW_DISTANCE && (b.tx - cam.x) ** 2 + (b.tz - cam.z) ** 2 <= cutoff && this.frustum.intersectsSphere(this.sphere);
       if (!visible) {
         if (b.shown) {
           b.shown = false;

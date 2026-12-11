@@ -99,7 +99,7 @@ export interface AwardCandidate {
 }
 
 export interface AwardInput {
-  mode: 'free-for-all' | 'aliens-vs-zombies' | 'infection';
+  mode: 'free-for-all' | 'aliens-vs-zombies' | 'infection' | 'survival';
   /** Only 'completed' rounds are awarded. */
   outcome: 'completed' | 'host-ended' | 'cancelled';
   /** Team modes: the winning team or a draw; Infection: the winning side. */

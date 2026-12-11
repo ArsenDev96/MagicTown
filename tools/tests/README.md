@@ -661,3 +661,9 @@ are recorded in the main README. The tools that did survive are `tools/benchmark
   `--plain` points at a second server started without `DEV_BOTS` to check that it sends no bots.
 - `tools/tests/bots-multi.mjs <url>`: two real Chrome pages and a raw host in one room with the server's bots (start the server with
   `DEV_BOTS=20`): same bots and places on both pages, smooth walking, reload and late join without duplicates, bots gone after the round ends.
+
+## Survival (Phase 3.19.1)
+
+- `node tools/tests/survival.mjs <url> [--production]` protocol suite (any server; use SURVIVAL_TUNING to shorten waits in non-production).
+- `node tools/tests/survival-nav.mjs` pure Node bot behaviour.
+- `node tools/tests/survival-ui.mjs <url> [--shots DIR]` real Chrome.

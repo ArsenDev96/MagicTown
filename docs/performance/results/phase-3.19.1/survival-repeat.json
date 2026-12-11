@@ -1,0 +1,86 @@
+{
+  "when": "2026-12-11T14:36:46.170Z",
+  "note": "Phase 3.19.1. wave1 = a real page plays wave 1 (Auto graphics); horde = 24 zombies gathered in front of the page; repeat = eight matches in a row (server memory and cleanup).",
+  "wave1": null,
+  "horde": null,
+  "repeat": {
+    "kind": "repeat",
+    "matches": [
+      {
+        "match": 1,
+        "result": "victory",
+        "seconds": 8.77
+      },
+      {
+        "match": 2,
+        "result": "victory",
+        "seconds": 8.81
+      },
+      {
+        "match": 3,
+        "result": "victory",
+        "seconds": 9
+      },
+      {
+        "match": 4,
+        "result": "victory",
+        "seconds": 8.88
+      },
+      {
+        "match": 5,
+        "result": "victory",
+        "seconds": 8.74
+      },
+      {
+        "match": 6,
+        "result": "victory",
+        "seconds": 9.01
+      },
+      {
+        "match": 7,
+        "result": "victory",
+        "seconds": 8.76
+      },
+      {
+        "match": 8,
+        "result": "victory",
+        "seconds": 8.94
+      }
+    ],
+    "server": {
+      "process": {
+        "seconds": 124,
+        "cpuPctOfOneCore": {
+          "mean": 1.07,
+          "p95": 3.06,
+          "max": 68.7
+        },
+        "eventLoopUtilization": {
+          "mean": 0.01,
+          "max": 0.13
+        },
+        "eventLoopDelayMs": {
+          "p50": 15.73,
+          "p95": 19.78,
+          "p99": 95.55,
+          "worstSampleP99": 107.81,
+          "max": 107.81
+        },
+        "rssMB": {
+          "start": 66.69,
+          "end": 66.26,
+          "max": 68.54
+        },
+        "heapUsedMB": {
+          "start": 14.3,
+          "end": 15.52,
+          "max": 17.24
+        }
+      },
+      "heapFirstQuarterMB": 14.9,
+      "heapLastQuarterMB": 15.48,
+      "rssFirstQuarterMB": 65.86,
+      "rssLastQuarterMB": 66.19
+    }
+  }
+}
