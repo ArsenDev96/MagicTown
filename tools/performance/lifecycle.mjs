@@ -1,5 +1,5 @@
 // Sustained-session stability: one rendered page cycles through Free-for-All rounds (with celebration, Play Again,
-// mini-map open/close), Infection rounds (the page is converted, species change), reconnection and leaving /
+// mini-map open/close), reconnection and leaving /
 // re-joining rooms, while memory is sampled at a regular interval: client JS heap (after a forced GC), WebGL
 // resources, audio resources; server heap, RSS and rooms are read from the probe. Growth is judged from a
 // least-squares slope over the cycle-end samples, not from one before/after pair.
@@ -69,27 +69,6 @@ while (Date.now() - T0 < o.minutes * 60000) {
     bs.forEach((b) => b.close());
   } catch (e) { ev(`cycle ${cycle}: FFA step failed: ${e.message}`); for (const b of [...bots]) b.close(); await page.reload(); await page.waitForFunction(() => window.koreez?.world && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 120000 }); await page.fill('#nickname', 'Soak'); await page.click('#play'); await page.waitForFunction(() => window.koreez.lobby().link === 'connected'); }
   await snap(`cycle ${cycle} after FFA`);
-  // ---- Infection: the zombie bot converts the page (species change), results, leave
-  try {
-    const bs = await makeRoom(server.url, 'infection', 4, { seconds: 20 });
-    await joinByCode(bs[0].room.code);
-    for (const b of bs) await b.req('room:ready', true);
-    await bs[0].req('room:start', {});
-    if (!(await waitRound('active', 30000))) throw new Error('infection round did not start');
-    const z = bs.find((b) => b.role() === 'zombies');
-    const me = await page.evaluate(() => window.koreez.teams().team);
-    if (z && me === 'aliens') {
-      const p = await page.evaluate(() => window.koreez.player());
-      z.move(p.x ?? p.position?.x ?? 0, (p.z ?? p.position?.z ?? 0) + 1.3, Math.PI);
-      await sleep(400); z.swing(); await sleep(1500);
-    }
-    ev(`cycle ${cycle}: infection page team after tag = ${await page.evaluate(() => window.koreez.teams().team)}`);
-    await waitRound('results', 40000);
-    await sleep(3500);
-    await leave();
-    bs.forEach((b) => b.close());
-  } catch (e) { ev(`cycle ${cycle}: infection step failed: ${e.message}`); for (const b of [...bots]) b.close(); await page.reload(); await page.waitForFunction(() => window.koreez?.world && document.getElementById('loader').classList.contains('hidden'), null, { timeout: 120000 }); await page.fill('#nickname', 'Soak'); await page.click('#play'); await page.waitForFunction(() => window.koreez.lobby().link === 'connected'); }
-  await snap(`cycle ${cycle} after Infection`);
   // ---- reconnection inside a round
   try {
     const bs = await makeRoom(server.url, 'free-for-all', 3, { seconds: 20 });

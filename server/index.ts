@@ -15,7 +15,7 @@
  * MAX_PLAYERS (connected pages on the whole server, default 64),
  * MAX_ROOMS (rooms open at once, default 32; each holds 2–16 players, set by its host),
  * ROOM_CLEANUP_MS (a room with nobody connected closes after this long, default 60000),
- * RESERVATION_MS (a dropped page keeps its place, scores and Infection role this long, default 30000; tests shorten it),
+ * RESERVATION_MS (a dropped page keeps its place and scores this long, default 30000; tests shorten it),
  * SOLO_TESTING (1 = hosts may start alone, `?quickplay` works and the short test round lengths
  *   of shared/rounds.ts are accepted; on by default with --dev, 0 turns it off),
  * MAX_POWERUPS (power-ups lying in each room's town at once, default from shared/powerups.ts),

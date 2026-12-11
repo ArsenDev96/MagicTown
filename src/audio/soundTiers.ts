@@ -8,7 +8,7 @@ import type { SoundId } from './sounds';
  *
  *  0  needed right now (a play() found no buffer): promoted to the front, whatever its planned tier
  *  1  essential: footsteps of both species on every surface, jump and landing, the axe swing, the countdown, the core
- *     species abilities (Energy Pulse, Zombie Swipe, Teleport, Stomp), the special-ready chime and Infection's conversion.
+ *     species abilities (Energy Pulse, Zombie Swipe, Teleport, Stomp), the special-ready chime and the zombie-conversion sound (kept, unused by the current modes).
  *     Prepared as soon as the welcome screen is usable; the round start waits for them (briefly) so the countdown is heard.
  *  2  common gameplay: snowballs, snow supplies, knockouts, power-ups, flames, snowmen, the ambient one-shots. Prepared
  *     once the town is ready.

@@ -175,7 +175,7 @@ export class SpeciesFx {
     }
   }
 
-  /** Infection (Phase 3.17): a player became a zombie. A short green burst: a ring, a column and sparkles rising and falling. Playful, nothing graphic. */
+  /** A player became a zombie (made for Phase 3.17's Infection; no current mode plays it, kept for reuse). A short green burst: a ring, a column and sparkles rising and falling. Playful, nothing graphic. */
   convert(x: number, y: number, z: number): void {
     this.played.convert++;
     this.ring('ground', x, y + 0.06, z, 0, 0.2, 1.7, 0.45, FX_COLORS.stomp, 0.95, 0);

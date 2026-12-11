@@ -2,8 +2,8 @@
  * Round controller (Phase 3.15): one room's current round and its timeline, on the server. It owns
  * every round transition and timer, and nothing else: which world, which players and how scores are
  * counted belong to the room (server/rooms.ts), which it tells about each change through
- * `RoundEvents`. Free-for-All uses it today; team modes and Infection can reuse it as it is, giving
- * their own scoring in `onFinish` (and, for Infection, calling `endEarly` when no alien is left).
+ * `RoundEvents`. Every mode uses it as it is, giving its own scoring in `onFinish` (Survival calls
+ * `complete` when its last wave is cleared or everyone is down).
  *
  *   loading ──(everyone ready, or the load timeout)──▶ countdown ──(3 s)──▶ active
  *   active ──(time up: completed, or the host: host-ended)──▶ results ──(host: Return to Lobby)──▶ returning
@@ -110,7 +110,7 @@ export class Round {
     return true;
   }
 
-  /** The mode's own rules ended the round (Infection: no survivors left): results follow, outcome `completed`. Once only. */
+  /** The mode's own rules ended the round (Survival: victory or defeat): results follow, outcome `completed`. Once only. */
   complete(): boolean {
     if (this.state !== 'active') return false;
     this.finish('completed');

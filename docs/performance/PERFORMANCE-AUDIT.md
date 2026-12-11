@@ -1,5 +1,7 @@
 # Performance audit and baseline — Phase 3.18.1
 
+> **Phase 3.19.2 note:** Infection was replaced by Survival and is no longer in the game. The Infection measurements below are historical; the benchmark tools no longer run Infection scenarios.
+>
 > **Phase 3.18.2B update:** loading, caching and audio start-up (findings 2 and 6, and the model revalidation) are addressed; results, the correction of the "1.4 s audio" claim and the remaining bottlenecks are in **section 14**.
 >
 > **Phase 3.18.2A update:** Auto graphics now adapts features as well as resolution (finding 1, policy half). Changes, thresholds, before/after results and their limits are in **section 13**; sections 1–12 are the unchanged Phase 3.18.1 audit.
@@ -245,7 +247,7 @@ node tools/performance/client.mjs --players 1,4,8,16 --quality low,medium,high,a
 node tools/performance/client.mjs --players 16 --quality low,medium --scenario idle,walk,sprint,classic,evening,minimap-hidden,minimap-expanded,abilities --seconds 15 --warmup 6
 node tools/performance/isolate.mjs                     # subsystem isolation, preset comparison
 node tools/performance/auto.mjs                        # Auto graphics phases
-node tools/performance/special.mjs                     # Infection conversions, victory celebration
+node tools/performance/special.mjs                     # victory celebration (Infection conversions until Phase 3.19.2)
 node tools/performance/client.mjs --mobile --viewport 844x390 --dpr 3 --players 8,16 --quality low,auto
 node tools/performance/loading.mjs                     # cold/warm loads, three network profiles, transitions
 node tools/performance/server.mjs                      # server capacity matrix

@@ -19,17 +19,9 @@
  * knockout adds to the tagger's team total, which stays even if that player leaves. The primary
  * ability (left click) and the special (Q) come from the team (shared/abilities.ts); the special's
  * cooldown is server time, kept over a reconnect like the power-up timers.
- *
- * Infection (Phase 3.17): the same two teams, but they change during the round. The room assigns the
- * first zombie (server/rooms.ts) and every player's team comes in with them. A zombie's tag on an
- * alien is a conversion instead of a knockout: the alien becomes a zombie on the spot, exactly once
- * (the team changes before anything else can see the player, so a second tag finds a team mate), with
- * the zombie's abilities, a fresh special cooldown and no leftover equipment or radar ping. The room
- * (WorldHooks) records it, picks the zombie look and counts survivors; the world tells everyone. A
- * conversion at or after the round's deadline is refused: the clock decides first.
  */
 import type { Server, Socket } from 'socket.io';
-import { abilitiesFor, parseSpecial, TEAM_SPECIES, PRIMARIES, SPECIALS, STOMP, TELEPORT, type PrimaryId, type SpecialId } from '../shared/abilities.ts';
+import { abilitiesFor, parseSpecial, PRIMARIES, SPECIALS, STOMP, TELEPORT, type PrimaryId, type SpecialId } from '../shared/abilities.ts';
 import { LOOK_MIN_INTERVAL_MS, parseLook, type LookWire } from '../shared/cosmetics.ts';
 import type { ModeDefinition, TeamId } from '../shared/modes.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
@@ -70,8 +62,6 @@ import {
   type ServerToClientEvents,
   type SnowHitMessage,
   type SnowmanMessage,
-  type ConvertedMessage,
-  type InfectionCount,
   type RadarMessage,
   RADAR_REVEAL_MS,
   type SwungMessage,
@@ -120,18 +110,6 @@ export interface Entrant {
   resume: [number, number, number, number] | null;
   /** Team modes (Phase 3.16): the player's team; null in Free-for-All. */
   team: TeamId | null;
-  /** Infection (Phase 3.17): the first zombie starts far from everyone else. */
-  apart?: boolean;
-}
-
-/** What the room does for an Infection round (the world owns the tags; the room owns roles, looks and the result). */
-export interface WorldHooks {
-  /** Survivors and infected as the room counts them (a dropped page keeps its role for the reconnect window). */
-  counts(): InfectionCount;
-  /** `victim` (an alien) was converted by `by`: the room records it and returns the victim's zombie look and the new counts. */
-  convert(victim: PlayerRecord, by: PlayerRecord, now: number): { look: LookWire; counts: InfectionCount };
-  /** Everyone has been told about a conversion: the room may now end the round (no survivors left). */
-  converted(): void;
 }
 
 export interface PlayerRecord {
@@ -266,11 +244,6 @@ export class GameWorld {
   private readonly reveals = new Map<PlayerId, { x: number; z: number; at: number }>();
   /** Play is on (the round is active): movement, actions and scoring are accepted. */
   private play = false;
-  /** When the round ends (ms, server clock; 0 = no deadline). Infection refuses conversions from then on. */
-  private deadline = 0;
-  /** Infection (Phase 3.17). */
-  readonly infection: boolean;
-  private readonly hooks: WorldHooks | null;
   private readonly io: GameServer;
   /** Room code, for logs. */
   private readonly label: string;
@@ -293,19 +266,17 @@ export class GameWorld {
   readonly director: SurvivalDirector | null = null;
   private readonly survivalEnd: ((result: SurvivalResult) => void) | null;
 
-  constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number, hooks: WorldHooks | null = null, survivalEnd: ((result: SurvivalResult) => void) | null = null) {
+  constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number, survivalEnd: ((result: SurvivalResult) => void) | null = null) {
     this.io = io;
-    this.hooks = hooks;
     this.survivalEnd = survivalEnd;
     this.survival = mode.rules.teams === 'survival';
-    this.infection = mode.rules.teams === 'infection';
     this.label = `${code}#${round}`;
     // Its own channel per round: nothing addressed to an earlier round's world can reach this one.
     this.channel = `world:${code}#${round}`;
     this.cfg = cfg;
     this.reservationMs = reservationMs;
     this.mode = mode;
-    this.teamMode = mode.rules.teams !== 'none'; // two teams, or Infection's changing ones
+    this.teamMode = mode.rules.teams !== 'none'; // two teams, or Survival's (every player an alien)
     this.maxPowerups = mode.powerups.enabled ? cfg.maxPowerups : 0;
     const modeKinds = mode.powerups.kinds === 'all' ? COLLECTIBLE_KINDS : mode.powerups.kinds;
     const only = cfg.onlyKinds.filter((k) => modeKinds.includes(k));
@@ -413,7 +384,7 @@ export class GameWorld {
       this.reservations.delete(e.session);
       if (reserved && reserved.until < now) reserved = undefined;
     }
-    const spawn: { x: number; z: number; yaw: number; y?: number } = e.resume ? { x: e.resume[0], z: e.resume[2], yaw: e.resume[3] } : e.apart ? this.pickApart(e.id) : this.pickSpawn(e.id);
+    const spawn: { x: number; z: number; yaw: number; y?: number } = e.resume ? { x: e.resume[0], z: e.resume[2], yaw: e.resume[3] } : this.pickSpawn(e.id);
     const info: PlayerInfo = {
       id: e.id,
       name: e.name,
@@ -473,7 +444,6 @@ export class GameWorld {
       snowballs: this.activeFlights(now),
       ...(this.teamMode && !this.survival ? { teamScores: [this.teamScores.aliens, this.teamScores.zombies] as [number, number] } : {}),
       radar: this.radarFor(rec, now),
-      ...(this.hooks ? { infection: this.hooks.counts() } : {}),
       ...(this.bots ? { bots: this.bots.snapshot() } : {}),
       ...(this.director ? { survival: this.director.state() } : {}),
     });
@@ -542,9 +512,8 @@ export class GameWorld {
    * Play on (active round) or off (loading, countdown, results). Off cancels everything that could
    * still change a score: flames, snowballs in flight, and (through `knockout`) swings about to land.
    */
-  setPlay(on: boolean, deadline = 0): void {
+  setPlay(on: boolean): void {
     if (this.disposed) return;
-    this.deadline = on ? deadline : 0;
     if (on === this.play) return;
     this.play = on;
     this.reveals.clear(); // radar pings never outlive the round's play phase
@@ -576,13 +545,6 @@ export class GameWorld {
   /** The appearance a page has asked for (waiting for the relay's rate limit) or wears now. */
   lookOf(rec: PlayerRecord): LookWire {
     return rec.lookPending ?? rec.info.look;
-  }
-
-  /** Infection: the first zombie's start, one of the respawn spots farthest from the shared spawn area (the aliens). */
-  private pickApart(id: number): { x: number; y: number; z: number; yaw: number } {
-    const c = TOWN_SPAWNS[0];
-    const far = [...RESPAWN_POINTS].sort((p, q) => Math.hypot(q.x - c.x, q.z - c.z) - Math.hypot(p.x - c.x, p.z - c.z)).slice(0, 6);
-    return far[(id + Math.floor(Math.random() * far.length)) % far.length];
   }
 
   private pickSpawn(id: number): { x: number; z: number; yaw: number } {
@@ -1064,8 +1026,6 @@ export class GameWorld {
   private knockout(rec: PlayerRecord, best: PlayerRecord, now: number): void {
     if (!this.play) return; // the round is over (or not started): nothing scores
     if (!this.canTag(rec, best, now)) return; // a team mate (or already down): never scores
-    // Infection: a zombie's tag on an alien infects instead of knocking out.
-    if (this.infection && rec.team === 'zombies' && best.team === 'aliens') return this.convert(rec, best, now);
     const a = rec.info;
     a.ko++;
     if (this.teamMode && rec.team) this.teamScores[rec.team]++;
@@ -1099,45 +1059,6 @@ export class GameWorld {
       ? [v.id, by, byKnockouts, v.out, shown, this.teamScores.aliens, this.teamScores.zombies]
       : [v.id, by, byKnockouts, v.out, shown];
     this.emit('player:ko', msg);
-  }
-
-  /**
-   * Infection (Phase 3.17): `by` (a zombie) infected `rec` (an alien in play, unprotected: canTag
-   * already said so). The team flips first, in this one synchronous step, so the same player can never
-   * be converted twice, and nothing (a tag, a ping, a reconnect) sees a half-converted player.
-   */
-  private convert(by: PlayerRecord, rec: PlayerRecord, now: number): void {
-    if (!this.hooks || rec.team !== 'aliens' || (this.deadline > 0 && now >= this.deadline)) return;
-    const v = rec.info;
-    rec.team = 'zombies';
-    v.team = 'zombies';
-    by.info.ko++;
-    // The zombie's kit with a fresh special; nothing of the alien's (equipment, pending look, pings) stays.
-    const kit = abilitiesFor(this.mode, 'zombies', TEAM_SPECIES.zombies);
-    rec.primary = kit.primary;
-    rec.special = kit.special;
-    rec.specialReadyAt = 0;
-    rec.abilityUntil.fill(0);
-    v.snow = 0;
-    clearTimeout(rec.flameTimer);
-    rec.flameTimer = undefined;
-    rec.flameUntil = 0;
-    clearTimeout(rec.lookTimer);
-    rec.lookTimer = undefined;
-    rec.lookPending = null;
-    this.reveals.delete(v.id);
-    const { look, counts } = this.hooks.convert(rec, by, now);
-    v.look = look;
-    rec.lookAt = now;
-    const msg: ConvertedMessage = [v.id, by.info.id, look, counts[0], counts[1]];
-    this.emit('player:converted', msg);
-    this.log(`${by.info.name} infected ${v.name} (${counts[0]} survivors, ${counts[1]} infected)`);
-    this.hooks.converted();
-  }
-
-  /** Tells everyone the survivors and infected the room now counts (a player left for good). */
-  announceCounts(counts: InfectionCount): void {
-    if (!this.disposed) this.emit('infection:count', counts);
   }
 
   // --- Power-ups (Phase 3.5): the server places them, accepts pickups and keeps the ability timers ---

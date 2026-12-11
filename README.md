@@ -1,4 +1,4 @@
-# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds, 3.16 Aliens vs. Zombies team mode and species abilities, 3.16.1–3.16.2 player entry flow and mobile support, 3.16.3 immersive mobile display, 3.16.4 seamless mobile browser experience, 3.16.5–3.16.6 species abilities in every mode and better movement audio, 3.16.7 tactical mini-map, 3.17 Infection mode)
+# Aliens vs. Zombies — prototype (Phases 1–2, 3.0 axe, 3.1 knockout arena, 3.2 jump + sprint, 3.3 elevated surfaces, 3.4 nicknames, 3.5 power-ups, 3.8 customization, 3.9 Christmas Town, 3.9.3–3.9.4 animated environment and Evening Mode, 3.9.5 decorations and interactive snowmen, 3.10 snowball tag, 3.11 sound and music, 3.12 rebranding and playable species, 3.12.1 character refinement, 3.13–3.14 game modes and multiplayer lobby, 3.15 Free-for-All timed rounds, 3.16 Aliens vs. Zombies team mode and species abilities, 3.16.1–3.16.2 player entry flow and mobile support, 3.16.3 immersive mobile display, 3.16.4 seamless mobile browser experience, 3.16.5–3.16.6 species abilities in every mode and better movement audio, 3.16.7 tactical mini-map, 3.17 Infection mode (replaced by Survival in 3.19.2), 3.18 round awards, 3.19 Survival mode)
 
 A lightweight 3D browser experience: play as a one-eyed alien or a friendly zombie in an existing
 low-poly town with a third-person camera. Players meet in rooms: one creates a room in the
@@ -6,6 +6,9 @@ lobby and the others join with its five-character code (Phase 3.14). In Free-for
 character carries a little woodcutter axe; tag other players with a swing to score in a friendly
 knockout game. In **Aliens vs. Zombies** (Phase 3.16) two teams play with their species' own
 powers: Energy Pulse and Teleport for the aliens, Zombie Swipe and Zombie Stomp for the zombies.
+In **Survival** (Phase 3.19.1) everyone plays an alien and works together against computer-controlled
+zombies for five waves. These are the game's **three modes**: Free-for-All, Aliens vs. Zombies and
+Survival. Survival replaced the earlier Infection mode (Phase 3.17) in Phase 3.19.2.
 
 Until Phase 3.11 the game was called **Koreez Town**, with the Koreez mascot as its only
 character. The sections for those phases keep the old names. The repository name is
@@ -5147,7 +5150,7 @@ koreez.openSettings()            // the Settings sheet
 koreez.display()       // { fullscreenSupported, fullscreen, standalone, auto: 'ready' | 'tried' | 'off' | 'never', autoResults, results,
                        //   installBannersSuppressed, buttons, render: { css, buffer, container, aspect, scale, resizes }, viewport,
                        //   scroll, safe } (Phases 3.16.3–3.16.4)
-koreez.characterPolicy('infection')  // 'choose' | 'team' | 'assigned': how a mode decides the species (Phase 3.16.1)
+koreez.characterPolicy('survival')   // 'choose' | 'team': how a mode decides the species (Phase 3.16.1; 'assigned' went with Infection in 3.19.2)
 koreez.lobby()         // { visible, screen, link, room (RoomView), cards, messages, status, start, ready, solo, portraits,
                        //   playing, offline, menu, hudRoom } (Phase 3.14)
 koreez.look()          // { applied, selected, accessoryTop, preview } (Phase 3.8; looks carry a species since 3.12)
@@ -5202,6 +5205,10 @@ koreez.loadAudioFile(url)         // fetch + decode once into the cache; resolve
 ```
 
 ## Phase 3.17 — Infection mode
+
+> **Removed in Phase 3.19.2.** Survival replaced Infection. This section describes what Phase 3.17
+> built and is kept as history; the code is in the Git history (for example commit `430553b`). See
+> "Phase 3.19.2 — Survival replaces Infection" at the end of this file.
 
 The third playable mode. **One zombie. Everyone else must survive. Get tagged and join the infected.**
 It reuses the movement, networking, species abilities, mini-map and round lifecycle of the other two
@@ -5342,6 +5349,8 @@ Working tree on top of `22b5709`, **not committed**. The round results of all th
 
 ### Awards
 
+> Phase 3.19.2: **Last Survivor** and **Infection Master** were removed with Infection. Six awards remain: MVP, Shield Master, Teleport Master, Collector, Speedster, Explorer. Survival has no MVP.
+
 Awards are shown only for a round that ran its course. Each needs a minimum, so nobody gets one for zero. Ties break the same way for every award: the larger value, then the higher score, then fewer times knocked out, then the nickname (natural order), then the id. A player shows at most **three** awards, kept in this priority: MVP, Last Survivor, Infection Master, Shield Master, Teleport Master, Collector, Speedster, Explorer.
 
 | Award | Eligibility |
@@ -5426,3 +5435,23 @@ limits.
 ## Survival mode
 
 Cooperative: survive 5 waves of server-controlled zombies by collecting energy cells. Select Survival when creating a room (solo or up to 16 players). See docs/SURVIVAL.md.
+
+## Phase 3.19.2 — Survival replaces Infection
+
+Survival was meant to **replace** Infection, not to be a fourth mode. The game now has exactly three modes, in this order in the
+lobby and the room settings: **Free-for-All**, **Aliens vs. Zombies**, **Survival** (Survival takes Infection's old third place).
+
+- **Removed:** the Infection mode definition and card; its round rules (the server-chosen first zombie, conversion by tagging,
+  survivor/infected counts, the zombie win, the round abort when no zombie is left); its protocol messages (`player:converted`,
+  `infection:count`, `WorldInit.infection`, `RoundView.infection`, the `round-aborted` error); its HUD (round-bar counts, role
+  announcement, scoreboard groups, help text); its results screen and celebration cast; the **Last Survivor** and **Infection
+  Master** awards; the lobby's `assigned` character policy ("prepare both looks"), which only Infection used.
+- **Refused by the server:** `infection` is no longer a mode id, so `room:create` or `room:settings` with `mode: 'infection'` is
+  answered `bad-settings` ("Unknown game mode.") and no room is created or changed. A browser that remembered Infection as its last
+  choice simply starts from the default mode.
+- **Kept (shared):** zombie models, rigs, animations and abilities (Swipe, Stomp), the server's team logic used by Aliens vs.
+  Zombies and Survival, the bots and navigation, audio and effects. The species-change pop, the green conversion burst and the
+  conversion sound stay in the code for reuse, though no current mode plays them.
+- Free-for-All and Aliens vs. Zombies gameplay is unchanged. Tests: `infection.mjs`, `infection-ui.mjs` and `infection-perf.mjs`
+  were removed; `lobby.mjs`, `mobile.mjs`, `team-mode.mjs`, `results.mjs`, `results-ui.mjs` and `release-browser.mjs` now expect
+  three modes, and `lobby.mjs` checks that Infection requests are refused (see `tools/tests/README.md`).

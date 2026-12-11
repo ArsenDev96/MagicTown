@@ -139,8 +139,7 @@ export interface RoomMemberView {
   connected: boolean;
   /**
    * Team modes (Phase 3.16): the player's team, which decides their species (`species` and `look`
-   * are already their saved look of that species). null in Free-for-All. Infection (Phase 3.17): null
-   * in the lobby; during the round the role the server last gave them (it changes on conversion).
+   * are already their saved look of that species). null in Free-for-All; always 'aliens' in Survival.
    */
   team: TeamId | null;
 }
@@ -196,7 +195,6 @@ export type RoomErrorCode =
   | 'not-ready'
   | 'empty-team'
   | 'no-teams'
-  | 'round-aborted'
   | 'solo-disabled'
   | 'solo-only-alone'
   | 'too-many-rooms'
@@ -245,8 +243,6 @@ export function roomErrorMessage(code: RoomErrorCode, detail?: string | number):
       return 'Both teams need at least one player.';
     case 'no-teams':
       return 'This mode has no teams.';
-    case 'round-aborted':
-      return 'The round was stopped: no zombies were left to play.';
     case 'solo-disabled':
       return 'Solo starts are a development option and are off on this server.';
     case 'solo-only-alone':

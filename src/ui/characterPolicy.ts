@@ -8,23 +8,19 @@ import type { ModeDefinition, TeamId } from '../../shared/modes.ts';
  * new mode needs no change here.
  *
  * - `choose` (Free-for-All): the player picks Alien or Zombie and customizes that species.
- * - `team` (Aliens vs. Zombies): the team decides the species; changing team shows that species'
- *   saved look (the server keeps one per species).
- * - `assigned` (Infection): the server assigns each player's species when the
- *   round starts, so the player prepares both looks and chooses neither.
+ * - `team` (Aliens vs. Zombies, Survival): the team decides the species; changing team shows that
+ *   species' saved look (the server keeps one per species). Survival's team is always the aliens.
  */
-export type CharacterPolicy = 'choose' | 'team' | 'assigned';
+export type CharacterPolicy = 'choose' | 'team';
 
 export function characterPolicy(mode: ModeDefinition): CharacterPolicy {
-  if (mode.rules.species === 'player') return 'choose';
-  return mode.rules.teams === 'two-teams' || mode.rules.teams === 'survival' ? 'team' : 'assigned';
+  return mode.rules.species === 'player' ? 'choose' : 'team';
 }
 
-/** The species a member plays in the lobby, if it's known yet (null: assigned by the server later). */
+/** The species a member plays in the lobby, if it's known yet (null: no team chosen yet). */
 export function lobbySpecies(policy: CharacterPolicy, team: TeamId | null, chosen: SpeciesId): SpeciesId | null {
   if (policy === 'choose') return chosen;
-  if (policy === 'team') return team ? TEAM_SPECIES[team] : null;
-  return null;
+  return team ? TEAM_SPECIES[team] : null;
 }
 
 /**
@@ -45,7 +41,5 @@ export function policyText(policy: CharacterPolicy): string {
       return 'Free-for-All: play either species. Each one keeps its own saved look.';
     case 'team':
       return 'Your team decides your species. Switching teams loads that species’ saved look.';
-    case 'assigned':
-      return 'Your starting role is picked at random when the round starts: one player begins as the zombie, everyone else as an alien. Prepare both looks.';
   }
 }

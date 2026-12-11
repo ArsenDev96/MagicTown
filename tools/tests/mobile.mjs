@@ -191,7 +191,8 @@ head('1 entry: nickname, Play, Settings');
   check('Play: the game modes, no species step', await waitL(M, () => { const l = window.koreez.lobby(); return l.visible && l.screen === 'modes' && l.link === 'connected'; }, null, 10000));
   await waitL(M, () => window.koreez.lobby().cards.every((c) => c.art), null, 20000);
   const l = await L(M);
-  check('three modes, all available (Infection since Phase 3.17)', l.cards.map((c) => `${c.id}:${c.available}`).join() === 'free-for-all:true,aliens-vs-zombies:true,infection:true');
+  // Phase 3.19.2: Survival replaced Infection (third card); still three modes.
+  check('three modes, all available (Survival replaced Infection in Phase 3.19.2)', l.cards.map((c) => `${c.id}:${c.available}`).join() === 'free-for-all:true,aliens-vs-zombies:true,survival:true');
   check('portrait: modes fit', (await fits(M, ['#lb-to-join', '.lb-card[data-mode="free-for-all"] .lb-card-btn'])).length === 0);
   await shot(M, '02-modes-portrait.png');
 }
@@ -202,7 +203,7 @@ let ffaCode = '';
 {
   await M.setViewportSize(PHONE_LANDSCAPE);
   await sleep(300);
-  check('landscape phone: modes fit, all three cards side by side', (await fits(M, ['#lb-to-join', '.lb-card[data-mode="infection"] .lb-card-btn'])).length === 0
+  check('landscape phone: modes fit, all three cards side by side', (await fits(M, ['#lb-to-join', '.lb-card[data-mode="survival"] .lb-card-btn'])).length === 0
     && (await K(M, () => new Set([...document.querySelectorAll('.lb-card')].map((c) => Math.round(c.getBoundingClientRect().top))).size === 1)));
   await shot(M, '02-modes-landscape.png');
   await M.tap('.lb-card[data-mode="free-for-all"] .lb-card-btn');
@@ -286,7 +287,7 @@ head('3 FFA: choose a species, customize, ready');
 head('4 AvZ: teams decide the species; looks follow the team');
 let avzCode = '';
 {
-  check('Infection: roles assigned by the server', (await K(M, () => window.koreez.characterPolicy('infection'))) === 'assigned');
+  check('Survival: the team (always the aliens) decides the species, like Aliens vs. Zombies', (await K(M, () => window.koreez.characterPolicy('survival'))) === 'team');
   await M.tap('.lb-card[data-mode="aliens-vs-zombies"] .lb-card-btn');
   await M.evaluate(() => { const s = document.getElementById('lb-create-duration'); s.value = '180'; s.dispatchEvent(new Event('change', { bubbles: true })); });
   await M.tap('#lb-create-fields .lb-step[aria-label="More players"]');

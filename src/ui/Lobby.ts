@@ -33,7 +33,7 @@ const Z = DEFAULT_LOOKS.zombie;
 
 /**
  * Mode-card illustrations (Phase 3.13): the game's own characters, posed. Free-for-All: a scramble
- * of both species; Aliens vs. Zombies: face-off; Infection: a zombie chasing two aliens.
+ * of both species; Aliens vs. Zombies: face-off; Survival: two aliens running from the horde.
  */
 const MODE_ART: Record<ModeId, { colors: [string, string, string]; figures: Figure[] }> = {
   'free-for-all': {
@@ -58,14 +58,6 @@ const MODE_ART: Record<ModeId, { colors: [string, string, string]; figures: Figu
       { look: { ...A, body: 'golden' } as Look, x: -0.1, z: -0.5, yaw: 1.2, pose: 'run' },
       { look: { ...Z, body: 'lime' } as Look, x: 1.0, z: 0.1, yaw: -1.35, pose: 'swing' },
       { look: Z, x: 1.55, z: -0.45, yaw: -1.3, pose: 'run' },
-    ],
-  },
-  infection: {
-    colors: ['#b9e6a0', '#effbe6', '#9fd98c'],
-    figures: [
-      { look: { ...Z, body: 'lime' } as Look, x: -0.95, z: 0.25, yaw: 1.2, pose: 'run' },
-      { look: A, x: 0.35, z: -0.25, yaw: 1.45, pose: 'run' },
-      { look: { ...A, body: 'cherry' } as Look, x: 1.2, z: -0.55, yaw: 1.7, pose: 'run' },
     ],
   },
 };
@@ -249,16 +241,14 @@ class SettingsFields {
     this.range.textContent = `${mode.players.min}–${mode.players.max}`;
     this.steps[0].disabled = !this.enabled || s.maxPlayers <= mode.players.min;
     this.steps[1].disabled = !this.enabled || s.maxPlayers >= mode.players.max;
-    // Infection (Phase 3.17) needs a deadline for the survivors: no unlimited rounds.
+    // A mode that needs a deadline offers no unlimited rounds (every current mode allows them).
     if (this.unlimitedOption) this.unlimitedOption.hidden = this.unlimitedOption.disabled = !mode.unlimitedRounds;
     this.duration.value = String(s.roundSeconds);
     this.durationField.hidden = mode.rules.teams === 'survival'; // a Survival match ends with its last wave, not on a clock
     this.durationNote.textContent =
       s.roundSeconds === UNLIMITED
         ? 'The round goes on until the host ends it.'
-        : mode.rules.teams === 'infection'
-          ? 'Survivors win if any alien is still uninfected when the time runs out. The zombies win by infecting everyone.'
-          : mode.rules.teams === 'two-teams'
+        : mode.rules.teams === 'two-teams'
           ? 'The team with more knockouts when the time runs out wins. Equal totals are a draw.'
           : 'Most knockouts when the time runs out wins. Equal scores share the place.';
     if (document.activeElement !== this.name) this.name.value = s.name;
@@ -294,7 +284,7 @@ export class Lobby {
    * "Customize" in a room's lobby (the welcome screen's edit mode). `species`: which look to edit
    * where the server assigns the species (both are prepared); otherwise the one played.
    */
-  onCustomize: ((species?: SpeciesId) => void) | null = null;
+  onCustomize: (() => void) | null = null;
   /** Free-for-All (Phase 3.16.1): the player picked a species in the room's character panel. */
   onSpecies: ((species: SpeciesId) => void) | null = null;
   /** The Settings button in the top bar. */
@@ -374,7 +364,7 @@ export class Lobby {
     $('lb-copy').addEventListener('click', () => void this.copyCode());
     $('lb-leave').addEventListener('click', () => void this.leave());
     $('lb-customize').addEventListener('click', () => this.onCustomize?.());
-    // Species buttons (Free-for-All) and the two looks (server-assigned species), made once.
+    // Species buttons (Free-for-All), made once.
     for (const s of SPECIES) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -386,14 +376,6 @@ export class Lobby {
         if (b.getAttribute('aria-checked') !== 'true') this.onSpecies?.(s.id);
       });
       $('lb-me-species').append(b);
-      const c = document.createElement('button');
-      c.type = 'button';
-      c.className = 'cz-btn lb-customize-sp';
-      c.dataset.species = s.id;
-      c.innerHTML = `<span aria-hidden="true">${s.icon}</span> Customize ${s.name.toLowerCase()}`;
-      c.hidden = true;
-      c.addEventListener('click', () => this.onCustomize?.(s.id));
-      $('lb-me-actions').append(c);
     }
     this.preview.clipTo = $('lb-room');
     $('lb-ready').addEventListener('click', () => void this.toggleReady());
@@ -685,18 +667,13 @@ export class Lobby {
     const label = $('lb-me-label');
     label.textContent = species
       ? `${speciesLabel(species)}${policy === 'team' && me?.team ? ` · Team ${TEAM_NAME[me.team]}` : ''}`
-      : '👽 🧟 Assigned at the start';
+      : '👽 🧟 Choose a team';
     for (const b of $('lb-me-species').querySelectorAll<HTMLButtonElement>('.lb-sp-btn')) {
       b.setAttribute('aria-checked', String(b.dataset.species === species));
       b.disabled = !waiting || this.busy;
     }
     $('lb-me-species').hidden = policy !== 'choose';
     $('lb-me-note').textContent = policyText(policy);
-    $('lb-customize').hidden = policy === 'assigned';
-    for (const b of $('lb-me-actions').querySelectorAll<HTMLButtonElement>('.lb-customize-sp')) {
-      b.hidden = policy !== 'assigned';
-      b.disabled = !waiting;
-    }
     // The preview: the look the room shows for us (the team species' saved look in team modes).
     const look = me ? sanitizeLook(me.look) : this.profile.look;
     if (!this.preview.isOpen && this.visible) this.preview.open($('lb-me-stage'), look);
@@ -734,9 +711,7 @@ export class Lobby {
     name.title = x.name;
     const sub = document.createElement('span');
     sub.className = 'lb-member-sp';
-    // Infection (Phase 3.17): the role is random and assigned when the round starts, so the lobby shows no species.
-    const roleLater = MODES[room.mode].rules.teams === 'infection' && room.phase !== 'playing';
-    sub.textContent = (roleLater ? 'Role assigned at the start' : speciesLabel(x.species)) + (x.id === room.you ? ' · you' : '');
+    sub.textContent = speciesLabel(x.species) + (x.id === room.you ? ' · you' : '');
     main.append(name, sub);
     const tags = document.createElement('div');
     tags.className = 'lb-member-tags';

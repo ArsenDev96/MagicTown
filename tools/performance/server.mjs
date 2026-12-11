@@ -3,14 +3,15 @@
 // window, and reports CPU, memory, event-loop delay/utilization and traffic. Everything is on one machine
 // (server and bots share the CPU), so the numbers are conservative for the server.
 //
-//   node tools/performance/server.mjs [--workloads 4x1:free-for-all,16x1:infection,...] [--warmup 10] [--seconds 30]
+//   node tools/performance/server.mjs [--workloads 4x1:free-for-all,16x1:aliens-vs-zombies,...] [--warmup 10] [--seconds 30]
 //     workload = <players per room>x<rooms>:<mode>    e.g. 16x2:free-for-all   (default: the whole audit set)
 //     [--actions 1]  bots swing about every 2.5 s (gameplay events)   [--out server.json] [--port 3333]
 import { startServer, summarizeProbe, makeRoom, startRound, walk, netTotals, clearCounts, bots, sleep, save, opts, r2, until, mean } from './lib.mjs';
 
-const DEFAULT = '4x1:free-for-all,8x1:free-for-all,16x1:free-for-all,16x1:aliens-vs-zombies,16x1:infection,8x1:infection,16x2:free-for-all,16x4:mixed';
+const DEFAULT = '4x1:free-for-all,8x1:free-for-all,16x1:free-for-all,16x1:aliens-vs-zombies,16x2:free-for-all,16x4:mixed';
 const o = opts({ workloads: DEFAULT, warmup: 10, seconds: 30, actions: 1, out: 'server.json', port: 3333 });
-const MODES = ['free-for-all', 'aliens-vs-zombies', 'infection'];
+// Survival (bots, waves) has its own benchmark: tools/performance/survival.mjs. Infection was removed in Phase 3.19.2.
+const MODES = ['free-for-all', 'aliens-vs-zombies'];
 const rows = [];
 
 for (const w of o.workloads.split(',')) {
@@ -23,7 +24,7 @@ for (const w of o.workloads.split(',')) {
   const roomBots = [], createMs = [];
   try {
     for (let r = 0; r < rooms; r++) {
-      const mode = modeName === 'mixed' ? MODES[r % 3] : modeName;
+      const mode = modeName === 'mixed' ? MODES[r % MODES.length] : modeName;
       const t = performance.now();
       const cs = await makeRoom(server.url, mode, n, { seconds: 180 });
       createMs.push(performance.now() - t);

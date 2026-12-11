@@ -30,7 +30,7 @@ const wsHost = new URL(serverUrl).host;
 check('the connection goes to the server\'s address', sockets.some((u) => new URL(u).host === wsHost), sockets.join(' '));
 check('and not to the page\'s own address', !sockets.some((u) => new URL(u).host === new URL(pageUrl).host));
 const cards = await page.evaluate(() => window.koreez?.lobby().cards.map((c) => `${c.id}:${c.available && c.enabled}`).join());
-check('the four modes can be created', cards === 'free-for-all:true,aliens-vs-zombies:true,infection:true,survival:true', cards);
+check('the three modes can be created (Survival replaced Infection)', cards === 'free-for-all:true,aliens-vs-zombies:true,survival:true', cards);
 await page.click('.lb-card >> nth=0 >> button');
 await page.waitForSelector('#lb-create-go', { state: 'visible', timeout: 10000 });
 await page.click('#lb-create-go');

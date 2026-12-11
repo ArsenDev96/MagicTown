@@ -407,13 +407,6 @@ async function start(): Promise<void> {
     // player chose for Free-for-All stays (unless it is the same species). Phase 3.16.1: also from
     // a team mode's waiting lobby.
     const team = teamNow() ?? (lobby.policy === 'team' ? rooms.me?.team ?? null : null);
-    // Server-assigned species (Phase 3.16.1, prepared for Infection): both looks were edited; send
-    // the other one too (the server keeps one per species).
-    if (welcome.describe().speciesEdit === 'both') {
-      const both = welcome.savedLooks.looks;
-      const other = next.species === 'alien' ? both.zombie : both.alien;
-      net.setLook(other);
-    }
     if (!team || next.species === look.species) look = next;
     syncSavedLooks();
     if (team) {
@@ -769,22 +762,6 @@ async function start(): Promise<void> {
       if (!k) return;
       hud.snowToast(ms > 0 ? `${SPECIALS[k].name} ready in ${Math.ceil(ms / 1000)} s` : `Can't ${k === 'teleport' ? 'teleport there' : 'stomp now'}`, true);
     },
-    // Infection (Phase 3.17): the server converted someone. Everything about the new role is already in
-    // the network layer (team, look, kit, roster, radar); this shows it: the swapped species with a short
-    // squash-and-pop, a green burst, one sound, and the line in the feed.
-    onConverted: (id, by, mine) => {
-      const p = mine ? state.position : remotes.positionOf(id);
-      if (mine) {
-        applyTeam(net.you?.look);
-        character.convertPop();
-        hud.snowToast('You joined the infected!');
-        hud.feed(`${nameOf(by)} infected you`, true);
-      } else {
-        hud.feed(by === net.you?.id ? `You infected ${nameOf(id)}! ★` : `${nameOf(by)} infected ${nameOf(id)}`, by === net.you?.id);
-      }
-      if (p) speciesFx.convert(p.x, p.y, p.z);
-      audio.convert(mine, p ? { x: p.x, y: p.y + 1, z: p.z } : null);
-    },
     onPowerupsReset: (list) => {
       collectibles.sync(list);
       miniPowerups.clear();
@@ -983,17 +960,14 @@ async function start(): Promise<void> {
     lobby.hide();
     welcome.show(nickname, look);
   };
-  lobby.onCustomize = (species) => {
+  lobby.onCustomize = () => {
     // Choosing again (Phase 3.16.1): Ready is withdrawn until the player is back, so the host can't
     // start while someone is still customizing.
     void lobby.unready();
     lobby.hide();
     const me = rooms.me;
     const policy = lobby.policy;
-    if (policy === 'assigned') {
-      // The server will assign the species: either look can be prepared.
-      welcome.edit(loadLooks().looks[species ?? look.species], 'both');
-    } else if (policy === 'team' && me?.team) {
+    if (policy === 'team' && me?.team) {
       // Team modes (Phase 3.16): customize the team species' look (the room shows that one).
       welcome.edit(sanitizeLook(me.look), 'locked');
     } else welcome.edit(look, 'free');
@@ -1580,12 +1554,9 @@ async function start(): Promise<void> {
     }
     // Rounds (Phase 3.15): time left, countdown, warnings, score and place.
     const myTeam = teamNow();
-    // Infection (Phase 3.17): the status (survivors, infected, our role) replaces the team scores.
-    const infectionOn = !!myTeam && rooms.room?.mode === 'infection';
     roundUi.update(
       cpuStart, net.status === 'connected' ? (net.me ?? null) : null, roundScores, net.count,
-      myTeam && !infectionOn && net.teamScores ? { scores: net.teamScores, mine: myTeam } : null,
-      infectionOn && net.infection ? { ...net.infection, mine: myTeam } : null,
+      myTeam && net.teamScores ? { scores: net.teamScores, mine: myTeam } : null,
     );
     // Species abilities (Phase 3.16): team, primary and special with cooldowns; a chime when Q is ready.
     const specialLeft = net.specialLeft(now);
@@ -1599,7 +1570,6 @@ async function start(): Promise<void> {
       primaryLeft: abilityLeft[3] > 0 ? 0 : Math.max(0, controller.tuning.swingCooldown - state.swingTime),
       specialLeft,
       equipment: abilityLeft[3] > 0 ? 'blaster' : net.snow > 0 ? 'snowball' : null,
-      infection: infectionOn,
     } : null);
     const cooling = inGame && specialLeft > 0;
     if (specialWasCooling && !cooling && inGame && !game.down) audio.specialReady();
@@ -1681,8 +1651,7 @@ async function start(): Promise<void> {
       hud.renderScoreboard(
         [...net.roster.values()].map((r) => ({ ...r, swatch: bodySwatch(r.body) })),
         net.you?.id ?? null,
-        infectionOn && net.infection ? [net.infection.survivors, net.infection.infected] : teamNow() ? net.teamScores ?? [0, 0] : null,
-        infectionOn,
+        teamNow() ? net.teamScores ?? [0, 0] : null,
       );
     }
 
@@ -1848,7 +1817,6 @@ async function start(): Promise<void> {
       team: net.team,
       kit: net.kit,
       teamScores: net.teamScores,
-      infection: net.infection,
       specialLeft: net.specialLeft(),
       swingCooldown: controller.tuning.swingCooldown,
       state: { primary: state.primary, special: state.special, specialTime: state.specialTime, swingTime: state.swingTime },
@@ -1912,7 +1880,7 @@ async function start(): Promise<void> {
     },
     minimapPoint: (x: number, y: number) => minimap.fullPointToWorld(x, y),
     radar: () => [...net.radar].map(([id, r]) => ({ id, x: r.x, z: r.z, age: performance.now() / 1000 - r.at })),
-    /** The character policy (Phase 3.16.1) of a mode: choose / team / assigned. */
+    /** The character policy (Phase 3.16.1) of a mode: choose / team. */
     characterPolicy: (id: keyof typeof MODES) => characterPolicy(MODES[id]),
     /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
     lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),

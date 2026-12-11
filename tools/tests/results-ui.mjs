@@ -1,5 +1,5 @@
 // Phase 3.18, part 3 of tools/tests/results.mjs: the results celebration in the real UI (headless
-// Chrome): the podium, the faction victories, a draw, both Infection outcomes, the personal results
+// Chrome): the podium, the faction victories, a draw, the personal results
 // and awards, skipping, reduced motion, phones in both orientations, and the screenshots.
 // Loaded by results.mjs, which passes its helpers (raw clients, assertions) in; run it through that file.
 import { join } from 'node:path';
@@ -272,64 +272,6 @@ export async function run(X) {
   await shot(A, '04-draw.png');
   await leave(tr.cs);
 
-  // =========================================================================================
-  head('UI 3 Infection: survivors, and the infected');
-  const inf = async (win) => {
-    const cs = await startRound({ mode: 'infection', seconds: win === 'aliens' ? 10 : 40, pages: [[A, 'Anna']], raws: 3 });
-    const roles = [await A.evaluate(() => window.koreez.teams().team), ...cs.map((c) => c.role())];
-    if (win === 'zombies') {
-      // Everyone gets infected: the zombie (a page or a raw client) swings at the aliens one by one.
-      const zRaw = cs.find((c) => c.role() === 'zombies');
-      const aliensRaw = cs.filter((c) => c.role() === 'aliens');
-      let n = 0;
-      if (zRaw) {
-        const targets = [...aliensRaw];
-        const aPage = roles[0] === 'aliens';
-        for (const v of targets) {
-          const [x, z] = X.cell(5 + n++);
-          const t0 = Date.now();
-          zRaw.move(x, 0, z, 0); v.move(x, 0, z + 1.3, Math.PI); await sleep(250);
-          zRaw.swing();
-          await waitFor(() => zRaw.since('player:converted', t0).some((e) => e.msg[0] === v.id()), 2500);
-          await sleep(PRIMARIES['zombie-swipe'].cooldownMs + 150);
-        }
-        if (aPage) {
-          const t0 = Date.now();
-          await beside(A, zRaw, 1.3);
-          await sleep(250);
-          zRaw.swing();
-          await waitFor(() => zRaw.since('player:converted', t0).length > 0, 2500);
-        }
-      } else {
-        // The page is the first zombie.
-        for (const v of aliensRaw) {
-          const t0 = Date.now();
-          await beside(A, v);
-          await A.evaluate(() => window.koreez.swing());
-          await waitFor(() => cs[0].since('player:converted', t0).some((e) => e.msg[0] === v.id()) || v.since('player:converted', t0).length > 0, 2500);
-          await sleep(PRIMARIES['zombie-swipe'].cooldownMs + 150);
-        }
-      }
-    }
-    await resultsOn([A], 60000);
-    await waitL(A, () => window.koreez.celebration().active, null, 4000);
-    return { cs, roles };
-  };
-  let ir = await inf('aliens');
-  ce = await CE(A);
-  rd = await RD(A);
-  check('Infection, aliens survive: the surviving aliens are celebrated and counted', ce.kind === 'survivors' && ce.flavor === 'alien' && rd.results.title === 'ALIENS SURVIVED!' && ce.figures.every((q) => q.species === 'alien') && ce.figures.length === rd.results.teams[0].score, JSON.stringify({ k: ce.kind, n: ce.figures.length, teams: rd.results.teams, t: rd.results.title }));
-  await sleep(1200);
-  await shot(A, '05-infection-survivors.png');
-  await leave(ir.cs);
-  ir = await inf('zombies');
-  ce = await CE(A);
-  rd = await RD(A);
-  check('Infection, the town is infected: the infected are celebrated, the first zombie in front, nobody converted shown as a survivor', ce.kind === 'infected' && ce.flavor === 'zombie' && rd.results.title === 'THE TOWN IS INFECTED!' && ce.figures.every((q) => q.species === 'zombie') && /First infected/.test(ce.figures[0].title), JSON.stringify({ k: ce.kind, f: ce.figures.map((q) => [q.name, q.species, q.title]), t: rd.results.title }));
-  check('…the final infection count is shown', rd.results.teams[1].score >= 2 && /conversion/.test(rd.results.sub), JSON.stringify({ t: rd.results.teams, s: rd.results.sub }));
-  await sleep(1200);
-  await shot(A, '06-infection-zombies.png');
-  await leave(ir.cs);
 
   // =========================================================================================
   head('UI 4 a round ended early by the host, resources');

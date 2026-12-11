@@ -6,7 +6,7 @@
 //        [--warmup 8] [--seconds 20] [--viewport 1280x720] [--dpr 1] [--mobile] [--cpu 1] [--out client.json] [--port 3332]
 //
 // Scenarios: idle | walk | sprint | evening | classic | minimap-hidden | minimap-compact | minimap-expanded
-//            | abilities | infection | celebration
+//            | abilities | celebration
 // Output: docs/performance/results/<out> (JSON, one row per run). Warm-up frames are discarded.
 import { launchChrome, openPage, joinRoomUi, pageReady, startServer, makeRoom, walk, until, sleep, bots, save, opts, pct, mean, r2 } from './lib.mjs';
 import { HD5450_MODEL, installGpuModel, setGpuModel, gpuModelState } from './gpu-model.mjs';

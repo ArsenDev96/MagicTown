@@ -81,11 +81,6 @@ export interface MultiplayerHooks {
    * no (our cooldown is corrected already).
    */
   onSpecial?(msg: UsedMessage, mine: boolean): void;
-  /**
-   * Infection (Phase 3.17): player `id` was converted into a zombie by `by` (the server said so,
-   * once per player). `mine`: it is us. The team, look, roster and radar are already updated.
-   */
-  onConverted?(id: PlayerId, by: PlayerId, mine: boolean): void;
   onSpecialRefused?(readyInMs: number): void;
   /**
    * Zombie bots (Phase 3.18.3A): a snapshot of the server's bots (`init`: the full list that came with world:init, which
@@ -191,8 +186,6 @@ export class Multiplayer {
   /** Survival: the match as the server last said (null outside Survival). */
   survival: SurvivalState | null = null;
   specialReadyAt = 0;
-  /** Infection (Phase 3.17): survivors and infected as the server counts them (null in other modes). */
-  infection: { survivors: number; infected: number } | null = null;
   /** Our special-ability use counter (the server ignores repeats). */
   private specialSeq = 0;
   /**
@@ -297,7 +290,6 @@ export class Multiplayer {
       this.specialReadyAt = t + Math.max(0, msg.you.special ?? 0) / 1000;
       this.radar.clear();
       if (Array.isArray(msg.radar)) for (const m of msg.radar) this.noteRadar(m, t);
-      this.setInfection(msg.infection);
       if (msg.bots) this.hooks.onBots?.(msg.bots, true);
       else this.hooks.onBotsReset?.();
       this.setSurvival(msg.survival ?? null, true);
@@ -444,40 +436,6 @@ export class Multiplayer {
       }
       this.hooks.onSpecial?.(m, mine);
     });
-    gated('player:converted', (m) => {
-      this.stats.received++;
-      if (!Array.isArray(m) || m.length < 5) return;
-      const [id, by, wire, survivors, infected] = m;
-      const look = parseLook(wire);
-      if (typeof id !== 'number' || !look) return;
-      this.setInfection([survivors, infected]);
-      const mine = id === this.you?.id;
-      const r = this.roster.get(id);
-      if (r) {
-        r.team = 'zombies';
-        r.body = look.body;
-      }
-      const by2 = this.roster.get(by);
-      if (by2) by2.ko++;
-      this.rosterVersion++;
-      if (mine && this.you) {
-        // Our new role: the zombie's team, look and kit, a fresh special, nothing left of the alien's equipment.
-        this.you.team = 'zombies';
-        this.you.look = wire;
-        this.specialReadyAt = 0;
-        this.abilities.until.fill(0);
-        this.snow = 0;
-        this.radar.clear(); // our opponents are the aliens now
-      } else {
-        this.remotes.convert(id, look); // team, look and label; a stale ping of theirs goes
-        this.radar.delete(id);
-      }
-      this.hooks.onConverted?.(id, by, mine);
-    });
-    gated('infection:count', (m) => {
-      this.stats.received++;
-      this.setInfection(m);
-    });
     gated('radar:ping', (m) => {
       this.stats.received++;
       this.noteRadar(m, now());
@@ -616,7 +574,6 @@ export class Multiplayer {
     this.teamScores = null;
     this.setSurvival(null, true);
     this.specialReadyAt = 0;
-    this.infection = null;
     this.radar.clear();
     this.last.x = NaN; // the next game publishes our position at once
     if (was) {
@@ -637,11 +594,6 @@ export class Multiplayer {
       if (r) { r.ko++; this.rosterVersion++; }
     }
     if (s || prev) this.hooks.onSurvival?.(s, prev, init);
-  }
-
-  private setInfection(c: unknown): void {
-    if (Array.isArray(c) && c.length === 2 && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[0] >= 0 && c[1] >= 0) this.infection = { survivors: c[0], infected: c[1] };
-    else this.infection = null;
   }
 
   /** Keeps a radar ping (validated; never our own). */

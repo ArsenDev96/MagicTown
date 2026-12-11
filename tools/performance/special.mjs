@@ -1,5 +1,5 @@
 // Special scenarios on the rendered page (16 players, one measured page):
-//   J  Infection with repeated conversions near the page (frame cost while characters change species)
+//   (J, Infection conversions, was removed with Infection in Phase 3.19.2)
 //   K  the victory celebration (6 animated characters + confetti) at the end of a round
 //   node tools/performance/special.mjs [--quality low,medium] [--out special.json] [--port 3341]
 import { launchChrome, openPage, joinRoomUi, pageReady, startServer, makeRoom, walk, until, sleep, bots, save, opts } from './lib.mjs';
@@ -15,34 +15,6 @@ const rec = (page, ms) => page.evaluate(async (ms) => { const p = window.__pf; p
 const open = async (quality) => { const p = await openPage(browser, server.url, { quality }); if (EMULATE) { await installGpuModel(p); await setGpuModel(p, EMULATE); } return p; };
 const out = { rows: [], emulated: EMULATE?.name ?? null };
 for (const quality of o.quality.split(',')) {
-  // ---------------- J: Infection conversions
-  {
-    const bs = await makeRoom(server.url, 'infection', o.players - 1, { seconds: 180 });
-    const page = await open(quality);
-    await joinRoomUi(page, bs[0].room.code); await pageReady(page);
-    await until(() => bs.every((b) => b.room?.members.length === o.players), 5000);
-    await bs[0].req('room:start', {});
-    await page.waitForFunction(() => window.koreez.round().state === 'active', null, { timeout: 60000 });
-    await page.evaluate(INSTALL);
-    const z = bs.find((b) => b.role() === 'zombies');
-    const stop = walk(bs.filter((b) => b !== z), { center: [-30, -20] });
-    await page.evaluate(() => { window.koreez.teleport(-26, -18, Math.PI); window.koreez.camera.placeBehind(Math.PI); });
-    await sleep(6000);
-    // control: the same Infection room, nobody converting
-    { const r0 = summarize(await rec(page, 10000)); out.rows.push({ scenario: 'J0 infection, no conversions (control)', quality, players: o.players, ...r0 }); console.log('J0', quality, r0.fps, 'gpu', JSON.stringify(r0.gpuMs)); }
-    // the zombie bot converts one alien every ~1.2 s right next to the page's character for 24 s
-    let conv = 0; const convDone = [];
-    const aliens = bs.filter((b) => b !== z);
-    const t0 = Date.now(); let stopped = false;
-    (async () => { let k = 0; while (!stopped && k < aliens.length) { const a = aliens[k++]; if (a.role() === 'zombies') continue; z.move(-26, 0, -19); a.move(-26, 0, -20.3, Math.PI); await sleep(250); z.swing(); await sleep(900); conv++; } })();
-    const res = await rec(page, 14000);
-    stopped = true; stop();
-    const r = summarize(res);
-    out.rows.push({ scenario: 'J infection conversions (page watches them)', quality, players: o.players, conversionsAttempted: conv, remotesRendered: await page.evaluate(() => window.koreez.net().remotes.length), ...r });
-    console.log('J', quality, r.fps, r.frameMs, 'gpu', JSON.stringify(r.gpuMs), 'longest', r.frameMs.longest);
-    for (const b of bs) b.close();
-    await page.context().close(); await sleep(1500);
-  }
   // ---------------- K: victory celebration
   {
     const bs = await makeRoom(server.url, 'free-for-all', o.players - 1, { seconds: 20 });

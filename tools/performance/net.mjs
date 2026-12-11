@@ -61,23 +61,6 @@ async function bandwidth() {
   await sleep(2500); // (counts include everything since the connection opened)
   res['reconnection (what the returning client receives in 2.5 s)'] = { byEvent: Object.fromEntries([...back.counts].map(([k, v]) => [k, { count: v, bytes: back.bytes.get(k) }])) };
   for (const c of [...bots]) c.close();
-  // -- Infection conversions (16 players): bytes caused by 15 conversions
-  const ic = await makeRoom(server.url, 'infection', 16, { seconds: 180 });
-  await startRound(ic);
-  const z = ic.find((c) => c.role() === 'zombies'), aliens = ic.filter((c) => c !== z);
-  clearCounts(ic); const c0 = Date.now(); let done = 0;
-  for (const a of aliens) {
-    z.move(70, 70 + done, 0); a.move(70, 71.3 + done, Math.PI);
-    await sleep(250);
-    let got = false; const id = a.init.you.id; const h = (m) => { if (m[0] === id) got = true; }; z.s.on('player:converted', h);
-    z.swing(); await until(() => got, 2000); z.s.off('player:converted', h); if (got) done++;
-    await sleep(500);
-    if (done >= 8) break;
-  }
-  const ct = netTotals(ic, (Date.now() - c0) / 1000);
-  res['infection: 8 conversions'] = { converted: done, byEvent: Object.fromEntries(Object.entries(ct.receivedPerClient.byEvent).filter(([k]) => /convert|infection|room:state|world/.test(k)).map(([k, v]) => [k, { count: r2(v.perClientPerSec * ct.seconds), avgBytes: v.avgBytes }])) };
-  console.log('infection conversions', JSON.stringify(res['infection: 8 conversions']));
-  for (const c of [...bots]) c.close();
   server.stop();
   out.bandwidth = res;
 }

@@ -1,10 +1,13 @@
 # Survival (Phase 3.19.1): cooperative mode, MVP
 
+> Phase 3.19.2: Survival **replaced** Infection. The game has three modes: Free-for-All, Aliens vs. Zombies and Survival (the third
+> card, where Infection used to be). Infection is no longer playable and the server refuses requests for it.
+
 Everyone in the room is an alien. The zombies are computer-controlled (the Phase 3.18.3A bots). Each wave the players collect energy
 cells scattered over the ground of the town without being tagged. Five waves, then victory. Play alone or with up to 16 friends.
 
 This is an MVP: it is complete (lobby → countdown → waves → intermissions → results, rematch, reconnect) and meant to be played and
-judged, not final. Nothing here changed the other three modes.
+judged, not final. Nothing here changed the other two modes (Free-for-All, Aliens vs. Zombies).
 
 ## Play it locally
 
@@ -45,7 +48,7 @@ Lobby → Countdown (3 s) → Wave 1 → cells collected → Intermission (10 s)
   when the wave is done."), cannot collect cells, and come back at the next intermission as long as a teammate survived.
   When every player is eliminated the match is a **defeat**. Finishing wave 5 is a **victory**.
 - **Power-ups** are on (speed, jump, shield only). A shield makes you untouchable for its duration.
-- Late joining is off (like Aliens vs. Zombies and Infection). A dropped page returns to its place and state within 30 s.
+- Late joining is off (like Aliens vs. Zombies). A dropped page returns to its place and state within 30 s.
 
 ## Balancing: one file
 

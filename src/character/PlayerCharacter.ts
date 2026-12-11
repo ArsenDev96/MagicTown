@@ -231,7 +231,7 @@ const K_SWIPE_HOP = [0, 0, 0.32, 0.04, 0.5, -0.02, 0.7, 0, 1, 0];
 // STOMP.impactMs (the ring starts there) and a big squash that recovers with a wobble.
 const STOMP_LAND = STOMP.impactMs / 1000;
 const STOMP_TIME = STOMP_LAND + 0.45;
-// Infection (Phase 3.17): the character squashes small and pops back in its new species.
+// Species change pop (made for Phase 3.17's Infection; kept for reuse): the character squashes small and pops back in its new species.
 const CONVERT_TIME = 0.45;
 const K_CONVERT = [0, 1, 0.25, 0.62, 0.5, 1.22, 0.75, 0.96, 1, 1];
 // Teleport: the character pops back in at the destination (scale and a spin).
@@ -382,7 +382,7 @@ export class PlayerCharacter implements CharacterView {
   private nextBlink = 2.5;
   /** Seconds since the latest blink started. */
   private blinkAge = 1e3;
-  /** Seconds since an Infection conversion started (CONVERT_TIME and more: none running). */
+  /** Seconds since a species-change pop started (CONVERT_TIME and more: none running). */
   private convertAge = 1e3;
   /** A celebration gesture being played (Phase 3.18): its id, seconds since it started, whether it repeats. */
   private gesture: GestureId | null = null;
@@ -671,7 +671,7 @@ export class PlayerCharacter implements CharacterView {
     setTeamMarker(this.teamMarker, team);
   }
 
-  /** Infection (Phase 3.17): plays the short squash-and-pop of a conversion (the species is swapped by setAppearance). */
+  /** Plays the short squash-and-pop of a species change (the species is swapped by setAppearance; made for Infection, no current mode calls it). */
   convertPop(): void {
     this.convertAge = 0;
   }
