@@ -25,6 +25,7 @@
  *                    room:error     RoomError          a room request without an acknowledgement failed (Phase 3.14)
  *                    ability:used   UsedMessage        someone used their special ability (Phase 3.16, to everyone, user included)
  *                    ability:ready  number             ms until your special is ready, after a refused request (Phase 3.16)
+ *                    bots:state     BotsMessage        zombie bots' changed positions (Phase 3.18.3A; world:init carries all of them)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
@@ -134,6 +135,8 @@ import type { LookWire } from './cosmetics.ts';
 import type { TeamId } from './modes.ts';
 import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
 import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoice } from './rooms.ts';
+
+import type { BotsMessage } from './bots.ts';
 
 export type PlayerId = number;
 
@@ -283,6 +286,8 @@ export interface WorldInit {
   radar?: RadarMessage[];
   /** Infection (Phase 3.17): survivors and infected so far; missing in other modes. */
   infection?: InfectionCount;
+  /** Zombie bots (Phase 3.18.3A): every bot in this world right now (a full snapshot, see BotsMessage); missing without bots. */
+  bots?: BotsMessage;
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -337,6 +342,8 @@ export interface ServerToClientEvents {
   'radar:ping': (msg: RadarMessage) => void;
   'player:converted': (msg: ConvertedMessage) => void;
   'infection:count': (msg: InfectionCount) => void;
+  /** Zombie bots (Phase 3.18.3A): what changed since the last snapshot (about 10 per second while any bot moves), or every bot. */
+  'bots:state': (msg: BotsMessage) => void;
 }
 
 export interface ClientToServerEvents {

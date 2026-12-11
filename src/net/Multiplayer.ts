@@ -2,6 +2,7 @@ import { io, type Socket } from 'socket.io-client';
 import { RESPAWN_POINTS } from '../../shared/respawn-points';
 import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
+import type { BotsMessage } from '../../shared/bots.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -85,6 +86,12 @@ export interface MultiplayerHooks {
    */
   onConverted?(id: PlayerId, by: PlayerId, mine: boolean): void;
   onSpecialRefused?(readyInMs: number): void;
+  /**
+   * Zombie bots (Phase 3.18.3A): a snapshot of the server's bots (`init`: the full list that came with world:init, which
+   * replaces whatever was shown), and the end of the world they belonged to. Never held back while the town loads.
+   */
+  onBots?(msg: BotsMessage, init: boolean): void;
+  onBotsReset?(): void;
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -280,6 +287,8 @@ export class Multiplayer {
       this.radar.clear();
       if (Array.isArray(msg.radar)) for (const m of msg.radar) this.noteRadar(m, t);
       this.setInfection(msg.infection);
+      if (msg.bots) this.hooks.onBots?.(msg.bots, true);
+      else this.hooks.onBotsReset?.();
       this.hooks.onWelcome(msg.you, !this.joined);
       this.joined = true;
       this.force = true; // publish our real position right away
@@ -468,6 +477,12 @@ export class Multiplayer {
       this.count = n;
       this.setStatus(this.status);
     });
+    // Zombie bots (Phase 3.18.3A): the stream is not held back with the game world's events (it would pile up while the
+    // town loads); the page keeps only the newest numbered snapshot, and world:init (above) carries every bot.
+    socket.on('bots:state', (m) => {
+      this.stats.received++;
+      this.hooks.onBots?.(m, false);
+    });
     socket.on('connect', () => this.hooks.onLink?.(true));
     socket.on('disconnect', (reason) => {
       this.held.length = 0; // stale: the new connection starts with its own world:init
@@ -484,6 +499,7 @@ export class Multiplayer {
         this.rosterVersion++;
         this.powerups.clear();
         this.hooks.onPowerupsReset([]);
+        this.hooks.onBotsReset?.();
       }, CLEAR_AFTER_MS);
       // Server-initiated disconnects are not retried automatically by Socket.IO. The usual cause is
       // another tab using our session key (a duplicated tab copies sessionStorage): take a new one.
@@ -562,6 +578,7 @@ export class Multiplayer {
    */
   leaveWorld(): void {
     this.held.length = 0; // held messages belonged to the world we are leaving
+    this.hooks.onBotsReset?.();
     window.clearTimeout(this.clearTimer);
     const was = this.joined;
     this.joined = false;

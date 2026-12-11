@@ -1018,6 +1018,23 @@ export class Lobby {
     console.log(`[room ${room.code}] ${text}`);
   }
 
+  /** Whether a room member holds this id (asked on every new id; rooms are few and small). */
+  idInUse(id: number): boolean {
+    for (const r of this.rooms.values()) for (const m of r.members) if (m.id === id) return true;
+    return false;
+  }
+
+  /** Development report of every room's bots (Phase 3.18.3A): GET /__bots, only with DEV_BOTS on. */
+  botReport(): { room: string; round: number | null; players: number; bots: number; active: number; running: boolean; states: Record<string, number>; stats: unknown }[] {
+    const out = [];
+    for (const r of this.rooms.values()) {
+      const b = r.world?.bots;
+      if (!b) continue;
+      out.push({ room: r.code, round: r.round?.id ?? null, players: r.world?.size ?? 0, bots: b.size, active: b.active, running: b.running, states: b.stateCounts(), stats: b.stats });
+    }
+    return out;
+  }
+
   /** Totals for logs and tests: rooms, members, players in worlds, rounds running and pending timers. */
   stats(): { rooms: number; members: number; playing: number; rounds: number; timers: number } {
     let members = 0, playing = 0, rounds = 0, timers = 0;

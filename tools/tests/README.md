@@ -651,3 +651,13 @@ are recorded in the main README. The tools that did survive are `tools/benchmark
 - Bugs found by the new suite and fixed: the stage kept its last confetti in the bounded pool after closing; test setup mistakes (a wrong rematch event name, a draw round too short for two knockouts, a variable used inside `waitForFunction`).
 - Regression runs for this phase (production build): results 115/115, infection 191/191, team-mode 153/153 (after the three updated checks), rounds 149/149, mobile 144/144, audio 72/72, species 34/34. `tsc` (client and server) and the production build are clean. First-pass failures were: the three obsolete host-ended assertions above, and the audio suite run against a server without power-ups (it needs `MAX_POWERUPS=46`; 72/72 on the right server). Not re-run: lobby, ffa-species and minimap (unaffected by this phase), and the previously documented snowball timing issue and `snowmen`/`atmosphere` failures, which are unchanged.
 - **Manual review:** play a Free-for-All round with 2+ browsers (`node tools/mp-bots.mjs` helps) and let the timer run out: podium, confetti, award chimes, then the details; try Skip, Esc, reduced motion (OS setting), a phone in both orientations, an Aliens vs. Zombies round and an Infection round of each outcome, and End round from the pause menu (no celebration).
+
+## Bots (Phase 3.18.3A)
+
+- `node --disable-warning=ExperimentalWarning tools/tests/bots-nav.mjs [--quick]`: navigation grid, A*, spawning,
+  wandering, separation, pursuit and tagging, going around a wall, recovery, cleanup. No server or browser needed.
+- `tools/tests/bots.mjs <url> [--protocol-only] [--shots DIR] [--plain <normalServerUrl>]`: needs
+  `PORT=3350 SOLO_TESTING=1 DEV_BOTS=8 MAX_POWERUPS=0 RESERVATION_MS=2500 ROOM_CLEANUP_MS=4000 node server/index.ts`.
+  `--plain` points at a second server started without `DEV_BOTS` to check that it sends no bots.
+- `tools/tests/bots-multi.mjs <url>`: two real Chrome pages and a raw host in one room with the server's bots (start the server with
+  `DEV_BOTS=20`): same bots and places on both pages, smooth walking, reload and late join without duplicates, bots gone after the round ends.

@@ -308,6 +308,7 @@ head('8 final rankings');
   const rows = st.map((s) => `${s.name}:${s.score}:${s.rank}`).join(' ');
   check('ranked by knockouts: Ari 1st, Cat 2nd, Bea and Dan share 3rd', rows === 'Ari:2:1 Cat:1:2 Bea:0:3 Dan:0:3', rows);
   check('the same ranking as the shared rule', JSON.stringify(rankByScore(st.map((s) => ({ name: s.name, score: s.score }))).map((s) => s.rank)) === JSON.stringify(st.map((s) => s.rank)));
+  for (const c of [B, C, D]) await c.state('results', 1500); // the host's page is told first; the others a moment later
   check('every page gets the same standings', [B, C, D].every((c) => JSON.stringify(c.round().standings.map((s) => [s.name, s.score, s.rank])) === JSON.stringify(st.map((s) => [s.name, s.score, s.rank]))));
   for (const c of [A, B, C, D]) c.close();
 }
@@ -335,6 +336,7 @@ head('9/10/11 shared first place, unlimited, early host ending');
   check('marked as ended by the host', rr.outcome === 'host-ended');
   const rows = rr.standings.map((s) => `${s.name}:${s.score}:${s.rank}`).join(' ');
   check('Ivy and Jo share first place, Kit 3rd', rows === 'Ivy:1:1 Jo:1:1 Kit:0:3', rows);
+  for (const c of [B, C]) await c.state('results', 1500); // the host saw the results first; the others get them 0-1 ms later
   check('everyone sees the same', [B, C].every((c) => c.round()?.state === 'results' && c.round().standings.map((s) => s.rank).join() === '1,1,3'));
   for (const c of [A, B, C]) c.close();
   // A timed round ended early: also host-ended, with time still on the clock.
@@ -507,6 +509,7 @@ head('3b slow-loading pages');
   await sleep(1000);
   check('the countdown waits for a page that is still loading', S.round().state === 'loading' && S.round().waitingFor === 1);
   check(`but not forever: it begins after ${ROUND_LOAD_TIMEOUT_MS / 1000} s`, (await S.state('countdown', ROUND_LOAD_TIMEOUT_MS + 3000)) && Date.now() - t0 >= ROUND_LOAD_TIMEOUT_MS, `${Date.now() - t0} ms`);
+  await T.state('countdown', 1500); // the host and the slow page are sent the same state a moment apart
   check('the slow page is in the same round when it catches up', T.round()?.state === 'countdown' && T.inits === 1);
   await S.req('room:end');
   S.close();

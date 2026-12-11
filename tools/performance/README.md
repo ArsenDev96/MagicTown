@@ -30,3 +30,15 @@ Do not run them next to builds, test suites or other heavy work: they measure th
 Options are listed at the top of each script. `save()` accepts sub-folders: Phase 3.18.2A results are in `docs/performance/results/phase-3.18.2a/` (`before/`, `after/`). Output files are described in the audit's section 12.
 
 Phase 3.18.2B: results are in `docs/performance/results/phase-3.18.2b/` (`before/`, `after/`, `summary.json`). `PERF_APP_ROOT=<folder>` makes the scripts serve another checkout's server and `dist/` (the "before" numbers come from a build of `b78f17e` made from `git archive`). `auto-pressure.mjs --sessions real` runs the weak-GPU session on the machine's real GPU with no emulation. Run these one at a time in the foreground: overlapping runs contaminate each other.
+
+## Phase 3.18.3A — bots
+
+`node tools/performance/bots.mjs [--out phase-3.18.3a/bots.json] [--pops 0,4,8,16,24,32] [--seconds 40] [--crowdSeconds 25] [--only real|crowd]`
+
+- `real`: a server with `DEV_BOTS=N` and a playing page on Auto graphics (10 s settle, then 40 s): frame percentiles,
+  canvas and tier, draw calls, JS heap, WebSocket bytes (bot traffic counted separately), server CPU and event-loop
+  delay, bot tick and A* time (from `/__bots`).
+- `crowd`: no server bots; N made-up zombies are kept in view through `koreez.botsApply` at Low graphics (25 s) to find
+  the draw-call limit.
+
+Run them one at a time and do not rebuild `dist/` meanwhile. Results: `docs/performance/results/phase-3.18.3a/`.

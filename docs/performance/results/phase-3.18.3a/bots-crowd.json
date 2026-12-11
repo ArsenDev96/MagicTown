@@ -1,0 +1,499 @@
+{
+  "when": "2026-12-11T10:54:11.922Z",
+  "note": "Phase 3.18.3A. real = the server's bots vs a playing page (Auto graphics); crowd = N zombies in view, Low graphics.",
+  "real": [],
+  "crowd": [
+    {
+      "kind": "crowd",
+      "bots": 0,
+      "seconds": 25,
+      "client": {
+        "fpsMean": 60,
+        "fpsMin": 59,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 16.8,
+          "max": 16.9,
+          "over33": 0,
+          "over50": 0,
+          "frames": 1500
+        },
+        "canvas": "960x540",
+        "scale": 0.75,
+        "features": "low",
+        "tier": null,
+        "drawCalls": {
+          "mean": 103,
+          "max": 103
+        },
+        "triangles": {
+          "mean": 69057
+        },
+        "jsHeapMB": {
+          "start": 82.57,
+          "end": 61.17
+        },
+        "crowd": {
+          "animated": 0,
+          "culled": 0,
+          "snapshots": 0,
+          "ignored": 0,
+          "count": 0
+        },
+        "tiersSeen": [
+          "960x540 low "
+        ]
+      },
+      "network": {
+        "bytesPerSecond": 0,
+        "messagesPerSecond": 0.12,
+        "botBytesPerSecond": 0,
+        "botMessagesPerSecond": 0,
+        "botBytesPerMessage": 0
+      },
+      "server": {
+        "process": {
+          "seconds": 24,
+          "cpuPctOfOneCore": {
+            "mean": 0.13,
+            "p95": 0,
+            "max": 3.09
+          },
+          "eventLoopUtilization": {
+            "mean": 0,
+            "max": 0.01
+          },
+          "eventLoopDelayMs": {
+            "p50": 15.59,
+            "p95": 17.22,
+            "p99": 36.8,
+            "worstSampleP99": 36.8,
+            "max": 47.84
+          },
+          "rssMB": {
+            "start": 64.14,
+            "end": 64.36,
+            "max": 64.36
+          },
+          "heapUsedMB": {
+            "start": 13.98,
+            "end": 14.2,
+            "max": 14.2
+          }
+        },
+        "bots": null
+      }
+    },
+    {
+      "kind": "crowd",
+      "bots": 4,
+      "seconds": 25,
+      "client": {
+        "fpsMean": 58.84,
+        "fpsMin": 54,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 33.4,
+          "max": 50,
+          "over33": 3,
+          "over50": 0,
+          "frames": 1472
+        },
+        "canvas": "960x540",
+        "scale": 0.75,
+        "features": "low",
+        "tier": null,
+        "drawCalls": {
+          "mean": 175,
+          "max": 175
+        },
+        "triangles": {
+          "mean": 126649
+        },
+        "jsHeapMB": {
+          "start": 73.85,
+          "end": 62.9
+        },
+        "crowd": {
+          "animated": 4,
+          "culled": 0,
+          "snapshots": 309,
+          "ignored": 0,
+          "count": 4
+        },
+        "tiersSeen": [
+          "960x540 low "
+        ]
+      },
+      "network": {
+        "bytesPerSecond": 0,
+        "messagesPerSecond": 0.12,
+        "botBytesPerSecond": 0,
+        "botMessagesPerSecond": 0,
+        "botBytesPerMessage": 0
+      },
+      "server": {
+        "process": {
+          "seconds": 25,
+          "cpuPctOfOneCore": {
+            "mean": 0.19,
+            "p95": 1.6,
+            "max": 3.16
+          },
+          "eventLoopUtilization": {
+            "mean": 0,
+            "max": 0.03
+          },
+          "eventLoopDelayMs": {
+            "p50": 15.77,
+            "p95": 42.63,
+            "p99": 161.74,
+            "worstSampleP99": 161.74,
+            "max": 161.74
+          },
+          "rssMB": {
+            "start": 75.29,
+            "end": 64.72,
+            "max": 75.29
+          },
+          "heapUsedMB": {
+            "start": 15.1,
+            "end": 14.07,
+            "max": 15.14
+          }
+        },
+        "bots": null
+      }
+    },
+    {
+      "kind": "crowd",
+      "bots": 8,
+      "seconds": 25,
+      "client": {
+        "fpsMean": 58.44,
+        "fpsMin": 53,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 16.8,
+          "p99": 33.3,
+          "max": 33.5,
+          "over33": 1,
+          "over50": 0,
+          "frames": 1462
+        },
+        "canvas": "960x540",
+        "scale": 0.75,
+        "features": "low",
+        "tier": null,
+        "drawCalls": {
+          "mean": 247,
+          "max": 247
+        },
+        "triangles": {
+          "mean": 184241
+        },
+        "jsHeapMB": {
+          "start": 59.88,
+          "end": 64.62
+        },
+        "crowd": {
+          "animated": 8,
+          "culled": 0,
+          "snapshots": 309,
+          "ignored": 0,
+          "count": 8
+        },
+        "tiersSeen": [
+          "960x540 low "
+        ]
+      },
+      "network": {
+        "bytesPerSecond": 0,
+        "messagesPerSecond": 0.12,
+        "botBytesPerSecond": 0,
+        "botMessagesPerSecond": 0,
+        "botBytesPerMessage": 0
+      },
+      "server": {
+        "process": {
+          "seconds": 25,
+          "cpuPctOfOneCore": {
+            "mean": 0.06,
+            "p95": 0,
+            "max": 1.6
+          },
+          "eventLoopUtilization": {
+            "mean": 0,
+            "max": 0
+          },
+          "eventLoopDelayMs": {
+            "p50": 15.88,
+            "p95": 43.91,
+            "p99": 78.71,
+            "worstSampleP99": 78.71,
+            "max": 78.97
+          },
+          "rssMB": {
+            "start": 64.32,
+            "end": 64.52,
+            "max": 64.52
+          },
+          "heapUsedMB": {
+            "start": 13.98,
+            "end": 14.2,
+            "max": 14.2
+          }
+        },
+        "bots": null
+      }
+    },
+    {
+      "kind": "crowd",
+      "bots": 16,
+      "seconds": 25,
+      "client": {
+        "fpsMean": 52.4,
+        "fpsMin": 49,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.5,
+          "max": 33.7,
+          "over33": 15,
+          "over50": 0,
+          "frames": 1312
+        },
+        "canvas": "960x540",
+        "scale": 0.75,
+        "features": "low",
+        "tier": null,
+        "drawCalls": {
+          "mean": 391,
+          "max": 391
+        },
+        "triangles": {
+          "mean": 299425
+        },
+        "jsHeapMB": {
+          "start": 73.69,
+          "end": 72.96
+        },
+        "crowd": {
+          "animated": 16,
+          "culled": 0,
+          "snapshots": 309,
+          "ignored": 0,
+          "count": 16
+        },
+        "tiersSeen": [
+          "960x540 low "
+        ]
+      },
+      "network": {
+        "bytesPerSecond": 0,
+        "messagesPerSecond": 0.12,
+        "botBytesPerSecond": 0,
+        "botMessagesPerSecond": 0,
+        "botBytesPerMessage": 0
+      },
+      "server": {
+        "process": {
+          "seconds": 25,
+          "cpuPctOfOneCore": {
+            "mean": 0.06,
+            "p95": 0,
+            "max": 1.58
+          },
+          "eventLoopUtilization": {
+            "mean": 0,
+            "max": 0.01
+          },
+          "eventLoopDelayMs": {
+            "p50": 15.56,
+            "p95": 19.14,
+            "p99": 54.89,
+            "worstSampleP99": 54.89,
+            "max": 58.29
+          },
+          "rssMB": {
+            "start": 64.64,
+            "end": 64.83,
+            "max": 64.83
+          },
+          "heapUsedMB": {
+            "start": 13.98,
+            "end": 14.2,
+            "max": 14.2
+          }
+        },
+        "bots": null
+      }
+    },
+    {
+      "kind": "crowd",
+      "bots": 24,
+      "seconds": 25,
+      "client": {
+        "fpsMean": 45.36,
+        "fpsMin": 40,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.5,
+          "max": 34.2,
+          "over33": 15,
+          "over50": 0,
+          "frames": 1134
+        },
+        "canvas": "960x540",
+        "scale": 0.75,
+        "features": "low",
+        "tier": null,
+        "drawCalls": {
+          "mean": 535,
+          "max": 535
+        },
+        "triangles": {
+          "mean": 414609
+        },
+        "jsHeapMB": {
+          "start": 110.14,
+          "end": 120.16
+        },
+        "crowd": {
+          "animated": 24,
+          "culled": 0,
+          "snapshots": 309,
+          "ignored": 0,
+          "count": 24
+        },
+        "tiersSeen": [
+          "960x540 low "
+        ]
+      },
+      "network": {
+        "bytesPerSecond": 0,
+        "messagesPerSecond": 0.12,
+        "botBytesPerSecond": 0,
+        "botMessagesPerSecond": 0,
+        "botBytesPerMessage": 0
+      },
+      "server": {
+        "process": {
+          "seconds": 25,
+          "cpuPctOfOneCore": {
+            "mean": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "eventLoopUtilization": {
+            "mean": 0,
+            "max": 0.01
+          },
+          "eventLoopDelayMs": {
+            "p50": 15.59,
+            "p95": 32.39,
+            "p99": 66.81,
+            "worstSampleP99": 66.81,
+            "max": 66.81
+          },
+          "rssMB": {
+            "start": 64.27,
+            "end": 64.48,
+            "max": 64.48
+          },
+          "heapUsedMB": {
+            "start": 13.94,
+            "end": 14.17,
+            "max": 14.17
+          }
+        },
+        "bots": null
+      }
+    },
+    {
+      "kind": "crowd",
+      "bots": 32,
+      "seconds": 25,
+      "client": {
+        "fpsMean": 42.08,
+        "fpsMin": 39,
+        "frameMs": {
+          "p50": 16.7,
+          "p95": 33.4,
+          "p99": 33.4,
+          "max": 33.5,
+          "over33": 7,
+          "over50": 0,
+          "frames": 1052
+        },
+        "canvas": "960x540",
+        "scale": 0.75,
+        "features": "low",
+        "tier": null,
+        "drawCalls": {
+          "mean": 669,
+          "max": 669
+        },
+        "triangles": {
+          "mean": 511921
+        },
+        "jsHeapMB": {
+          "start": 71.61,
+          "end": 77.77
+        },
+        "crowd": {
+          "animated": 32,
+          "culled": 0,
+          "snapshots": 309,
+          "ignored": 0,
+          "count": 32
+        },
+        "tiersSeen": [
+          "960x540 low "
+        ]
+      },
+      "network": {
+        "bytesPerSecond": 0,
+        "messagesPerSecond": 0.12,
+        "botBytesPerSecond": 0,
+        "botMessagesPerSecond": 0,
+        "botBytesPerMessage": 0
+      },
+      "server": {
+        "process": {
+          "seconds": 25,
+          "cpuPctOfOneCore": {
+            "mean": 0.25,
+            "p95": 0,
+            "max": 6.29
+          },
+          "eventLoopUtilization": {
+            "mean": 0,
+            "max": 0.02
+          },
+          "eventLoopDelayMs": {
+            "p50": 15.49,
+            "p95": 22.23,
+            "p99": 47.71,
+            "worstSampleP99": 47.71,
+            "max": 98.04
+          },
+          "rssMB": {
+            "start": 65.58,
+            "end": 64.55,
+            "max": 65.59
+          },
+          "heapUsedMB": {
+            "start": 13.95,
+            "end": 14.07,
+            "max": 14.07
+          }
+        },
+        "bots": null
+      }
+    }
+  ]
+}

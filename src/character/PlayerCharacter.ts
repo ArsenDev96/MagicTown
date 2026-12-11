@@ -628,6 +628,14 @@ export class PlayerCharacter implements CharacterView {
     this.setAppearance({ ...this.look, body: id });
   }
 
+  /**
+   * Shows or hides what the character wears (hair, jacket, hats...): a crowd far from the camera hides it, saving a handful
+   * of draw calls per character (Phase 3.18.3A). Anything put on later is shown again.
+   */
+  setAccessoriesVisible(visible: boolean): void {
+    for (const meshes of this.worn.values()) for (const m of meshes) m.visible = visible;
+  }
+
   /** The appearance shown now (a copy). */
   get appearance(): Look {
     return { ...this.look };

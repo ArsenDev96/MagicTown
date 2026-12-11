@@ -41,6 +41,8 @@ import { StarBursts } from './fx/StarBursts';
 import { SpeciesFx } from './fx/SpeciesFx';
 import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
 import { Multiplayer } from './net/Multiplayer';
+import { BotCrowd } from './net/BotCrowd';
+import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
 import { MODES } from '../shared/modes.ts';
@@ -349,7 +351,10 @@ async function start(): Promise<void> {
   const miniSources: MapSources = {
     self: null,
     myTeam: null,
-    forEachPlayer: (visit) => remotes.forEachMarker(visit),
+    forEachPlayer: (visit) => {
+      remotes.forEachMarker(visit);
+      bots.forEachMarker((id, x, z, yaw) => visit(id, x, z, yaw, 'zombies', false));
+    },
     radar: new Map(),
     powerups: miniPowerups,
     now: 0,
@@ -546,6 +551,8 @@ async function start(): Promise<void> {
 
   // Multiplayer: optional. Without a server the status shows "Offline" and everything else works.
   const remotes = new RemotePlayers(scene, stubGround, stubCollision, document.getElementById('labels')!); // the town's ground comes with buildWorld
+  // Zombie bots (Phase 3.18.3A): drawn from the server's snapshots; none in the normal game.
+  const bots = new BotCrowd(scene, stubGround);
   let scoreVersion = -1;
   let scoreboardShown = false;
   let scoreboardVersion = -1;
@@ -559,6 +566,11 @@ async function start(): Promise<void> {
     if (!s || s.down) return;
     if (primary === 'energy-pulse') speciesFx.pulse(s.position.x, s.position.y, s.position.z, s.yaw);
     else if (primary === 'zombie-swipe') speciesFx.swipe(s.position.x, s.position.y, s.position.z, s.yaw);
+  };
+  // A bot's swipe: the zombie swipe's sound, and its effect at the moment of impact (as for a zombie player).
+  bots.onSwipe = (_id, s) => {
+    audio.remoteSwing(() => s.position, false, 'zombie-swipe');
+    later(PRIMARIES['zombie-swipe'].impactMs / 1000, () => primaryFx('zombie-swipe', s));
   };
   // Power-ups (Phase 3.5): collectibles in the town and the local player's ability effects.
   const collectibles = new Collectibles(scene);
@@ -661,7 +673,7 @@ async function start(): Promise<void> {
     }
   });
   const releaseIn = (elapsedMs: number) => SNOWBALLS.releaseMs / 1000 - elapsedMs / 1000;
-  const nameOf = (id: number) => isolate(net.roster.get(id)?.name ?? 'Someone');
+  const nameOf = (id: number) => (isBotId(id) ? 'A zombie' : isolate(net.roster.get(id)?.name ?? 'Someone'));
   let wasConnected = false;
   const net: Multiplayer = new Multiplayer(state, remotes, {
     onLink: (connected, error) => lobby.setLink(connected ? 'connected' : error ? 'offline' : 'connecting', error),
@@ -722,6 +734,12 @@ async function start(): Promise<void> {
       audio.remoteSwing(() => remotes.positionOf(id), blaster, primary);
       if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, remotes.stateOf(id)));
     },
+    // Zombie bots (Phase 3.18.3A): the world:init list replaces what is shown; later snapshots update it.
+    onBots: (msg, init) => {
+      if (init) bots.clear();
+      bots.apply(msg, performance.now() / 1000);
+    },
+    onBotsReset: () => bots.clear(),
     // Special abilities (Phase 3.16): effects and sounds for everyone; ours also moves or animates us.
     onSpecial: (m, mine) => onSpecialUsed(m, mine),
     onSpecialRefused: (ms) => {
@@ -1128,7 +1146,10 @@ async function start(): Promise<void> {
 
   // --- The town: loaded in the background, built when it arrives (Phase 3.18.2B) ----------------------
   const localAudio = { id: -1, character, state };
-  const remoteAudio = (visit: Parameters<typeof remotes.forEachCharacter>[0]) => remotes.forEachCharacter(visit);
+  const remoteAudio = (visit: Parameters<typeof remotes.forEachCharacter>[0]) => {
+    remotes.forEachCharacter(visit);
+    bots.forEachCharacter(visit); // zombie bots: the same footsteps as any zombie
+  };
   let audioBroken = false;
 
   /** What is waiting for the town: offline exploration, a quick-play entry. (A running round is read from the room.) */
@@ -1234,6 +1255,7 @@ async function start(): Promise<void> {
     };
     audio.setWorld({ surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
     remotes.setWorld(town.heightfield, town.collision, town.ceiling);
+    bots.setGround(town.heightfield);
     flames.obstacles = town.collision; // the flame stops at walls (Phase 3.6.1)
     christmas = new ChristmasTown(town);
     christmas.snowmen.onSound = (kind, x, y, z, variant) => audio.snowman(kind, x, y, z, variant);
@@ -1447,6 +1469,7 @@ async function start(): Promise<void> {
     flames.range = net.flameRange;
     flames.follow(localFlame, character, state, dt, true);
     remotes.update(dt, now);
+    bots.update(dt, now, camera);
     // Sounds (Phase 3.11): footsteps, jumps, landings, power-ups running out, moving sources,
     // ambience one-shots. Heard from the character, panned as the camera looks.
     if (!audioBroken) {
@@ -1762,6 +1785,12 @@ async function start(): Promise<void> {
     tuning: controller.tuning,
     ceilingAt: (x: number, z: number) => town.ceiling.nearest(x, z),
     camera: follow,
+    /** Phase 3.18.3A: the zombie bots as drawn (empty without bots), and the crowd's counters. */
+    bots: () => bots.describe(),
+    botStats: () => ({ ...bots.stats, count: bots.size }),
+    /** Development and benchmarks: shows a made-up snapshot (a crowd in view) or forgets every bot; the server is not involved. */
+    botsApply: (msg: Parameters<typeof bots.apply>[0]) => bots.apply(msg, performance.now() / 1000),
+    botsClear: () => bots.clear(),
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),
     netDrop: () => net.simulateDrop(),
     swing: () => controller.requestSwing(),

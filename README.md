@@ -5411,3 +5411,10 @@ The page now opens and plays faster; gameplay, networking, the town and the char
 - **Audio** synthesis is prioritized (interface, footsteps and core abilities first; victory and rare sounds in idle time) and sliced. The audit's "1.4 s synchronous" was mostly audio-thread time; the main thread needs about 250 ms in slices under 6 ms.
 - **Tools:** `node tools/performance/startup.mjs`, `cache.mjs`, `bundle.mjs`, `audio-init.mjs` (see `tools/performance/README.md`).
 - Known pre-existing test failures are unchanged (`display.mjs`, `mobile.mjs` one check, `results.mjs` UI part 2).
+
+## Phase 3.18.3A — zombie bot foundation
+
+Server-authoritative zombie bots on a shared walkable grid, in preparation for Survival mode. Not used by any mode yet;
+developers can try them with `SOLO_TESTING=1 DEV_BOTS=8 node server/index.ts`. See `docs/BOTS.md` for the architecture,
+navigation, measurements (up to 16 visible zombies is the conservative starting population on the weak office GPU) and
+limits.

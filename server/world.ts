@@ -85,6 +85,8 @@ import { AREA_CELL, DISTANCE_BURST, EMPTY_STATS, MOVE_JUMP, MOVE_SPEED_CAP, type
 import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
+import { BOT_TUNING } from '../shared/bots.ts';
+import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents>;
 export type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
@@ -97,6 +99,10 @@ export interface WorldConfig {
   onlyKinds: readonly CollectibleKind[];
   /** Flame Blaster tagging reach (FLAME_RANGE), sent to clients so the visible flame matches. */
   flameRange: number;
+  /** Development and tests (DEV_BOTS, only with solo testing): zombie bots in every round's town (Phase 3.18.3A); 0 = none, the normal game. */
+  bots: number;
+  /** The BotManager class, supplied by the server only when `bots` > 0 (so the normal game never loads the bots' code or navigation tables). */
+  botManager?: typeof BotManager;
 }
 
 /** A player entering the world, as the room knows them (name already unique within the room). */
@@ -276,6 +282,8 @@ export class GameWorld {
   readonly teamMode: boolean;
   /** Team totals this round (Phase 3.16): every knockout scored by a team member, kept when they leave. */
   readonly teamScores: Record<TeamId, number> = { aliens: 0, zombies: 0 };
+  /** Zombie bots (Phase 3.18.3A): null in the normal game. They are this world's alone, play only while play is on, and go with dispose(). */
+  readonly bots: BotManager | null;
 
   constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number, hooks: WorldHooks | null = null) {
     this.io = io;
@@ -294,6 +302,27 @@ export class GameWorld {
     this.kinds = only.length ? only : modeKinds;
     // Power-ups lie in the town from the start, waiting for players.
     for (let i = 0; i < this.maxPowerups; i++) this.spawnCollectible();
+    // Bots (development only): placed away from where the players start; they move once the round's play begins.
+    this.bots = cfg.bots > 0 && cfg.botManager ? new cfg.botManager(this.botHost(), Math.min(cfg.bots, BOT_TUNING.maxBots), hashString(this.channel), TOWN_SPAWNS.map((s) => ({ x: s.x, z: s.z }))) : null;
+  }
+
+  /** What the bots need from this world: the aliens to hunt, the tagging rules, and the way to tell the pages. */
+  private botHost(): BotHost {
+    return {
+      targets: (out: BotTarget[]) => {
+        const now = Date.now();
+        let n = 0;
+        for (const p of this.players.values()) {
+          if (n >= out.length) break;
+          // Aliens in play, tag-able, on the ground (not on a roof or high in a jump); never the zombie team.
+          if (!taggable(p, now) || p.info.y > BOT_TUNING.chaseHeight || (this.teamMode && p.team === 'zombies')) continue;
+          out[n++] = p;
+        }
+        return n;
+      },
+      tag: (bot: BotView, victim: BotTarget) => this.botTag(bot, victim as PlayerRecord),
+      send: (msg) => { if (!this.disposed) this.emit('bots:state', msg); },
+    };
   }
 
   private emit<E extends keyof ServerToClientEvents>(event: E, ...args: Parameters<ServerToClientEvents[E]>): void {
@@ -388,6 +417,7 @@ export class GameWorld {
       ...(this.teamMode ? { teamScores: [this.teamScores.aliens, this.teamScores.zombies] as [number, number] } : {}),
       radar: this.radarFor(rec, now),
       ...(this.hooks ? { infection: this.hooks.counts() } : {}),
+      ...(this.bots ? { bots: this.bots.snapshot() } : {}),
     });
     this.others(rec).emit('player:joined', wire(rec, now));
     this.emit('world:count', this.players.size);
@@ -426,6 +456,7 @@ export class GameWorld {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.bots?.dispose();
     for (const rec of this.players.values()) {
       clearTimeout(rec.respawnTimer);
       clearTimeout(rec.lookTimer);
@@ -456,7 +487,8 @@ export class GameWorld {
     if (on === this.play) return;
     this.play = on;
     this.reveals.clear(); // radar pings never outlive the round's play phase
-    if (on) return;
+    if (on) { this.bots?.start(); return; }
+    this.bots?.stop();
     for (const rec of this.players.values()) {
       clearTimeout(rec.flameTimer);
       rec.flameTimer = undefined;
@@ -973,9 +1005,24 @@ export class GameWorld {
     // Infection: a zombie's tag on an alien infects instead of knocking out.
     if (this.infection && rec.team === 'zombies' && best.team === 'aliens') return this.convert(rec, best, now);
     const a = rec.info;
-    const v = best.info;
     a.ko++;
     if (this.teamMode && rec.team) this.teamScores[rec.team]++;
+    this.takeOut(best, a.id, a.ko, now);
+    this.log(`${a.name} tagged ${best.info.name} (${a.ko} knockouts / ${best.info.out} times out)`);
+  }
+
+  /** A bot's swipe landed on `best` (Phase 3.18.3A): the same knockout as any tag, credited to the bot (and, in a team mode, to the zombies). */
+  private botTag(bot: BotView, best: PlayerRecord): void {
+    const now = Date.now();
+    if (!this.play || this.disposed || !this.live(best) || !taggable(best, now)) return;
+    if (this.teamMode) this.teamScores.zombies++;
+    this.takeOut(best, bot.id, bot.tags, now);
+    this.log(`bot #${bot.id} tagged ${best.info.name} (${best.info.out} times out)`);
+  }
+
+  /** The victim's side of every tag: out for the respawn time, equipment and snowballs gone, and everyone told (`by` may be a bot). */
+  private takeOut(best: PlayerRecord, by: number, byKnockouts: number, now: number): void {
+    const v = best.info;
     v.out++;
     v.vx = 0; v.vz = 0; v.vy = 0;
     v.snow = 0; // a knockout empties the snowball pockets (clients do the same on player:ko)
@@ -986,10 +1033,9 @@ export class GameWorld {
     clearTimeout(best.stompTimer); // a stomp still in the air when its zombie is tagged lands on nothing
     best.stompTimer = undefined;
     const msg: KnockoutMessage = this.teamMode
-      ? [v.id, a.id, a.ko, v.out, RESPAWN_MS, this.teamScores.aliens, this.teamScores.zombies]
-      : [v.id, a.id, a.ko, v.out, RESPAWN_MS];
+      ? [v.id, by, byKnockouts, v.out, RESPAWN_MS, this.teamScores.aliens, this.teamScores.zombies]
+      : [v.id, by, byKnockouts, v.out, RESPAWN_MS];
     this.emit('player:ko', msg);
-    this.log(`${a.name} tagged ${v.name} (${a.ko} knockouts / ${v.out} times out)`);
   }
 
   /**
@@ -1173,17 +1219,25 @@ export class GameWorld {
   }
 
   /** Test and log aid: what this world holds right now. */
-  describe(): { players: number; powerups: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null } {
+  describe(): { players: number; powerups: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null; bots: number } {
     let stomps = 0;
     for (const p of this.players.values()) if (p.stompTimer) stomps++;
     return {
       players: this.players.size, powerups: this.collectibles.size, flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length,
-      play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0) + stomps, teams: this.teamMode ? { ...this.teamScores } : null,
+      play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0) + stomps + (this.bots?.running ? 1 : 0), teams: this.teamMode ? { ...this.teamScores } : null,
+      bots: this.bots?.active ?? 0,
     };
   }
 }
 
 // --- Helpers (no world state) ---------------------------------------------------------------
+
+/** A small stable number from a string (seeds the bots' placement from the world's channel name). */
+function hashString(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
 
 /** The record as sent to clients, with the countdowns as "ms from now". */
 function wire(rec: PlayerRecord, now = Date.now()): PlayerInfo {

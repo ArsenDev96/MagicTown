@@ -20,7 +20,10 @@
  *   of shared/rounds.ts are accepted; on by default with --dev, 0 turns it off),
  * MAX_POWERUPS (power-ups lying in each room's town at once, default from shared/powerups.ts),
  * POWERUP_KINDS (testing: only these collectible kinds appear, e.g. "flame,mystery"; default all),
- * FLAME_RANGE (the Flame Blaster's tagging reach in m, for balancing; default from shared/powerups.ts).
+ * FLAME_RANGE (the Flame Blaster's tagging reach in m, for balancing; default from shared/powerups.ts),
+ * DEV_BOTS (development and tests only, needs solo testing: this many zombie bots in every round's town, Phase 3.18.3A;
+ *   default 0 = none, the normal game; at most BOT_TUNING.maxBots; above 16 is experimental). With bots on,
+ *   GET /__bots reports every room's bots, their states and the simulation's timings (JSON, for the tests and benchmarks).
  * Snowball balance (Phase 3.10: range, speed, capacity, cooldowns) is in shared/snowballs.ts.
  */
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -36,6 +39,7 @@ import { normalizeNickname } from '../shared/nickname.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import { COLLECTIBLES, FLAME_RANGE_MAX, POWERUPS, isCollectibleKind } from '../shared/powerups.ts';
 import { parseResume, parseSession, type ClientToServerEvents, type ServerToClientEvents } from '../shared/protocol.ts';
+import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
 import { Lobby, type Conn } from './rooms.ts';
 import type { GameWorld, PlayerRecord } from './world.ts';
 
@@ -47,6 +51,11 @@ const MAX_ROOMS = positive(process.env.MAX_ROOMS, 32);
 const ROOM_CLEANUP_MS = positive(process.env.ROOM_CLEANUP_MS, 60_000);
 /** Development and tests: hosts may start alone, and pages may use `?quickplay`. */
 const SOLO_TESTING = process.env.SOLO_TESTING ? process.env.SOLO_TESTING === '1' : DEV;
+/** Development and tests: zombie bots per round (0 in the normal game; ignored unless solo testing is on). */
+const DEV_BOTS = SOLO_TESTING ? Math.min(BOT_TUNING.maxBots, Math.max(0, Math.floor(Number(process.env.DEV_BOTS)) || 0)) : 0;
+// The bots' code and navigation tables (about 10 MB) load only when bots are on, never in the normal game.
+const botsCode = DEV_BOTS > 0 ? await import('./bots.ts') : null;
+const navCode = DEV_BOTS > 0 ? await import('./navigation.ts') : null;
 const MAX_POWERUPS = Math.max(0, Math.min(POWERUP_POINTS.length, Math.floor(Number(process.env.MAX_POWERUPS ?? COLLECTIBLES.activeCount)) || 0));
 /** Testing aid: limit the collectible kinds that appear (unknown names are ignored). */
 const ONLY_KINDS = (process.env.POWERUP_KINDS ?? '').split(',').map((k) => k.trim()).filter(isCollectibleKind);
@@ -146,6 +155,11 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 }
 
 const http = createServer((req, res) => {
+  // Development and tests with bots on: what the bots are doing (never in the normal game).
+  if (DEV_BOTS > 0 && req.url === '/__bots') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ configured: DEV_BOTS, rooms: lobby.botReport(), nav: navCode?.navStats }));
+    return;
+  }
   if (DEV) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Aliens vs. Zombies multiplayer server (dev): open the Vite URL instead.');
     return;
@@ -178,8 +192,13 @@ const lobby = new Lobby(io, {
   cleanupMs: ROOM_CLEANUP_MS,
   reservationMs: RESERVATION_MS,
   soloTesting: SOLO_TESTING,
-  world: { maxPowerups: MAX_POWERUPS, onlyKinds: ONLY_KINDS, flameRange: FLAME_RANGE },
-  nextPlayerId: () => nextId++,
+  world: { maxPowerups: MAX_POWERUPS, onlyKinds: ONLY_KINDS, flameRange: FLAME_RANGE, bots: DEV_BOTS, botManager: botsCode?.BotManager },
+  // Player ids stay below the bots' id range (BOT_ID_BASE and up), however long the server runs.
+  nextPlayerId: () => {
+    if (nextId >= BOT_ID_BASE) nextId = 1;
+    while (lobby.idInUse(nextId)) nextId = nextId + 1 >= BOT_ID_BASE ? 1 : nextId + 1; // after a wrap: never an id a connected player holds
+    return nextId++;
+  },
 });
 
 // Nobody connects without an acceptable nickname (checked again on 'connection').
@@ -304,6 +323,7 @@ http.on('error', (err: NodeJS.ErrnoException) => {
 
 http.listen(PORT, HOST, () => {
   if (FLAME_RANGE !== POWERUPS.flame.range) console.log(`[mp] Flame Blaster range ${FLAME_RANGE} m (FLAME_RANGE)`);
+  if (DEV_BOTS > 0) console.log(`[mp] development: ${DEV_BOTS} zombie bots in every round`);
   console.log(`[mp] up to ${MAX_ROOMS} rooms, ${MAX_PLAYERS} players; empty rooms close after ${ROOM_CLEANUP_MS / 1000} s; solo testing ${SOLO_TESTING ? 'on' : 'off'}`);
   if (DEV) {
     console.log(`[mp] multiplayer server (dev) on http://${HOST}:${PORT}/socket.io`);
