@@ -212,7 +212,7 @@ class SettingsFields {
     this.durationNote = document.createElement('span');
     this.durationNote.className = 'lb-note';
     const durLabel = field('Round length', duration, this.durationNote);
-    this.durationField = durLabel;
+    this.durationField = durLabel.parentElement!; // the whole field: caption, dropdown and note
     durLabel.id = `${prefix}-duration-label`;
     duration.setAttribute('aria-labelledby', durLabel.id);
   }

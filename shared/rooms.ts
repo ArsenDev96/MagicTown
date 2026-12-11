@@ -110,6 +110,8 @@ export function parseRoomSettings(raw: unknown, base: RoomSettings, present = 0,
   } else if (r.mode !== undefined && r.mode !== base.mode) {
     out.roundSeconds = mode.roundSeconds;
   }
+  // A Survival match ends with its waves, never on a clock: whatever length is sent, it plays untimed.
+  if (mode.rules.teams === 'survival') out.roundSeconds = mode.roundSeconds;
   if (r.name !== undefined) {
     const n = normalizeRoomName(r.name);
     if (!n.ok) return fail('bad-settings', n.message);

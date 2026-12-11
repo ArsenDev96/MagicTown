@@ -149,9 +149,19 @@ head('2 creation');
   const sv = await client('Sylvie');
   r = await sv.req('room:create', { mode: 'survival' });
   check('Survival can be created (Phase 3.19.1)', r.ok && sv.room?.mode === 'survival' && sv.room.members.every((m) => m.team === 'aliens'), JSON.stringify(r));
+  // Survival ends with its waves, never on a clock: a round length sent for it is ignored (it plays untimed).
+  check('Survival rooms are untimed', sv.room?.roundSeconds === 0, JSON.stringify(sv.room?.roundSeconds));
+  r = await sv.req('room:settings', { roundSeconds: 180 });
+  await sleep(150);
+  check('…a round length sent to a Survival room is ignored (it stays untimed)', r.ok && sv.room?.roundSeconds === 0, JSON.stringify([r, sv.room?.roundSeconds]));
   r = await sv.req('room:leave');
   check('and left again', r.ok && sv.room === null);
   sv.close();
+  const sv2 = await client('Sven');
+  r = await sv2.req('room:create', { mode: 'survival', roundSeconds: 180 });
+  check('…and so is one sent when the Survival room is created', r.ok && sv2.room?.mode === 'survival' && sv2.room.roundSeconds === 0, JSON.stringify(r));
+  await sv2.req('room:leave');
+  sv2.close();
   // An obsolete client asking for an Infection room is refused by the server, not just hidden by the UI.
   const old = await client('Oldie');
   const roomsBefore = old.states.length;
@@ -574,6 +584,7 @@ head('1 mode selection (UI)');
   await A.click('.lb-card[data-mode="survival"] .lb-card-btn');
   const svForm = () => { const max = document.getElementById('lb-create-max'); return { screen: window.koreez.lobby().screen, mode: document.getElementById('lb-create-mode').dataset.mode, min: max.min, max: max.max }; };
   check('choosing the Survival card opens its room creation (1–16 players)', await waitL(A, () => { const max = document.getElementById('lb-create-max'); return window.koreez.lobby().screen === 'create' && document.getElementById('lb-create-mode').dataset.mode === 'survival' && max.min === '1' && max.max === '16'; }), JSON.stringify(await A.evaluate(svForm)));
+  check('the Survival form hides the whole Round length field, dropdown included', await waitL(A, () => !document.getElementById('lb-create-duration').checkVisibility() && !document.getElementById('lb-create-duration-label').checkVisibility()));
   await A.click('#lb-create-back');
   check('and Back returns to the modes', await waitL(A, () => window.koreez.lobby().screen === 'modes'));
 }
@@ -586,6 +597,16 @@ let code = '';
   const seg = await A.evaluate(() => [...document.querySelectorAll('#lb-create-fields .lb-seg-btn')].map((b) => ({ m: b.dataset.mode, d: b.disabled, c: b.getAttribute('aria-checked') })));
   check('mode selector: exactly three modes, Free-for-All chosen, the other two selectable (Phase 3.19.2)', seg.length === 3 && seg.map((s) => s.m).join() === 'free-for-all,aliens-vs-zombies,survival' && seg[0].c === 'true' && seg.every((s) => !s.d), JSON.stringify(seg));
   check('defaults: 8 players, 5 minutes', (await A.inputValue('#lb-create-max')) === '8' && (await A.inputValue('#lb-create-duration')) === '300');
+  // The Round length field (caption and dropdown) shows for Free-for-All and Aliens vs. Zombies, and hides for Survival.
+  const durVisible = () => A.evaluate(() => ['lb-create-duration', 'lb-create-duration-label'].map((id) => document.getElementById(id).checkVisibility()));
+  check('Free-for-All shows the Round length field', (await durVisible()).every(Boolean), JSON.stringify(await durVisible()));
+  for (const [m, shown] of [['survival', false], ['aliens-vs-zombies', true], ['survival', false], ['free-for-all', true]]) {
+    await A.click(`#lb-create-fields .lb-seg-btn[data-mode="${m}"]`);
+    await waitL(A, (mm) => document.querySelector(`#lb-create-fields .lb-seg-btn[data-mode="${mm}"]`).getAttribute('aria-checked') === 'true', m);
+    const v = await durVisible();
+    check(`switching to ${m}: Round length field ${shown ? 'shown' : 'hidden (caption and dropdown)'}`, v.every((x) => x === shown), JSON.stringify(v));
+  }
+  check('back on Free-for-All: 5 minutes again', (await A.inputValue('#lb-create-duration')) === '300');
   await A.fill('#lb-create-name', 'A name that is far too long for it');
   await A.press('#lb-create-name', 'Tab');
   await A.click('#lb-create-go');
