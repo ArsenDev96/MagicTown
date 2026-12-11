@@ -25,6 +25,10 @@ Stack: **Vite + TypeScript + Three.js + plain HTML/CSS** in the browser, and a m
 **Node.js + Socket.IO** server (in-memory only). No frameworks, physics engines,
 databases or accounts.
 
+## Deploying
+
+Public deployment (Vercel frontend plus a Node WebSocket server on a free host) is described in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); environment variables are in `.env.example`.
+
 ## Run
 
 Requires Node.js 22.18 or newer, which runs the TypeScript server directly.

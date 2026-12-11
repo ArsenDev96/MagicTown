@@ -226,8 +226,11 @@ export class Multiplayer {
     private readonly remotes: RemotePlayers,
     private readonly hooks: MultiplayerHooks,
   ) {
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
-      path: '/socket.io', // same origin: the Vite dev proxy or the production server
+    // Same origin by default (the Vite dev proxy, or the production server that also serves the page). A static host
+    // such as Vercel sets VITE_SERVER_URL at build time to the multiplayer server's address (https:// gives wss://).
+    const serverUrl = String(import.meta.env.VITE_SERVER_URL ?? '').trim().replace(/\/+$/, '');
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(serverUrl || undefined, {
+      path: '/socket.io',
       autoConnect: false,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,

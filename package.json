@@ -11,7 +11,8 @@
     "dev:client": "vite",
     "build": "tsc --noEmit && tsc --noEmit -p server && vite build",
     "preview": "vite preview",
-    "start": "node --disable-warning=ExperimentalWarning server/index.ts"
+    "start": "node --disable-warning=ExperimentalWarning server/index.ts",
+    "build:web": "tsc --noEmit && vite build"
   },
   "dependencies": {
     "socket.io": "^4.8.4",

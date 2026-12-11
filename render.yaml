@@ -1,0 +1,17 @@
+# Render Blueprint: the multiplayer server only (the page is on Vercel, see vercel.json and docs/DEPLOYMENT.md).
+services:
+  - type: web
+    name: magictown-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: 22.18.0
+      - key: NODE_ENV
+        value: production
+      - key: ALLOWED_ORIGINS
+        sync: false # set to your Vercel URL, e.g. https://magictown.vercel.app

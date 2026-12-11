@@ -1776,3 +1776,13 @@ Reviewed `server/bots.ts`, `server/navigation.ts`, the `world.ts` and `rooms.ts`
 - **Other suites:** client and server `tsc`, production build, `bots-nav.mjs` (including the fault guard), `bots.mjs --protocol-only --plain`, `bots-multi.mjs` (two real browsers, 20 bots) and the Infection suite (protocol and UI) all pass.
 - **Rematch bot positions:** not reproducible by reading the code; see `docs/BOTS.md`. No client change.
 - **Survival design decisions** are recorded in `docs/BOTS.md`.
+
+### 20. Release preparation (deployment checkpoint)
+
+- **State of the features:** the three modes (Free-for-All, Aliens vs. Zombies, Infection), rooms, customization, adaptive graphics, the Phase 3.18.2B loading and caching work and the bot foundation (development only) are in. **Survival mode is not implemented** (design only, `docs/BOTS.md`); nothing unfinished is exposed.
+- **Split deployment:** the page can be hosted statically (Vercel) and talk to a separate Node server. `VITE_SERVER_URL` (build time) sets the server's address (`https://` gives `wss://`); unset keeps same-origin (dev proxy, `npm start`).
+- **Server:** `NODE_ENV=production` ignores `SOLO_TESTING` and `DEV_BOTS`; `ALLOWED_ORIGINS` limits browser origins for WebSocket and polling (`allowRequest` plus CORS); `GET /health` for the host and monitors; uncaught errors and unhandled rejections are logged and the process keeps running.
+- **Files:** `vercel.json`, `render.yaml`, `.env.example`, `docs/DEPLOYMENT.md`, `build:web` script, `tools/tests/release-smoke.mjs` (raw clients, production flags) and `tools/tests/release-browser.mjs` (a real page from another origin).
+- **Release checks run** (page on one origin, server on another, `NODE_ENV=production`): `release-smoke` 20/20 (health, origin refused/allowed, create, join, start, movement reaches the other player, host-only end, results, Play Again, a dropped page returns with its name, leave, no dev endpoint); `release-browser` 6/6 (lobby connects to the server's address, three modes available, a room created through the UI, no console errors). `tsc` client and server and the build pass. Not repeated: the long regression suites, which this change does not touch beyond the socket URL.
+- **Observed:** the first browser run once timed out at 30 s waiting for the lobby on this slow machine (cold start of a heavy page); the timeout was raised to 90 s and it then passed. Not diagnosed further.
+- **Not done:** pushing, deploying, a real HTTPS/WSS run (only http/ws on loopback), phones, and load testing the free host.

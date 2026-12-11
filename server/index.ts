@@ -50,7 +50,16 @@ const MAX_PLAYERS = positive(process.env.MAX_PLAYERS, 64);
 const MAX_ROOMS = positive(process.env.MAX_ROOMS, 32);
 const ROOM_CLEANUP_MS = positive(process.env.ROOM_CLEANUP_MS, 60_000);
 /** Development and tests: hosts may start alone, and pages may use `?quickplay`. */
-const SOLO_TESTING = process.env.SOLO_TESTING ? process.env.SOLO_TESTING === '1' : DEV;
+// A production deployment (NODE_ENV=production) never offers the development and test aids, whatever else is set.
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const SOLO_TESTING = PRODUCTION ? false : process.env.SOLO_TESTING ? process.env.SOLO_TESTING === '1' : DEV;
+if (PRODUCTION && (process.env.SOLO_TESTING === '1' || Number(process.env.DEV_BOTS) > 0)) console.warn('[mp] NODE_ENV=production: SOLO_TESTING and DEV_BOTS are ignored');
+/**
+ * Browser origins allowed to connect (ALLOWED_ORIGINS, comma-separated, e.g. "https://magictown.vercel.app"). Empty = any
+ * origin (development, and a server that also serves the page itself). Checked on every handshake, WebSocket included.
+ */
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
+const originAllowed = (origin: string | undefined): boolean => !origin || ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes(origin.replace(/\/+$/, ''));
 /** Development and tests: zombie bots per round (0 in the normal game; ignored unless solo testing is on). */
 const DEV_BOTS = SOLO_TESTING ? Math.min(BOT_TUNING.maxBots, Math.max(0, Math.floor(Number(process.env.DEV_BOTS)) || 0)) : 0;
 // The bots' code and navigation tables (about 10 MB) load only when bots are on, never in the normal game.
@@ -154,7 +163,13 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
+const STARTED = Date.now();
 const http = createServer((req, res) => {
+  // Health check for the hosting platform and uptime monitors: cheap, no room or player details.
+  if (req.url === '/health' || req.url === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ ok: true, uptime: Math.round((Date.now() - STARTED) / 1000) }));
+    return;
+  }
   // Development and tests with bots on: what the bots are doing (never in the normal game).
   if (DEV_BOTS > 0 && req.url === '/__bots') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ configured: DEV_BOTS, rooms: lobby.botReport(), nav: navCode?.navStats }));
@@ -177,6 +192,12 @@ const http = createServer((req, res) => {
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(http, {
   path: '/socket.io',
   serveClient: false,
+  // Cross-origin pages (the static frontend on another host): only the allowed origins, for polling (CORS) and WebSocket alike.
+  cors: ALLOWED_ORIGINS.length ? { origin: ALLOWED_ORIGINS } : undefined,
+  allowRequest: (req, callback) => {
+    const ok = originAllowed(req.headers.origin);
+    callback(ok ? null : 'origin not allowed', ok);
+  },
   // Detect vanished clients within ~15 s (defaults: 25 s + 20 s).
   pingInterval: 10_000,
   pingTimeout: 5_000,
@@ -329,6 +350,7 @@ http.listen(PORT, HOST, () => {
     console.log(`[mp] multiplayer server (dev) on http://${HOST}:${PORT}/socket.io`);
     return;
   }
+  console.log(`[mp] origins: ${ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS.join(', ') : 'any (set ALLOWED_ORIGINS when the page is hosted elsewhere)'}`);
   console.log(`Aliens vs. Zombies on http://localhost:${PORT}/`);
   if (HOST === '0.0.0.0' || HOST === '::') {
     for (const list of Object.values(networkInterfaces())) {
@@ -338,6 +360,10 @@ http.listen(PORT, HOST, () => {
     }
   }
 });
+
+// A public server keeps running through a stray error (every room is somebody's game); it is logged for the hosting platform's logs.
+process.on('uncaughtException', (err) => console.error('[mp] uncaught exception:', err));
+process.on('unhandledRejection', (err) => console.error('[mp] unhandled rejection:', err));
 
 function shutdown(): void {
   io.close();
