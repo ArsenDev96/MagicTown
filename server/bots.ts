@@ -50,6 +50,23 @@ export interface BotView {
   x: number;
   z: number;
   tags: number;
+  /** Survival's zombie type (Phase 3.19.7): its number on the wire (-1: a bot without one), what its swipe takes (0: the host's default), its size. */
+  kind: number;
+  damage: number;
+  scale: number;
+}
+
+/**
+ * Survival's zombie types (Phase 3.19.7): what a bot brought into play is like. `speed` is its final chase speed (m/s; the host's
+ * speedFactor is not applied on top); it wanders at the same share of BOT_TUNING's wander speed.
+ */
+export interface BotSpec {
+  kind: number;
+  health: number;
+  speed: number;
+  damage: number;
+  cooldownMs: number;
+  scale: number;
 }
 
 interface Bot extends BotView {
@@ -61,6 +78,10 @@ interface Bot extends BotView {
   yaw: number;
   /** Current speed along the facing (m/s). */
   speed: number;
+  /** Its own chase and wander speeds (m/s) and the time between its landed swipes (Phase 3.19.7: they depend on its type). */
+  pursue: number;
+  wander: number;
+  cooldownMs: number;
   /** Frost Touch (Phase 3.19.6): moves at `slowFactor` of its speed until `slowUntil` (the bots' clock, ms). */
   slowUntil: number;
   slowFactor: number;
@@ -228,14 +249,15 @@ export class BotManager {
 
   /**
    * Survival (Phase 3.19.3): brings up to `n` slots that are out of play into play, at fresh spots at least `clear` metres from
-   * `avoid` (a replacement for a defeated zombie, or a wave's first ones). Returns how many came.
+   * `avoid` (a replacement for a defeated zombie, or a wave's first ones). The `k`th one to come is like `specs[k]` (Phase 3.19.7
+   * zombie types; without one, a bot of the manager's own `health`, speeds and cooldown). Returns how many came.
    */
-  activate(n: number, avoid: { x: number; z: number }[], clear: number): number {
+  activate(n: number, avoid: { x: number; z: number }[], clear: number, specs?: readonly BotSpec[]): number {
     if (this.disposed) return 0;
     let added = 0;
     for (let k = 0; k < this.bots.length && added < n; k++) {
       if (this.bots[k].state !== BotState.Inactive) continue;
-      this.bots[k] = this.spawn(k, avoid, clear);
+      this.bots[k] = this.spawn(k, avoid, clear, specs?.[added]);
       added++;
     }
     if (added) this.publish(); // the new ones' first position, at once
@@ -383,14 +405,17 @@ export class BotManager {
     return out;
   }
 
-  /** The bots' positions and states (tests). */
-  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: number; swing: number; tags: number; stuck: number }[] {
-    return this.bots.map((b) => ({ id: b.id, x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, state: b.state, swing: b.swing, tags: b.tags, stuck: b.stuck }));
+  /** The bots' positions, states and types (tests). */
+  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: number; swing: number; tags: number; stuck: number; kind: number; hp: number; maxHp: number; pursue: number; wander: number; cooldownMs: number; damage: number; scale: number }[] {
+    return this.bots.map((b) => ({
+      id: b.id, x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, state: b.state, swing: b.swing, tags: b.tags, stuck: b.stuck,
+      kind: b.kind, hp: b.hp, maxHp: b.maxHp, pursue: b.pursue, wander: b.wander, cooldownMs: b.cooldownMs, damage: b.damage, scale: b.scale,
+    }));
   }
 
   // --- Spawning ---------------------------------------------------------------------------------------------------
 
-  private spawn(index: number, avoid: { x: number; z: number }[], clear: number): Bot {
+  private spawn(index: number, avoid: { x: number; z: number }[], clear: number, spec?: BotSpec): Bot {
     const rng = mulberry32(Math.floor(this.rng() * 4294967296) + index);
     let x = 0, z = 0, ok = false;
     // A walkable spot with room around it, away from the players' start and from the other bots.
@@ -414,8 +439,12 @@ export class BotManager {
       if (nearestWalkable(x, z, 6, near)) { x = near.x; z = near.z; }
     }
     const yaw = rng() * Math.PI * 2 - Math.PI;
+    const hp = spec ? Math.max(1, Math.round(spec.health)) : this.health;
+    const pursue = spec ? Math.max(0.1, spec.speed) : this.pursueSpeed;
     const b: Bot = {
-      id: BOT_ID_BASE + index, index, x, z, tags: 0, hp: this.health, maxHp: this.health,
+      id: BOT_ID_BASE + index, index, x, z, tags: 0, hp, maxHp: hp,
+      kind: spec ? spec.kind : -1, damage: spec ? spec.damage : 0, scale: spec ? spec.scale : 1,
+      pursue, wander: spec ? (T.wanderSpeed * pursue) / T.pursueSpeed : this.wanderSpeed, cooldownMs: spec ? spec.cooldownMs : 0,
       state: BotState.Idle, yaw, speed: 0, slowUntil: 0, slowFactor: 1, swing: 0,
       target: null, impactAt: 0, tagReadyAt: 0,
       path: new Float32Array(128), pathLen: 0, pathAt: 0,
@@ -423,7 +452,7 @@ export class BotManager {
       until: 0, scanAt: 0, checkX: x, checkZ: z, checkAt: 0, stuck: 0, rx: 0, rz: 0,
       gatherFor: null, gatherAt: 0, gatherX: NaN, gatherZ: NaN,
       sentX: NaN, sentZ: NaN, sentYaw: NaN, sentSpeed: NaN, sentState: -1, sentSwing: -1,
-      wire: [BOT_ID_BASE + index, x, z, yaw, 0, BotState.Idle, 0],
+      wire: spec ? [BOT_ID_BASE + index, x, z, yaw, 0, BotState.Idle, 0, spec.kind] : [BOT_ID_BASE + index, x, z, yaw, 0, BotState.Idle, 0],
       rng,
     };
     b.until = this.clock() + 300 + rng() * 1500; // not all in step
@@ -517,7 +546,7 @@ export class BotManager {
           this.host.tag(b, v);
           if ((b.state as BotStateId) === BotState.Inactive) return; // the tag ended the wave (Survival): this bot left play with the rest
         }
-        b.tagReadyAt = now + this.attackCooldownMs;
+        b.tagReadyAt = now + (b.cooldownMs || this.attackCooldownMs);
         b.state = live ? BotState.Pursue : BotState.Idle;
         if (!live) { b.target = null; b.until = now + 400; }
         return;
@@ -536,7 +565,7 @@ export class BotManager {
       const held = b.target;
       if (held && held.info.y > T.chaseHeight && this.scan(b, now, targets, nt, true)) return;
       const v = this.keepTarget(b, targets, nt);
-      if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, this.wanderSpeed); return; }
+      if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, b.wander); return; }
       const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
       if (d <= T.tagRange && now >= b.tagReadyAt && v.info.y <= T.tagHeight) {
         b.state = BotState.Tag;
@@ -693,13 +722,14 @@ export class BotManager {
           const other = this.bots[o];
           const dx = b.x - other.x, dz = b.z - other.z;
           const d2 = dx * dx + dz * dz;
-          if (d2 >= T.separation * T.separation) continue;
+          const sep = T.separation * (b.scale + other.scale) * 0.5; // a Tank needs more room, a Runner less (Phase 3.19.7)
+          if (d2 >= sep * sep) continue;
           const d = Math.sqrt(d2);
           if (d < 0.01) { // exactly on top: split by index
             p.x += b.index > o ? 1 : -1;
             continue;
           }
-          const w = (T.separation - d) / T.separation;
+          const w = (sep - d) / sep;
           p.x += (dx / d) * w;
           p.z += (dz / d) * w;
         }
@@ -745,13 +775,13 @@ export class BotManager {
           }
         } else if (b.state === BotState.Wander && b.needsPath) { want = 0; break; } // wandering: wait for the path
         heading = Math.atan2(tx - b.x, tz - b.z);
-        want = b.state === BotState.Wander ? this.wanderSpeed : this.pursueSpeed;
+        want = b.state === BotState.Wander ? b.wander : b.pursue;
         if (b.state === BotState.Pursue && Math.hypot(tx - b.x, tz - b.z) < 0.9) want = 0; // close enough: wait for the swipe
         break;
       }
       case BotState.Recover:
         heading = Math.atan2(b.rx, b.rz);
-        want = this.wanderSpeed;
+        want = b.wander;
         break;
       default:
         want = 0; // idle, tagging

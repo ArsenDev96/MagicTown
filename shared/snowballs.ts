@@ -89,13 +89,14 @@ export const SNOWBALL_MAX_FLIGHT_S = snowballTime(SNOWBALLS.range);
  * distance in [s0, s1] along a snowball's path at which it touches a target standing at (px, py, pz),
  * or -1. The path starts at (bx, bz) (the thrower's centre moved sideways to the throwing hand),
  * runs along the unit direction (dx, dz), with the hand at height `handY`. Touching: the target's
- * centre within hitRadius horizontally, and the snowball between its feet - hitBelow and feet + hitTop.
+ * centre within hitRadius horizontally, and the snowball between its feet - hitBelow and feet + hitTop. `size` scales the
+ * target's radius and height (Survival's Runner and Tank zombies, Phase 3.19.7; 1 for everyone else).
  */
 export function snowballSweep(
   bx: number, bz: number, dx: number, dz: number, handY: number, s0: number, s1: number,
-  px: number, py: number, pz: number,
+  px: number, py: number, pz: number, size = 1,
 ): number {
-  const r = SNOWBALLS.hitRadius;
+  const r = SNOWBALLS.hitRadius * size;
   const rx = px - bx, rz = pz - bz;
   const along = rx * dx + rz * dz;
   const side = rx * dz - rz * dx;
@@ -104,7 +105,7 @@ export function snowballSweep(
   const s = Math.max(s0, Math.min(s1, along - Math.sqrt(r * r - side * side)));
   if ((s - along) ** 2 + side * side > r * r + 1e-6) return -1; // the step ends before it, or it's behind
   const y = handY + snowballHeight(s);
-  return y < py - SNOWBALLS.hitBelow || y > py + SNOWBALLS.hitTop ? -1 : s;
+  return y < py - SNOWBALLS.hitBelow || y > py + SNOWBALLS.hitTop * size ? -1 : s;
 }
 
 /**

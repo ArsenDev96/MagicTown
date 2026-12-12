@@ -694,7 +694,7 @@ The game has exactly three modes (Free-for-All, Aliens vs. Zombies, Survival). I
 
 ```
 PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"zombieHealth":50,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 node server/index.ts
 node tools/tests/survival.mjs http://localhost:3360/
 node tools/tests/survival-ui.mjs http://localhost:3360/   # after npm run build
@@ -706,7 +706,7 @@ node tools/tests/survival-ui.mjs http://localhost:3360/   # after npm run build
 
 ```
 PORT=3361 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 SOLO_TESTING=1 \
-SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"waveMix":[[1,0,0]],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 node server/index.ts
 node tools/tests/survival-pause.mjs http://localhost:3361/                 # the pause over the wire (solo, multiplayer, Free-for-All)
 node tools/tests/zombie-lod.mjs http://localhost:3361/ [--shots DIR]       # after npm run build: a zombie at 8, 18 and 45 m, Auto/Low/Medium/High
@@ -728,10 +728,10 @@ node tools/tests/strengths-ui.mjs http://localhost:3312/                        
 
 ```
 PORT=3362 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"zombieHealth":50,"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
 node server/index.ts
 PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"zombieHealth":50,"zombieClearOfPlayers":12}' \
+SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
 node server/index.ts
 node tools/tests/upgrades.mjs http://localhost:3362/                  # rules, every upgrade's effect, picks, revival, reconnect, pause, rematch
 node tools/tests/upgrades.mjs http://localhost:3363/ --cards 3        # the real three random cards and the automatic pick
@@ -740,3 +740,20 @@ node tools/tests/upgrades-ui.mjs http://localhost:3363/ [--shots DIR] # after np
 
 `upgradeCards` (development only) offers every open upgrade so the main run can pick exactly what it checks. `survival.mjs` now
 expects each zombie hit to deal the zombie damage reduced by the player's current Resistance.
+
+## Phase 3.19.7 — Zombie types
+
+```
+node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs --no-server    # rules and headless simulations only
+PORT=3364 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
+SURVIVAL_TUNING='{"intermissionMs":4000,"waves":4,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+node server/index.ts
+node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs http://localhost:3364/      # plus over the wire
+PORT=3365 SOLO_TESTING=1 node server/index.ts
+node tools/tests/zombie-types-ui.mjs http://localhost:3365/ [--shots DIR] [--qualities auto,low]   # after npm run build
+```
+
+The headless part runs the bots on a simulated clock (`performance.now` replaced while it runs), so a minute of town navigation
+takes a fraction of a second. `survival.mjs`, `survival-pause.mjs` and `upgrades.mjs` now pin their waves to Normal zombies
+(`"waveMix":[[1,0,0]]`, and `"zombieTypes":{"normal":{"health":50}}` instead of the removed `zombieHealth`); restart their servers
+with the commands in their headers. The page test turns the falling snow off while it measures (`koreez.snowfall(false)`).

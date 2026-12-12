@@ -5,7 +5,7 @@
 // Start the server first with the test tuning below (short waves, at most two zombies in play so replacements happen, quick
 // Full Health respawns); everything else (damage, health, immunity, cooldowns) stays as shared/survival.ts says:
 //   PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"zombieHealth":50,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 //   node server/index.ts
 // With --production the server was started as in production (NODE_ENV=production, default tuning, no SOLO_TESTING, no DEV_BOTS):
 // only the checks that need no tuning run.
@@ -15,7 +15,7 @@
 // elimination, the return at the intermission (and the survivors' recovery), victory, defeat, the Full Health pickup (restores,
 // refused at full health and when eliminated, never duplicated, respawns, Survival only), reconnecting, rematch cleanup.
 import { io } from 'socket.io-client';
-import { SURVIVAL, zombieHealthFor, zombiesForWave } from '../../shared/survival.ts';
+import { SURVIVAL, withTuning, zombieHealthFor, zombiesForWave } from '../../shared/survival.ts';
 import { BOT_ID_BASE } from '../../shared/bots.ts';
 import { POWERUP_POINTS } from '../../shared/powerup-points.ts';
 import { damageTaken, upgradeMods } from '../../shared/upgrades.ts';
@@ -24,8 +24,8 @@ const args = process.argv.slice(2);
 const production = args.includes('--production');
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3360/').replace(/\/?$/, '/');
 /** Must match the server's SURVIVAL_TUNING (see above). */
-const TUNING = production ? {} : { intermissionMs: 1500, soloZombies: [3, 2, 2, 2, 3], maxActive: 2, zombieHealth: 50, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
-const T = { ...SURVIVAL, ...TUNING };
+const TUNING = production ? {} : { intermissionMs: 1500, soloZombies: [3, 2, 2, 2, 3], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
+const T = withTuning(TUNING); // all Normal zombies here: zombie-types.mjs covers the other kinds (Phase 3.19.7)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);
 let failed = 0;
@@ -69,7 +69,7 @@ const open = (name, session = 'sv' + rand()) => new Promise((resolve, reject) =>
   // Phase 3.19.6: these clients never pick an upgrade card, so the server picks one at each intermission's end; a hit's damage
   // is what our Resistance level (if any was picked for us) leaves of the zombie damage.
   s.on('upgrade:state', (m) => { if (!c.up || m.n > c.up.n) c.up = m; });
-  s.on('player:health', (m) => { c.health.push({ m, at: Date.now(), dmg: damageTaken(T.zombieDamage, upgradeMods(c.up?.levels ?? {})) }); if (m[0] === c.init?.you.id) c.hp = m[1]; });
+  s.on('player:health', (m) => { c.health.push({ m, at: Date.now(), dmg: damageTaken(T.zombieTypes.normal.damage, upgradeMods(c.up?.levels ?? {})) }); if (m[0] === c.init?.you.id) c.hp = m[1]; });
   s.on('zombie:hit', (m) => c.zhits.push(m));
   s.on('powerup:spawned', (p) => { c.powerups.set(p[0], p); c.spawned.push(p); });
   s.on('powerup:taken', (m) => { c.powerups.delete(m[0]); c.taken.push(m); });
@@ -141,7 +141,7 @@ try {
   const m1 = await startMatch(solo);
   check('Survival is a selectable mode and a lone player starts it without development settings', m1.made.ok && m1.started.ok && m1.active, JSON.stringify({ made: m1.made.code, started: m1.started.code }));
   check('three modes only, Survival among them', solo.room?.mode === 'survival');
-  check('balance: 100 HP, 15 damage, 1.5 s zombie cooldown, 0.8 s immunity, 60 HP zombies, 25 per attack, +30 between waves', SURVIVAL.playerHealth === 100 && SURVIVAL.zombieDamage === 15 && SURVIVAL.zombieAttackCooldownMs === 1500 && SURVIVAL.hurtImmunityMs === 800 && SURVIVAL.zombieHealth === 60 && SURVIVAL.primaryDamage === 25 && SURVIVAL.intermissionHeal === 30);
+  check('balance: 100 HP, 15 damage, 1.5 s zombie cooldown, 0.8 s immunity, 60 HP zombies, 25 per attack, +30 between waves', SURVIVAL.playerHealth === 100 && SURVIVAL.zombieTypes.normal.damage === 15 && SURVIVAL.zombieTypes.normal.attackCooldownMs === 1500 && SURVIVAL.hurtImmunityMs === 800 && SURVIVAL.zombieTypes.normal.health === 60 && SURVIVAL.primaryDamage === 25 && SURVIVAL.intermissionHeal === 30);
   check('solo waves 6, 9, 12, 15, 18; five waves; 10 s intermission; at most 24 zombies at once', [1, 2, 3, 4, 5].map((w) => zombiesForWave(w, 1)).join() === '6,9,12,15,18' && SURVIVAL.waves === 5 && SURVIVAL.intermissionMs === 10_000 && SURVIVAL.maxActive === 24);
   check('more players, more zombies (two players face 1.5×) and tougher ones', zombiesForWave(1, 2) === 9 && zombiesForWave(5, 4) === 45 && zombieHealthFor(4) === 78 && zombieHealthFor(1) === 60);
   check('Full Health: at most two, back after 25–40 s', SURVIVAL.healthPickups === 2 && SURVIVAL.healthRespawnMinMs === 25_000 && SURVIVAL.healthRespawnMaxMs === 40_000);
@@ -172,7 +172,7 @@ try {
     const sum = [1, 2, 3, 4, 5].reduce((a, w) => a + zombiesForWave(w, 1, T), 0);
     check('five waves were played in order, each with its zombie count', seen.length === T.waves && seen.every((s, i) => s.w === i + 1 && s.goal === zombiesForWave(s.w, 1, T)), JSON.stringify(seen));
     const first = solo.zhits.find((h) => h[5] === 0);
-    check('a hit takes the attack\'s damage from the zombie\'s health', !!first && first[2] === T.zombieHealth && first[1] === T.zombieHealth - T.primaryDamage, JSON.stringify(first));
+    check('a hit takes the attack\'s damage from the zombie\'s health', !!first && first[2] === T.zombieTypes.normal.health && first[1] === T.zombieTypes.normal.health - T.primaryDamage, JSON.stringify(first));
     const kills = solo.zhits.filter((h) => h[5] === 1);
     check('every zombie of every wave was defeated, each once', kills.length === sum, `${kills.length}/${sum}`);
     check('a defeated zombie had no health left, and the defeats were credited in order', kills.every((h) => h[1] === 0) && kills.every((h, i) => h[4] === i + 1), JSON.stringify(kills.slice(0, 3)));
@@ -199,16 +199,16 @@ try {
     head('damage and defeat: the only player stands still');
     solo.health.length = 0;
     solo.at(0, 0.12, 0);
-    check('a zombie\'s hit takes 15 HP and does not eliminate', await waitFor(() => solo.health.some(({ m }) => m[3] === 'hit'), 60000, 100) && solo.health.find(({ m }) => m[3] === 'hit').m[1] === T.playerHealth - T.zombieDamage && !solo.down());
+    check('a zombie\'s hit takes 15 HP and does not eliminate', await waitFor(() => solo.health.some(({ m }) => m[3] === 'hit'), 60000, 100) && solo.health.find(({ m }) => m[3] === 'hit').m[1] === T.playerHealth - T.zombieTypes.normal.damage && !solo.down());
     check('health reaches 0 hit by hit, then the player is eliminated by a zombie', await waitFor(() => solo.kos.some((k) => k[0] === solo.id() && k[1] >= BOT_ID_BASE), 60000, 100), `hp ${solo.hp}`);
     const dHits = hitsOf(solo, solo.id());
-    check('it took ceil(100 / 15) = 7 hits', dHits.length === Math.ceil(T.playerHealth / T.zombieDamage) && solo.hp === 0, `${dHits.length} hits`);
+    check('it took ceil(100 / 15) = 7 hits', dHits.length === Math.ceil(T.playerHealth / T.zombieTypes.normal.damage) && solo.hp === 0, `${dHits.length} hits`);
     const gaps = dHits.slice(1).map((h, i) => h[2] - dHits[i][2]);
     check('no two hits closer than the immunity allows', gaps.every((g) => g >= T.hurtImmunityMs - 120), JSON.stringify(gaps));
     const byBot = new Map();
     for (const h of dHits) { const l = byBot.get(h[3]) ?? []; l.push(h[2]); byBot.set(h[3], l); }
     const botGaps = [...byBot.values()].flatMap((l) => l.slice(1).map((t, i) => t - l[i]));
-    check('one zombie lands at most one hit per 1.5 s', botGaps.every((g) => g >= T.zombieAttackCooldownMs - 150), JSON.stringify(botGaps));
+    check('one zombie lands at most one hit per 1.5 s', botGaps.every((g) => g >= T.zombieTypes.normal.attackCooldownMs - 150), JSON.stringify(botGaps));
     check('the match ends in defeat when every player is out', (await solo.state('results', 8000)) && solo.room.round?.survival?.result === 'defeat');
     check('zombies are removed after the defeat', await waitFor(() => solo.bots.size === 0, 3000));
     await solo.req('room:end');

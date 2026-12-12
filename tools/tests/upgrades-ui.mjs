@@ -6,7 +6,7 @@
 // Needs a built page (npm run build) served by a server with the real three random cards and short waves, as in
 // tools/tests/upgrades.mjs's second set-up:
 //   PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"zombieHealth":50,"zombieClearOfPlayers":12}' \
+//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
 //   node server/index.ts
 // Each page plays a solo match: it steps up to the nearest zombie (the debug teleport) and attacks (the debug swing).
 import { mkdirSync } from 'node:fs';

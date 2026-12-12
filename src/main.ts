@@ -1932,6 +1932,8 @@ async function start(): Promise<void> {
     /** Development and benchmarks: shows a made-up snapshot (a crowd in view) or forgets every bot; the server is not involved. */
     botsApply: (msg: Parameters<typeof bots.apply>[0]) => bots.apply(msg, performance.now() / 1000),
     botsClear: () => bots.clear(),
+    /** Tests: the falling snow on or off (pixel measurements of a character), whatever the environment; returns its state. */
+    snowfall: (on?: boolean) => { if (typeof on === 'boolean') snow.setEnabled(on); return snow.describe(); },
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),
     netDrop: () => net.simulateDrop(),
     swing: () => controller.requestSwing(),

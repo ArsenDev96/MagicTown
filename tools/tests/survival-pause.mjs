@@ -5,7 +5,7 @@
 // Start the server first with this tuning (short intermissions, zombies that appear 10 m away so they reach us quickly, quick
 // Full Health respawns); damage, health, immunity and cooldowns stay as shared/survival.ts says:
 //   PORT=3361 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 SOLO_TESTING=1 \
-//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"waveMix":[[1,0,0]],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 //   node server/index.ts
 //
 // Covers: pausing and resuming a solo match (the server's answer, world:paused, the paused survival state); zombies standing
@@ -14,13 +14,13 @@
 // malformed requests; refusals outside active play, in a room with two players (the other page and the match keep running) and
 // in Free-for-All; a dropped page and the end of the round both end a pause.
 import { io } from 'socket.io-client';
-import { SURVIVAL } from '../../shared/survival.ts';
+import { SURVIVAL, withTuning } from '../../shared/survival.ts';
 import { ABILITY_KINDS } from '../../shared/powerups.ts';
 
 const args = process.argv.slice(2);
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3361/').replace(/\/?$/, '/');
-const TUNING = { intermissionMs: 4000, soloZombies: [2, 2, 2, 2, 2], zombieClearOfPlayers: 10, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
-const T = { ...SURVIVAL, ...TUNING };
+const TUNING = { intermissionMs: 4000, soloZombies: [2, 2, 2, 2, 2], waveMix: [[1, 0, 0]], zombieClearOfPlayers: 10, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
+const T = withTuning(TUNING); // all Normal zombies here: zombie-types.mjs covers the other kinds (Phase 3.19.7)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);
 let failed = 0;
@@ -152,7 +152,7 @@ try {
     S.at(z0[1] + 1.0, 0.12, z0[2], Math.atan2(-1, 0));
     S.s.emit('player:swing', S.swingN++);
   }
-  await sleep(T.zombieAttackCooldownMs + T.hurtImmunityMs + 1200); // long enough for several swipes, were the zombies running
+  await sleep(T.zombieTypes.normal.attackCooldownMs + T.hurtImmunityMs + 1200); // long enough for several swipes, were the zombies running
   check('no zombie moved during the pause', where(S) === frozenAt && S.botMsgs.length === botMsgsAt, `${S.botMsgs.length - botMsgsAt} bot messages`);
   check('no damage during the pause', S.hits(pausedAt + 50).length === 0 && S.hp === hpBefore, `hp ${hpBefore} → ${S.hp}`);
   check('no attack lands during the pause', !S.zhits.some(({ at }) => at > pausedAt + 50));

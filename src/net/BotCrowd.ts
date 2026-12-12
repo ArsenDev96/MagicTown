@@ -3,6 +3,8 @@ import { BOT_STATE_NAMES, BotState, type BotsMessage, type BotWire } from '../..
 import { DEFAULT_LOOKS } from '../../shared/cosmetics.ts';
 import { kitFor } from '../../shared/abilities.ts';
 import { wrapAngle } from '../../shared/protocol';
+import { kindAt, type ZombieKind } from '../../shared/survival.ts';
+import { ZOMBIE_LOOKS } from '../character/zombieTypes';
 import { PlayerCharacter } from '../character/PlayerCharacter';
 import { createPlayerState, NO_SWING, type PlayerState } from '../character/PlayerState';
 import type { Heightfield } from '../world/Heightfield';
@@ -59,10 +61,23 @@ class Bot {
   /** Whether it was drawn (and animated) last frame, and whether it is in near detail (else far detail, the same look). */
   shown = false;
   near = true;
+  /** Survival's zombie type (Phase 3.19.7): what it wears, its size and its gait. Development bots are Normal. */
+  kind: ZombieKind = 'normal';
   constructor() {
     this.character.setShadowCasting(false); // the contact-shadow blob only, like remote players
     this.character.setAppearance({ ...DEFAULT_LOOKS.zombie });
     this.character.object.visible = false;
+  }
+
+  /** Dresses a (possibly pooled) character as `kind`: only the slots that differ are swapped; geometry is shared and cached. */
+  setKind(kind: ZombieKind): void {
+    if (kind === this.kind) return;
+    this.kind = kind;
+    const z = ZOMBIE_LOOKS[kind];
+    this.character.setAppearance(z.look, true);
+    this.character.object.scale.setScalar(z.scale);
+    this.character.gait = z.gait;
+    this.character.walkSpeedRef = z.walkSpeedRef;
   }
 }
 
@@ -131,8 +146,8 @@ export class BotCrowd {
   }
 
   /** Survival: every zombie a snowball could hit (the drawn prediction; the server decides). */
-  forEachTarget(visit: (t: { id: number; x: number; y: number; z: number }) => void): void {
-    for (const b of this.bots.values()) visit({ id: b.id, x: b.state.position.x, y: b.state.position.y, z: b.state.position.z });
+  forEachTarget(visit: (t: { id: number; x: number; y: number; z: number; size?: number }) => void): void {
+    for (const b of this.bots.values()) visit({ id: b.id, x: b.state.position.x, y: b.state.position.y, z: b.state.position.z, size: ZOMBIE_LOOKS[b.kind].scale });
   }
 
   private release(bot: Bot): void {
@@ -192,6 +207,7 @@ export class BotCrowd {
       bot.swingAt = -NO_SWING;
       bot.shown = false;
     }
+    bot.setKind(kindAt(w[7])); // a slot reused for another type (Survival replacements) is dressed anew; the same type: nothing to do
     bot.tx = x;
     bot.tz = z;
     bot.tyaw = yaw;
@@ -258,7 +274,8 @@ export class BotCrowd {
       s.velocity.z = damp(s.velocity.z, Math.cos(b.tyaw) * speed, VEL_RATE, dt);
 
       // Far or off screen: nothing to draw, nothing to animate.
-      this.sphere.center.set(s.position.x, s.position.y + 0.9, s.position.z);
+      this.sphere.center.set(s.position.x, s.position.y + 0.9 * b.character.object.scale.y, s.position.z);
+      this.sphere.radius = 1.6 * b.character.object.scale.y;
       const dx = s.position.x - cam.x, dz = s.position.z - cam.z;
       const visible = dx * dx + dz * dz < DRAW_DISTANCE * DRAW_DISTANCE && (b.tx - cam.x) ** 2 + (b.tz - cam.z) ** 2 <= cutoff && this.frustum.intersectsSphere(this.sphere);
       if (!visible) {
@@ -306,8 +323,9 @@ export class BotCrowd {
   }
 
   /** Debug and test view. */
-  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: string; swing: number; anim: string; shown: boolean; targetX: number; targetZ: number; far: boolean; drawCalls: number }[] {
+  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: string; swing: number; anim: string; shown: boolean; targetX: number; targetZ: number; far: boolean; drawCalls: number; kind: ZombieKind; scale: number; jacket: string; hair: string; steps: number }[] {
     return [...this.bots.values()].map((b) => ({
+      kind: b.kind, scale: b.character.object.scale.x, jacket: b.character.appearance.jacket, hair: b.character.appearance.hair, steps: b.character.steps,
       id: b.id, x: b.state.position.x, z: b.state.position.z, yaw: b.state.yaw, speed: Math.hypot(b.state.velocity.x, b.state.velocity.z),
       state: BOT_STATE_NAMES[b.botState] ?? '?', swing: b.swingSeq, anim: b.state.anim, shown: b.shown, targetX: b.tx, targetZ: b.tz,
       far: !b.near, drawCalls: b.character.describeDetail().meshes,

@@ -28,8 +28,9 @@ export const BOT_STATE_NAMES = ['idle', 'wander', 'pursue', 'navigate', 'tag', '
  * One bot on the wire: [id, x, z, yaw, speed, state, swing]. Position in metres (centimetres kept), yaw in radians as the
  * characters use it (the direction of travel is (sin yaw, cos yaw)), speed in m/s along it, the BotState, and a swing counter
  * that counts up with every tagging swipe (the page plays the swipe when it changes). Height is the town's ground.
+ * Survival's zombies add their kind (Phase 3.19.7: 0 Normal, 1 Runner, 2 Tank; shared/survival.ts ZOMBIE_KINDS); without it, Normal.
  */
-export type BotWire = [id: number, x: number, z: number, yaw: number, speed: number, state: number, swing: number];
+export type BotWire = [id: number, x: number, z: number, yaw: number, speed: number, state: number, swing: number, kind?: number];
 
 /**
  * A snapshot: `n` counts up with every one (pages ignore an older one), `full` says the list is every bot in the world

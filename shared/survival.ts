@@ -8,12 +8,46 @@
  *   every player eliminated (health 0) → defeat.  An eliminated player is out until the next intermission, if a mate survives.
  */
 
+/**
+ * Zombie types (Phase 3.19.7): Survival's computer-controlled zombies come in three kinds. Player-controlled zombies and the
+ * other modes never use them. A kind's index here is its number on the wire (BotWire's 8th entry) and its column in `waveMix`.
+ */
+export type ZombieKind = 'normal' | 'runner' | 'tank';
+export const ZOMBIE_KINDS: readonly ZombieKind[] = ['normal', 'runner', 'tank'];
+
+/**
+ * One zombie type. `speed` is its final chase speed (m/s): the zombies' species strength (Phase 3.20, +15%) is already in it and
+ * is never applied again (Normal: 3.2 × 1.15 = 3.68); it wanders at the same share of BOT_TUNING's wander speed. `health` is
+ * before the multiplayer scaling (`healthPerExtraPlayer`). `scale` sizes the body, and with it the snowball hit area and spacing.
+ */
+export interface ZombieType {
+  health: number;
+  speed: number;
+  damage: number;
+  attackCooldownMs: number;
+  scale: number;
+}
+
+/** The initial solo wave composition: [normal, runner, tank] for each wave (wave 1 first). Its totals are `soloZombies`. */
+const WAVE_MIX: readonly (readonly number[])[] = [
+  [6, 0, 0],
+  [6, 3, 0],
+  [7, 3, 2],
+  [7, 5, 3],
+  [8, 6, 4],
+];
+
 /** Balancing: every number a playtest might want to change is here (health in points, distances in metres, times in ms). */
 export const SURVIVAL = {
   /** Waves in a match. */
   waves: 5,
-  /** Zombies to defeat in each wave when playing alone (wave 1 first). */
-  soloZombies: [6, 9, 12, 15, 18],
+  /**
+   * What each wave is made of when playing alone: [normal, runner, tank] (Phase 3.19.7). A wave's size is `soloZombies` scaled for
+   * the players; its kinds keep these proportions (largest remainders) and come into play in a shuffled order.
+   */
+  waveMix: WAVE_MIX,
+  /** Zombies to defeat in each wave when playing alone (wave 1 first): the totals of `waveMix` (6, 9, 12, 15, 18). */
+  soloZombies: WAVE_MIX.map((m) => m.reduce((a, b) => a + b, 0)) as readonly number[],
   /** Each player beyond the first adds this share of the solo count (0.5: two players face 1.5×, four players 2.5×)... */
   zombiesPerExtraPlayer: 0.5,
   /** ...and this share of a zombie's health (0.1: four players' zombies have 1.3× the health). */
@@ -28,14 +62,20 @@ export const SURVIVAL = {
   /** Zombies appear at least this far from every player in play. */
   zombieClearOfPlayers: 24,
 
-  /** Players' health, and what a zombie's swipe takes (at most one landed swipe per zombie every `zombieAttackCooldownMs`). */
+  /** Players' health. */
   playerHealth: 100,
-  zombieDamage: 15,
-  zombieAttackCooldownMs: 1500,
+  /**
+   * The zombie types (Phase 3.19.7): health (before the multiplayer scaling), chase speed (m/s, final), what one landed swipe
+   * takes, the time between one zombie's landed swipes (ms), and body size. Normal is the zombie of Phases 3.19.3–3.20.
+   */
+  zombieTypes: {
+    normal: { health: 60, speed: 3.68, damage: 15, attackCooldownMs: 1500, scale: 1 },
+    runner: { health: 40, speed: 5.5, damage: 10, attackCooldownMs: 1200, scale: 0.9 },
+    tank: { health: 160, speed: 2.5, damage: 30, attackCooldownMs: 2500, scale: 1.35 },
+  } as Record<ZombieKind, ZombieType>,
   /** After a hit, a player takes no damage for this long. */
   hurtImmunityMs: 800,
-  /** A zombie's health (before the multiplayer scaling) and what the players' attacks take from it. */
-  zombieHealth: 60,
+  /** What the players' attacks take from a zombie. */
   primaryDamage: 25,
   snowballDamage: 25,
   /** At each intermission: survivors recover this much (never above the maximum); the eliminated return with `reviveHealth`. */
@@ -56,6 +96,8 @@ export const SURVIVAL = {
 };
 
 export type SurvivalTuning = typeof SURVIVAL;
+/** Overrides of the tuning (development and tests): any key; zombie types per kind and field. */
+export type SurvivalOverrides = Partial<Omit<SurvivalTuning, 'zombieTypes'>> & { zombieTypes?: Partial<Record<ZombieKind, Partial<ZombieType>>> };
 
 export type SurvivalPhase = 'wave' | 'intermission' | 'victory' | 'defeat';
 
@@ -74,6 +116,8 @@ export interface SurvivalState {
   defeated: number;
   /** Zombies in play now. */
   zombies: number;
+  /** This wave's zombies by kind, [normal, runner, tank] (Phase 3.19.7; they add up to `goal`). */
+  mix?: number[];
   /** Players in play / players in the match. */
   alive: number;
   total: number;
@@ -123,6 +167,41 @@ export type HealthMessage = [id: number, hp: number, max: number, cause: HealthC
  */
 export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1, frost?: 0 | 1];
 
+/**
+ * The tuning with overrides (SURVIVAL_TUNING, tests): zombie types merge per kind and per field; a `waveMix` given without
+ * `soloZombies` sets the wave sizes too.
+ */
+export function withTuning(over: SurvivalOverrides = {}): SurvivalTuning {
+  const types = {} as Record<ZombieKind, ZombieType>;
+  for (const k of ZOMBIE_KINDS) types[k] = { ...SURVIVAL.zombieTypes[k], ...(over.zombieTypes?.[k] ?? {}) };
+  const out: SurvivalTuning = { ...SURVIVAL, ...over, zombieTypes: types };
+  if (over.waveMix && !over.soloZombies) out.soloZombies = over.waveMix.map((m) => m.reduce((a, b) => a + b, 0));
+  return out;
+}
+
+/** A kind's number on the wire (0 normal, 1 runner, 2 tank) and back (anything unknown is Normal). */
+export const kindIndex = (k: ZombieKind): number => ZOMBIE_KINDS.indexOf(k);
+export const kindAt = (n: unknown): ZombieKind => (typeof n === 'number' && ZOMBIE_KINDS[n]) || 'normal';
+
+/**
+ * Splits a wave of `total` zombies into kinds in the proportions of the wave's `waveMix` entry (the last entry serves any later
+ * wave): [normal, runner, tank], adding up to `total`. Largest remainders, ties to the earlier kind; an empty mix is all Normal.
+ */
+export function waveKinds(wave: number, total: number, t: { waveMix: readonly (readonly number[])[] } = SURVIVAL): number[] {
+  const list = t.waveMix;
+  const mix = list.length ? list[Math.min(list.length, Math.max(1, Math.floor(wave))) - 1] : [];
+  const w = ZOMBIE_KINDS.map((_, i) => Math.max(0, Number(mix[i]) || 0));
+  const sum = w.reduce((a, b) => a + b, 0);
+  const n = Math.max(0, Math.floor(total));
+  if (sum <= 0) return [n, 0, 0];
+  const exact = w.map((x) => (x * n) / sum);
+  const out = exact.map(Math.floor);
+  let left = n - out.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => ({ i, r: x - Math.floor(x) })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) out[order[k].i]++;
+  return out;
+}
+
 /** The part of the tuning the population rules read. */
 type PopulationTuning = { soloZombies: readonly number[]; zombiesPerExtraPlayer: number; maxWaveZombies: number };
 
@@ -134,7 +213,11 @@ export function zombiesForWave(wave: number, players = 1, t: PopulationTuning = 
   return Math.max(1, Math.min(t.maxWaveZombies, n));
 }
 
-/** A zombie's health for `players` players. */
-export function zombieHealthFor(players = 1, t: { zombieHealth: number; healthPerExtraPlayer: number } = SURVIVAL): number {
-  return Math.max(1, Math.round(t.zombieHealth * (1 + t.healthPerExtraPlayer * Math.max(0, players - 1))));
+/** A zombie's health for `players` players (a Normal one unless `kind` says otherwise). */
+export function zombieHealthFor(
+  players = 1,
+  t: { zombieTypes: Record<ZombieKind, ZombieType>; healthPerExtraPlayer: number } = SURVIVAL,
+  kind: ZombieKind = 'normal',
+): number {
+  return Math.max(1, Math.round(t.zombieTypes[kind].health * (1 + t.healthPerExtraPlayer * Math.max(0, players - 1))));
 }

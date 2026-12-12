@@ -180,7 +180,7 @@ async function horde() {
 }
 
 async function repeat() {
-  const server = await startServer(o.port, { MAX_POWERUPS: '0', ROOM_CLEANUP_MS: '1500', SURVIVAL_TUNING: JSON.stringify({ intermissionMs: 400, soloZombies: [2, 2, 2, 2, 2], zombieHealth: 25 }) });
+  const server = await startServer(o.port, { MAX_POWERUPS: '0', ROOM_CLEANUP_MS: '1500', SURVIVAL_TUNING: JSON.stringify({ intermissionMs: 400, soloZombies: [2, 2, 2, 2, 2], zombieTypes: { normal: { health: 25 }, runner: { health: 25 }, tank: { health: 25 } } }) });
   const t0 = Date.now();
   const matches = [];
   try {

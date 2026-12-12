@@ -29,15 +29,16 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
 ```
 
 - **Combat.** The alien primary attack (click / tap, the Energy Pulse: 7.8 m in Survival and Aliens vs. Zombies, stopped by walls; see
-  Phase 3.20 in the README) hits a zombie in front of you for 25; a snowball hit does 25 too. A zombie has
-  60 HP (three hits; more with more players, see below). A hit zombie flinches (pop, puff sound); a defeated one bursts (green burst,
+  Phase 3.20 in the README) hits a zombie in front of you for 25; a snowball hit does 25 too. A Normal zombie has
+  60 HP (three hits; more with more players, see below); Runners and Tanks differ (see Zombie types). A hit zombie flinches (pop, puff sound); a defeated one bursts (green burst,
   stars) and is removed from play and from navigation at once. Each zombie is defeated and scored exactly once (to the attacker).
-- **Health.** Players have 100 HP. A zombie's landed swipe takes 15; each zombie can land at most one swipe every 1.5 s, and after
-  any hit the player is immune for 0.8 s. Nobody is eliminated by one hit (seven hits from full).
+- **Health.** Players have 100 HP. A Normal zombie's landed swipe takes 15 (Runner 10, Tank 30); each zombie can land at most one
+  swipe per its cooldown (1.5 s, Runner 1.2 s, Tank 2.5 s), and after any hit the player is immune for 0.8 s. Nobody is eliminated
+  by one hit (seven Normal hits, four Tank hits from full).
 - **Elimination.** At 0 HP a player is out for the rest of the wave (stays connected, sees the HUD). At the next intermission the
   survivors recover 30 HP (capped at 100) and the eliminated return with 50 HP, as long as at least one teammate survived. When
   every player is down the match is a **defeat**. Clearing wave 5 is a **victory**.
-- **Zombies** chase at 3.68 m/s (3.2 base +15%, the zombies' Phase 3.20 strength), spawn at least 24 m from every player and hunt the players across the whole town (no detection range in Survival);
+- **Zombies** (Normal) chase at 3.68 m/s (3.2 base +15%, the zombies' Phase 3.20 strength; Runners 5.5, Tanks 2.5), spawn at least 24 m from every player and hunt the players across the whole town (no detection range in Survival);
   a player standing out of reach (higher than 2 m over the ground) makes them switch to a reachable target or gather beneath.
 - **At most 24 zombies are in play at once.** A wave that needs more sends replacements as zombies fall.
 - **Power-ups** (speed, jump, shield) are on as before; a shield blocks zombie damage for its duration.
@@ -47,6 +48,36 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
   eliminated player cannot collect it. The server decides each pickup once, so two players reaching it together cannot both
   get it. No new pickups appear once the match has ended; all disappear when the round ends or restarts.
 - Late joining is off. A dropped page returns to its place, health and state within 30 s.
+
+## Zombie types (Phase 3.19.7)
+
+Survival's computer-controlled zombies come in three types. Player-controlled zombies, Free-for-All and Aliens vs. Zombies are
+unchanged (their bots carry no type).
+
+| Type | Health | Chase speed | Swipe | Cooldown | Size | Looks and moves |
+|---|---|---|---|---|---|---|
+| Normal | 60 HP | 3.68 m/s | 15 HP | 1.5 s | ×1 | purple jacket, messy tufts; the wobbly shuffle |
+| Runner | 40 HP | 5.5 m/s | 10 HP | 1.2 s | ×0.9 | bright orange hoodie (hood behind the neck), pink mohawk; leans in, quick short steps, pumping arms |
+| Tank | 160 HP | 2.5 m/s | 30 HP | 2.5 s | ×1.35 | bald, closed quilted dark-red coat; slow long strides, deep bob and side roll, heavy arms |
+
+Solo waves: **1:** 6 Normal · **2:** 6 Normal, 3 Runners · **3:** 7 Normal, 3 Runners, 2 Tanks · **4:** 7 Normal, 5 Runners, 3 Tanks ·
+**5:** 8 Normal, 6 Runners, 4 Tanks (6, 9, 12, 15, 18 as before). With more players the wave grows as before and keeps these
+proportions (largest remainders: two players' wave 5 is 12 + 9 + 6, four players' 20 + 15 + 10); every type's health takes the
+multiplayer scaling (+10% per extra player). The kinds come into play in a shuffled order, never more than 24 at once; the wave
+banner names the Runners and Tanks ("Defeat 12 zombies! · 3 Runners · 2 Tanks").
+
+- **One multiplier.** A type's speed is final: Normal's 3.68 already holds the zombies' +15% strength, which the server does not
+  apply again to typed zombies; they wander at the same share of the base wander speed.
+- **Everything else as before, per type.** Health, damage and defeats stay server-authoritative; Power Surge (more damage per hit),
+  Frost Touch (slows any type by the same share), Recovery (health per defeat, any type), Resistance (cuts each type's swipe:
+  13 / 9 / 26 at level 1), shields (block any swipe), Full Health, the solo pause and multiplayer sync all apply to every type. A
+  snowball's hit area and the crowd's spacing scale with the body (a Tank is a bigger target and needs more room).
+- **Looks.** The same zombie model, rig, materials and animations; a type changes its jacket (two crowd-only jackets, not player
+  items), hairstyle, size and gait (`src/character/zombieTypes.ts`). All vertex colours, so the far-detail merge draws the same
+  clothes and hair at every distance and preset (no change of clothes at the near/far switch). Geometry is built once per item and
+  shared; a pooled character is re-dressed only in the slots that differ.
+- **Wire.** Each zombie's `BotWire` carries its kind as an 8th entry (0 Normal, 1 Runner, 2 Tank); `SurvivalState.mix` is the
+  wave's [normal, runner, tank].
 
 ## Pause (solo, Phase 3.20.1)
 
@@ -115,7 +146,8 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | Setting | Value | Meaning |
 |---|---|---|
 | `waves` | 5 | waves in a match |
-| `soloZombies` | 6, 9, 12, 15, 18 | zombies to defeat per wave, one player |
+| `waveMix` | [6,0,0] [6,3,0] [7,3,2] [7,5,3] [8,6,4] | solo composition per wave: [normal, runner, tank] (Phase 3.19.7) |
+| `soloZombies` | 6, 9, 12, 15, 18 | zombies to defeat per wave, one player (the `waveMix` totals) |
 | `zombiesPerExtraPlayer` | 0.5 | each extra player adds half the solo count (2 players 1.5×, 4 players 2.5×) |
 | `healthPerExtraPlayer` | 0.1 | each extra player adds 10% zombie health (4 players: 78 HP) |
 | `maxWaveZombies` | 80 | cap on a wave's total |
@@ -123,10 +155,8 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | `intermissionMs` | 10 000 | pause between waves |
 | `zombieClearOfPlayers` | 24 m | spawn distance from every player |
 | `playerHealth` | 100 | |
-| `zombieDamage` | 15 | per landed swipe |
-| `zombieAttackCooldownMs` | 1 500 | per zombie |
+| `zombieTypes` | see Zombie types | per type: `health` (before scaling), `speed` (final), `damage`, `attackCooldownMs`, `scale` |
 | `hurtImmunityMs` | 800 | after any hit |
-| `zombieHealth` | 60 | before multiplayer scaling |
 | `primaryDamage` / `snowballDamage` | 25 / 25 | |
 | `intermissionHeal` / `reviveHealth` | 30 / 50 | survivors' recovery (capped) / returning players' health |
 | `healthPickups` | 2 | Full Health pickups at once |
@@ -134,12 +164,13 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | `tickMs`, `refreshMs` | 250, 5 000 | the director's step; full-state repeat |
 
 Wave size = round(solo × (1 + 0.5 × (players − 1))), between 1 and 80. `SURVIVAL_TUNING` (JSON, any of these keys, arrays allowed)
-overrides them on a non-production server.
+overrides them on a non-production server; `zombieTypes` merges per type and field (`{"tank":{"health":100}}`), and a `waveMix`
+given without `soloZombies` sets the wave sizes too (`"waveMix":[[1,0,0]]`: every wave all Normal, as the older tests use).
 
 ## How it is built
 
 ```
-shared/survival.ts      balancing, SurvivalState, HealthMessage, ZombieHitMessage, zombiesForWave / zombieHealthFor
+shared/survival.ts      balancing, zombie types, SurvivalState, HealthMessage, ZombieHitMessage, zombiesForWave / waveKinds / zombieHealthFor
 server/survival.ts      SurvivalDirector: waves, goals and replacements, defeat/victory, intermission hook, one timer per match
 server/bots.ts          BotManager: per-zombie health, damage(), activate() for replacements, Survival hunt mode
 server/world.ts         players' health, hurt / immunity / elimination / revive, hitting zombies (swing + snowballs), Full Health
@@ -148,6 +179,7 @@ src/net/BotCrowd.ts     zombie hit pop and a short defeat animation before remov
 src/ui/SurvivalHud.ts   panel, health bar, hurt flash, banners
 shared/upgrades.ts      between-wave upgrades: definitions, caps, offers, modifiers
 src/ui/UpgradePicker.ts the three-card picker and the auto-pick note
+src/character/zombieTypes.ts  each zombie type's look, size and gait (jackets: src/character/cosmetics/jackets.ts)
 src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts)
 ```
 
@@ -169,6 +201,8 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 | `tools/tests/survival.mjs` | over the wire: health sync, damage, immunity and cooldown, no one-hit elimination, zombie health and single defeat/scoring, replacements under the cap, wave progression, solo and co-op, elimination, return and recovery, victory, defeat, Full Health (restore, refused at full and when eliminated, never duplicated, respawns, Survival only), reconnect, rematch cleanup. Server command in the file header. |
 | `tools/tests/survival-pause.mjs` | over the wire: solo pause and resume, zombies still and harmless while paused, no damage right after resuming, health and state kept, frozen ability, cooldown, intermission and Full Health timers, repeated and malformed requests, refusals (countdown, results, two players, Free-for-All), a dropped page and the round's end ending a pause. Server command in the file header. |
 | `tools/tests/upgrades.mjs` | over the wire: upgrade rules and caps, random offers (3 distinct cards, no maxed ones), valid, invalid, duplicate, stale and unoffered picks, auto pick, Vitality/Full Health, Power Surge, Quick Pulse, Long Reach, Resistance, Frost, Regeneration, Recovery, revival and reconnect keeping the build, solo pause freezing the selection, rematch reset, Free-for-All refusal. Server commands in the file header. |
+| `tools/tests/zombie-types.mjs` | the types' numbers, wave composition (solo and multiplayer), health scaling, overrides, hit areas, Resistance / Power Surge per type, the page's looks; headless: the director's typed waves under the cap, each type's speed, Frost, cooldown and damage, navigation through the town (Tanks 48/48 like Normal), a mixed horde's spacing; over the wire: kinds on the wire, speeds, health, damage, Power Surge, Frost, Recovery, Resistance, the solo pause, two players' shared view. Server command in the file header. |
+| `tools/tests/zombie-types-ui.mjs` | real Chrome, every preset: each type's clothes colour at 8, 18 and 45 m, no change of clothes at the near/far switch, sizes on screen, gaits (steps per second), line-up screenshots. |
 | `tools/tests/upgrades-ui.mjs` | real Chrome, desktop and phone: the cards, timer, mouse/tap/key picks, feedback, modifiers applied, auto-pick note, phone fit, pause freezing the timer. |
 | `tools/tests/survival-ui.mjs` | real Chrome: card, room, HUD, health bar, Full Health crosses, fighting zombies through five waves, victory screen |
 | `tools/tests/survival-nav.mjs` | slot pool, gathering beneath an out-of-reach player, jump stability, crowd spacing, cost |
@@ -177,6 +211,6 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 ## Known limitations
 
 - Positions are client-reported (existing trust model); the server checks reach and facing against them.
-- No player-vs-zombie body collision; no special zombies or bosses yet.
+- No player-vs-zombie body collision; no bosses, endless waves or random events yet.
 - Full Health pickups stay visible on the results screen until the round's world is disposed (no new ones spawn after the end).
 - UI verified headless on desktop only.

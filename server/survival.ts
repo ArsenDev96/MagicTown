@@ -3,16 +3,20 @@
  * GameWorld and dies with it: one timer (started when play starts, stopped when it stops and in dispose()), no sockets, nothing
  * shared with other rooms except the read-only town data. The server decides everything here; pages only show the state it sends.
  *
- *   wave N: zombiesForWave(N, players) zombies to defeat; at most `maxActive` in play at once, a replacement appears as one falls
+ *   wave N: zombiesForWave(N, players) zombies to defeat, of the kinds waveKinds() gives (Normal, Runner, Tank; Phase 3.19.7) in a
+ *           shuffled order; at most `maxActive` in play at once, a replacement appears as one falls
  *   every zombie of the wave defeated: the intermission (survivors recover, the eliminated return), then wave N+1
  *   wave 5 done: victory.   every player eliminated: defeat.   the host ends the match: `ended` (by the room, not here)
  *
  * Balancing numbers: shared/survival.ts. Zombie movement and swipes: server/bots.ts. The world (server/world.ts) decides hits
  * and health, tells the director who stands where and who is in play, and reports every zombie it defeats (zombieDefeated).
  */
-import { SURVIVAL, zombieHealthFor, zombiesForWave, type SurvivalPhase, type SurvivalResult, type SurvivalState, type SurvivalTuning } from '../shared/survival.ts';
+import {
+  kindIndex, waveKinds, withTuning, zombieHealthFor, zombiesForWave, ZOMBIE_KINDS,
+  type SurvivalOverrides, type SurvivalPhase, type SurvivalResult, type SurvivalState, type SurvivalTuning, type ZombieKind,
+} from '../shared/survival.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
-import type { BotManager } from './bots.ts';
+import type { BotManager, BotSpec } from './bots.ts';
 import { room, walkable } from './navigation.ts';
 
 /** A player as the director sees them. */
@@ -81,6 +85,12 @@ export class SurvivalDirector {
   private paused = false;
   private pausedLeft = 0;
   private lastSignature = '';
+  /** This wave's kinds (Phase 3.19.7): how many of each, and the order they come into play (the first `spawned` have come). */
+  private mix: number[] = [0, 0, 0];
+  private queue: ZombieKind[] = [];
+  /** Players the current wave was sized for (its zombies' health scaling). */
+  private players = 1;
+  private readonly rng: () => number;
   private lastSentAt = 0;
   private alive = 0;
   private total = 0;
@@ -89,10 +99,32 @@ export class SurvivalDirector {
   private readonly host: SurvivalHost;
   private readonly bots: BotManager;
 
-  constructor(host: SurvivalHost, bots: BotManager, _seed: number, tuning: Partial<SurvivalTuning> = {}) {
+  constructor(host: SurvivalHost, bots: BotManager, seed: number, tuning: SurvivalOverrides = {}) {
     this.host = host;
     this.bots = bots;
-    this.tuning = { ...SURVIVAL, ...tuning };
+    this.tuning = withTuning(tuning);
+    let a = (seed ^ 0x5bd1e995) >>> 0; // mulberry32: the waves' shuffles, reproducible per room and round
+    this.rng = () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /** What a zombie of `kind` is like in this match, for the current wave's players (Phase 3.19.7). */
+  spec(kind: ZombieKind): BotSpec {
+    const t = this.tuning.zombieTypes[kind];
+    return {
+      kind: kindIndex(kind), health: zombieHealthFor(this.players, this.tuning, kind), speed: t.speed, damage: t.damage,
+      cooldownMs: t.attackCooldownMs, scale: t.scale,
+    };
+  }
+
+  /** The current wave's zombies in the order they come into play (tests). */
+  get order(): readonly ZombieKind[] {
+    return this.queue;
   }
 
   get running(): boolean {
@@ -114,7 +146,7 @@ export class SurvivalDirector {
     const left = this.phase !== 'intermission' ? 0 : this.paused ? this.pausedLeft : Math.max(0, this.intermissionEnds - Date.now());
     return {
       n: this.n, phase: this.phase, wave: this.wave, waves: this.tuning.waves, goal: this.goal, defeated: this.defeated,
-      zombies: this.bots.active, alive: this.alive, total: this.total, leftMs: left,
+      zombies: this.bots.active, mix: this.mix.slice(), alive: this.alive, total: this.total, leftMs: left,
       ...(this.paused ? { paused: true } : {}),
     };
   }
@@ -211,7 +243,17 @@ export class SurvivalDirector {
     this.defeated = 0;
     this.spawned = 0;
     this.stats.waves++;
+    this.players = players;
     this.bots.health = zombieHealthFor(players, this.tuning);
+    // The wave's kinds, shuffled (Fisher–Yates), so Runners and Tanks turn up throughout the wave rather than in a block.
+    this.mix = waveKinds(wave, this.goal, this.tuning);
+    const queue: ZombieKind[] = [];
+    ZOMBIE_KINDS.forEach((k, i) => { for (let n = 0; n < this.mix[i]; n++) queue.push(k); });
+    for (let i = queue.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      [queue[i], queue[j]] = [queue[j], queue[i]];
+    }
+    this.queue = queue;
     this.bots.setPopulation(0, [], 0);
     this.topUp();
     this.send();
@@ -221,7 +263,8 @@ export class SurvivalDirector {
   private topUp(): void {
     const room = Math.min(this.goal - this.spawned, this.tuning.maxActive - this.bots.active);
     if (room <= 0) return;
-    const added = this.bots.activate(room, this.positions(false), this.tuning.zombieClearOfPlayers);
+    const specs = this.queue.slice(this.spawned, this.spawned + room).map((k) => this.spec(k));
+    const added = this.bots.activate(room, this.positions(false), this.tuning.zombieClearOfPlayers, specs);
     this.spawned += added;
     this.stats.spawned += added;
   }

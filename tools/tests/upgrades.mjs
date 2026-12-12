@@ -5,10 +5,10 @@
 // Two server set-ups, both with short waves. The main run offers every upgrade still open (upgradeCards 9, a development-only
 // override) so the test can pick exactly what it checks; the second run (`--cards 3`) uses the real three random cards:
 //   PORT=3362 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"zombieHealth":50,"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
 //   node server/index.ts
 //   PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"zombieHealth":50,"zombieClearOfPlayers":12}' \
+//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
 //   node server/index.ts                       then: node tools/tests/upgrades.mjs http://localhost:3363/ --cards 3
 // Everything else (damage, health, immunity, cooldowns, the upgrades' own numbers) is as shared/survival.ts and
 // shared/upgrades.ts say.
@@ -19,7 +19,7 @@
 // cooldown (Quick Pulse), reach (Long Reach), Frost Touch, two players' separate builds, elimination and revival, reconnecting,
 // the solo pause freezing the choice, and the rematch reset.
 import { io } from 'socket.io-client';
-import { SURVIVAL } from '../../shared/survival.ts';
+import { SURVIVAL, withTuning } from '../../shared/survival.ts';
 import { BOT_TUNING } from '../../shared/bots.ts';
 import { RESPAWN_POINTS } from '../../shared/respawn-points.ts';
 import { PRIMARIES, primaryRange, SPECIES_STRENGTHS } from '../../shared/abilities.ts';
@@ -34,8 +34,8 @@ const cardsArg = args.indexOf('--cards');
 const CARDS = cardsArg >= 0 ? Number(args[cardsArg + 1]) : 9;
 /** A spot on open ground (the first respawn point), where zombies can reach a player standing still. */
 const BAIT = { x: RESPAWN_POINTS[0].x, z: RESPAWN_POINTS[0].z };
-const TUNING = { intermissionMs: 5000, soloZombies: [2, 2, 2, 2, 2], maxActive: 2, zombieHealth: 50, zombieClearOfPlayers: 12, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
-const T = { ...SURVIVAL, ...TUNING };
+const TUNING = { intermissionMs: 5000, soloZombies: [2, 2, 2, 2, 2], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, zombieClearOfPlayers: 12, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
+const T = withTuning(TUNING); // all Normal zombies here: zombie-types.mjs covers the other kinds (Phase 3.19.7)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);
 let failed = 0;
@@ -340,7 +340,7 @@ async function fullRun() {
   A.zhits.length = 0;
   // Stand still until hit, then take a Full Health pickup: it restores the upgraded maximum (175).
   const hits = await takeHits(A, 1);
-  check('a zombie hit still takes 15 (no Resistance)', hits.length === 1 && hits[0][0] - hits[0][1] === Math.min(hits[0][0], T.zombieDamage), JSON.stringify(hits));
+  check('a zombie hit still takes 15 (no Resistance)', hits.length === 1 && hits[0][0] - hits[0][1] === Math.min(hits[0][0], T.zombieTypes.normal.damage), JSON.stringify(hits));
   const hid = A.healthIds()[0];
   const spot = A.powerups.get(hid);
   A.at(spot[2], spot[3] + 0.12, spot[4]);
@@ -348,7 +348,7 @@ async function fullRun() {
   A.s.emit('powerup:collect', hid);
   check('Full Health restores the upgraded maximum health (175)', await waitFor(() => A.hp === 175 && A.max === 175, 3000), `${A.hp}/${A.max}`);
   await clearWave([A]);
-  const firstHit = A.zhits.map((h) => h.m).find((h) => h[3] === A.id() && h[2] === T.zombieHealth && h[1] < T.zombieHealth);
+  const firstHit = A.zhits.map((h) => h.m).find((h) => h[3] === A.id() && h[2] === T.zombieTypes.normal.health && h[1] < T.zombieTypes.normal.health);
   check('Power Surge: a hit takes 30 instead of 25', !!firstHit && firstHit[2] - firstHit[1] === 30, JSON.stringify(firstHit));
   check('victory after five waves; no cards after the last wave', await waitFor(() => A.room.round?.survival?.result === 'victory', 8000) && !A.ups.some((u) => u.m.offer?.wave === 5));
 
@@ -420,7 +420,7 @@ async function fullRun() {
   // Q is the bait: zombies swipe at Q, standing still. With Resistance 1 (or more, if it was also the automatic pick) a swipe takes less.
   const qMods = upgradeMods(Q.up.levels);
   const qHits = await takeHits(Q, 2);
-  const want = damageTaken(T.zombieDamage, qMods);
+  const want = damageTaken(T.zombieTypes.normal.damage, qMods);
   check(`Resistance: a zombie's swipe takes ${want} instead of 15`, qHits.length === 2 && qHits.every(([a, b]) => b === Math.max(0, a - want)), JSON.stringify(qHits));
   await clearWave([P, Q]);
   await P.offerFor(3); await Q.offerFor(3);

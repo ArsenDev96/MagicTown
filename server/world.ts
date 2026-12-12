@@ -76,7 +76,7 @@ import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 import { BOT_TUNING } from '../shared/bots.ts';
-import { SURVIVAL, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
+import { withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import {
   NO_MODS, damageTaken, levelOf, parsePick, rollOffer, upgradeMods, upgradedDamage, upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
   UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradeState,
@@ -100,7 +100,7 @@ export interface WorldConfig {
   /** The BotManager class, supplied by the server only when `bots` > 0 (so the normal game never loads the bots' code or navigation tables). */
   botManager?: typeof BotManager;
   /** Survival (Phase 3.19.1): the director class, supplied with `botManager` once the server has loaded them (never in a plain server's startup). */
-  survival?: { director: typeof SurvivalDirector; tuning?: Partial<SurvivalTuning> & { upgradeCards?: number } };
+  survival?: { director: typeof SurvivalDirector; tuning?: SurvivalOverrides & { upgradeCards?: number } };
 }
 
 /** A player entering the world, as the room knows them (name already unique within the room). */
@@ -323,7 +323,7 @@ export class GameWorld {
     this.io = io;
     this.survivalEnd = survivalEnd;
     this.survival = mode.rules.teams === 'survival';
-    this.sv = this.survival ? { ...SURVIVAL, ...cfg.survival?.tuning } : null;
+    this.sv = this.survival ? withTuning(cfg.survival?.tuning) : null;
     this.healthMax = this.sv && cfg.survival ? Math.max(0, Math.floor(this.sv.healthPickups)) : 0;
     this.healthSpots = cfg.survival?.director.healthSpots ?? [];
     this.cardCount = Math.max(1, Math.min(UPGRADE_IDS.length, Math.floor(cfg.survival?.tuning?.upgradeCards ?? UPGRADES.offerSize)));
@@ -347,7 +347,7 @@ export class GameWorld {
       // Survival: a pool of zombie slots (all out of play) that the director fills wave by wave. Available on any server, development flags or not.
       if (!cfg.botManager || !cfg.survival) throw new Error('Survival needs the bot modules');
       this.bots = new cfg.botManager(this.botHost(), this.sv!.maxActive, hashString(this.channel), spawns, true);
-      this.bots.attackCooldownMs = this.sv!.zombieAttackCooldownMs;
+      this.bots.attackCooldownMs = this.sv!.zombieTypes.normal.attackCooldownMs; // each zombie type brings its own (Phase 3.19.7)
       this.director = new cfg.survival.director(this.survivalHost(), this.bots, hashString(this.channel), cfg.survival.tuning);
     } else {
       this.bots = cfg.bots > 0 && cfg.botManager ? new cfg.botManager(this.botHost(), Math.min(cfg.bots, BOT_TUNING.maxBots), hashString(this.channel), spawns) : null;
@@ -606,14 +606,16 @@ export class GameWorld {
   }
 
   /**
-   * Survival (Phase 3.19.3): a zombie's swipe landed. It takes `zombieDamage` unless the player was hit less than `hurtImmunityMs`
+   * Survival (Phase 3.19.3): a zombie's swipe landed. It takes the zombie type's damage (Phase 3.19.7), less Resistance, unless the
+   * player was hit less than `hurtImmunityMs`
    * ago; at 0 health the player is out for the rest of the wave (they return at the next intermission).
    */
   private hurt(rec: PlayerRecord, bot: BotView, now: number): void {
     const sv = this.sv!;
     if (now < rec.hurtUntil || rec.hp <= 0) return;
     rec.hurtUntil = now + sv.hurtImmunityMs;
-    this.setHealth(rec, Math.max(0, rec.hp - damageTaken(sv.zombieDamage, rec.build.mods)), 'hit', bot.id);
+    const dmg = bot.damage > 0 ? bot.damage : sv.zombieTypes.normal.damage;
+    this.setHealth(rec, Math.max(0, rec.hp - damageTaken(dmg, rec.build.mods)), 'hit', bot.id);
     if (rec.hp > 0) return;
     this.takeOut(rec, bot.id, bot.tags, now, sv.eliminatedHoldMs, 0);
     this.log(`bot #${bot.id} eliminated ${rec.info.name}`);
@@ -1591,7 +1593,7 @@ export class GameWorld {
     const handY = f.oy + SNOWBALLS.handUp;
     let best: { id: number; s: number } | null = null;
     this.bots.forEachActive((b) => {
-      const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, handY, s0, s1, b.x, 0, b.z);
+      const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, handY, s0, s1, b.x, 0, b.z, b.scale); // a Tank is a bigger target (Phase 3.19.7)
       if (s >= 0 && (!best || s < best.s)) best = { id: b.id, s };
     });
     return best;

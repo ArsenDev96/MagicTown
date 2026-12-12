@@ -102,7 +102,10 @@ export class SurvivalHud {
     }
     // Announcements.
     if (s.phase === 'wave' && s.wave > 0 && s.wave !== this.lastWave) {
-      this.say(`Wave ${s.wave}`, `Defeat ${s.goal} zombie${s.goal === 1 ? '' : 's'}!`, now + 3.2);
+      // Phase 3.19.7: the wave's Runners and Tanks, when there are any ("Defeat 12 zombies! · 3 Runners · 2 Tanks").
+      const [, runners = 0, tanks = 0] = s.mix ?? [];
+      const extra = [runners ? `${runners} Runner${runners === 1 ? '' : 's'}` : '', tanks ? `${tanks} Tank${tanks === 1 ? '' : 's'}` : ''].filter(Boolean);
+      this.say(`Wave ${s.wave}`, `Defeat ${s.goal} zombie${s.goal === 1 ? '' : 's'}!${extra.length ? ' · ' + extra.join(' · ') : ''}`, now + 3.2);
     } else if (s.phase === 'intermission' && this.lastPhase !== 'intermission') {
       this.say(`Wave ${s.wave} cleared!`, '', now + SURVIVAL.intermissionMs / 1000 + 5);
     } else if (s.phase === 'victory' && this.lastPhase !== 'victory') {

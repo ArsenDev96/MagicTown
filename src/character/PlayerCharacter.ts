@@ -291,6 +291,20 @@ const PERSONALITY: Record<SpeciesId, Personality> = {
   zombie: { bob: 0.03, legAmp: 0.56, armAmp: 0.55, armRest: 0.16, lean: 0.08, waddle: 0.13, stretch: 0.09, squash: 0.13 },
 };
 
+/**
+ * A gait on top of the species' personality (Phase 3.19.7: Survival's Runner and Tank zombies; players have none). `stride` scales
+ * the stride length (match it to the body's size so feet don't slide), the others scale the leg and arm swing and the bob, add
+ * forward lean (rad) and scale the side-to-side roll.
+ */
+export interface Gait {
+  stride: number;
+  leg: number;
+  arm: number;
+  bob: number;
+  lean: number;
+  waddle: number;
+}
+
 /** Margin above an accessory's resting top (body-local m) for bobbing, hops and the jump stretch. */
 const TOP_STRETCH = 1.09;
 const TOP_BOB = 0.07;
@@ -321,6 +335,8 @@ export class PlayerCharacter implements CharacterView {
   walkSpeedRef = 4.2;
   /** Sprinting speed (m/s): the sprint pose (longer strides, lean) is full strength here. */
   sprintSpeedRef = 6.5;
+  /** A different way of moving (Survival's zombie types, Phase 3.19.7), or null: the species' own. */
+  gait: Gait | null = null;
 
   private readonly scaled = new Group();
   private readonly bodyPivot = new Group();
@@ -594,8 +610,10 @@ export class PlayerCharacter implements CharacterView {
    * accessories only slots that changed are touched (geometry and materials are shared, built once
    * per item and species); nothing else is rebuilt.
    */
-  setAppearance(next: Look): void {
-    const look = normalizeLook(next);
+  setAppearance(next: Look, crowd = false): void {
+    // `crowd`: a look made by the page itself for a computer-controlled zombie (Phase 3.19.7: its type's jacket, which is not a
+    // player item). It is shown as given; anything from a player or the network is checked against the registry first.
+    const look = crowd ? { ...next } : normalizeLook(next);
     const speciesChanged = look.species !== this.look.species;
     const prev = this.look;
     this.look = { ...look };
@@ -897,7 +915,8 @@ export class PlayerCharacter implements CharacterView {
     this.walk = damp(this.walk, airborne ? 0 : Math.min(1, speed / this.walkSpeedRef), 10, dt);
     // One stride cycle (two steps) per ~1.1 m travelled (longer strides when sprinting, so the
     // cadence rises ~1.3x rather than 1.55x): feet don't slide. Legs pause in the air.
-    if (!airborne) this.phase = (this.phase + (speed * dt * Math.PI * 2) / (1.1 + 0.35 * sp)) % (Math.PI * 200);
+    const gt = this.gait;
+    if (!airborne) this.phase = (this.phase + (speed * dt * Math.PI * 2) / ((1.1 + 0.35 * sp) * (gt ? gt.stride : 1))) % (Math.PI * 200);
     // A foot is planted at the low point of the bob (phase = π/2 + kπ): one footstep per crossing.
     const stepIndex = Math.floor(this.phase / Math.PI - 0.5);
     if (stepIndex !== this.stepIndex) {
@@ -928,16 +947,16 @@ export class PlayerCharacter implements CharacterView {
     const w = this.walk;
     const s = Math.sin(this.phase);
     const idle = (1 - w) * (1 - this.air);
-    const bob = Math.abs(Math.cos(this.phase)) * P.bob * w * (1 + 0.4 * sp);
+    const bob = Math.abs(Math.cos(this.phase)) * P.bob * w * (1 + 0.4 * sp) * (gt ? gt.bob : 1);
     const breathe = Math.sin(this.time * 2.4) * idle;
 
-    const legAmp = P.legAmp * (1 + 0.25 * sp);
+    const legAmp = P.legAmp * (1 + 0.25 * sp) * (gt ? gt.leg : 1);
     this.legL.rotation.set(s * legAmp * w, 0, 0);
     this.legR.rotation.set(-s * legAmp * w * (alien ? 1 : 0.8), 0, 0); // the zombie limps a little
 
     this.bodyPivot.position.y = f.baseY + bob;
-    this.bodyPivot.rotation.x = P.lean * w + 0.12 * sp; // subtle extra forward lean when sprinting
-    this.bodyPivot.rotation.z = s * P.waddle * w;
+    this.bodyPivot.rotation.x = P.lean * w + 0.12 * sp + (gt ? gt.lean * w : 0); // subtle extra forward lean when sprinting
+    this.bodyPivot.rotation.z = s * P.waddle * w * (gt ? gt.waddle : 1);
     this.bodyPivot.rotation.y = 0;
     this.bodyPivot.scale.set(1 - breathe * 0.008, 1 + breathe * 0.018, 1 - breathe * 0.008);
 
@@ -953,6 +972,10 @@ export class PlayerCharacter implements CharacterView {
 
     if (alien) this.alienPose(w, sp, idle);
     else this.zombiePose(w, sp, idle, dt);
+    if (gt) { // the type's arm swing (a Runner pumps and reaches, a Tank's arms hang heavy)
+      this.armL.rotation.x *= 1 + (gt.arm - 1) * w;
+      this.armR.rotation.x *= 1 + (gt.arm - 1) * w;
+    }
 
     this.axePivot.rotation.x = AXE_REST;
     this.blasterPivot.rotation.set(BLASTER_REST, 0, 0.42);

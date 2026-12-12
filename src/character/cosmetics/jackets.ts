@@ -193,6 +193,13 @@ const STYLES: Record<string, JacketStyle> = {
   },
   hoodie: { body: '#3fae5f', trim: '#2f8a4a', sleeve: '#3fae5f', cuff: '#2f8a4a', open: [0, 0], metal: '#f2f2f2', hood: true, pockets: 'kangaroo' },
   'leather-jacket': { body: '#22202a', trim: '#121118', sleeve: '#22202a', cuff: '#121118', open: [0.16, 0.6], metal: '#d9dde6', pockets: 'patch', shiny: true },
+  // Survival's zombie types (Phase 3.19.7), worn only by computer-controlled zombies: not in the shared cosmetics registry, so
+  // never offered to (or accepted from) a player. A Runner's bright orange hoodie; a Tank's closed, quilted dark-red coat.
+  'runner-hoodie': { body: '#f27a12', trim: '#c65a08', sleeve: '#f27a12', cuff: '#c65a08', open: [0, 0], metal: '#fff1dc', hood: true, pockets: 'kangaroo' },
+  'tank-coat': {
+    body: '#7c1420', trim: '#4a0a12', sleeve: '#7c1420', cuff: '#4a0a12', open: [0, 0], metal: '#4a0a12', pockets: 'patch',
+    pattern: stitched('#561019', 0.055),
+  },
 };
 
 const jacket = (id: string): AccessoryDef => ({ build: () => build(STYLES[id]) });
@@ -204,4 +211,6 @@ export const JACKETS = {
   'varsity-jacket': jacket('varsity-jacket'),
   hoodie: jacket('hoodie'),
   'leather-jacket': jacket('leather-jacket'),
+  'runner-hoodie': jacket('runner-hoodie'),
+  'tank-coat': jacket('tank-coat'),
 };
