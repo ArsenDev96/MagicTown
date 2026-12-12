@@ -61,6 +61,9 @@ interface Bot extends BotView {
   yaw: number;
   /** Current speed along the facing (m/s). */
   speed: number;
+  /** Frost Touch (Phase 3.19.6): moves at `slowFactor` of its speed until `slowUntil` (the bots' clock, ms). */
+  slowUntil: number;
+  slowFactor: number;
   swing: number;
   /** A tagging bot's target and its swipe's impact time; the next swipe may start at `tagReadyAt`. */
   target: BotTarget | null;
@@ -252,6 +255,20 @@ export class BotManager {
     return { hp: b.hp, max: b.maxHp, defeated: b.hp === 0 };
   }
 
+  /**
+   * Survival's Frost Touch (Phase 3.19.6): a bot in play moves at `factor` (0–1) of its speed for `ms` (the bots' clock, so a
+   * pause holds it). A new slow replaces a weaker or shorter one, never shortens one. Returns whether the bot was slowed.
+   */
+  slow(id: number, factor: number, ms: number): boolean {
+    const b = this.bots[id - BOT_ID_BASE];
+    if (!b || b.state === BotState.Inactive || b.hp <= 0 || !(ms > 0)) return false;
+    const now = this.clock();
+    const f = Math.max(0.05, Math.min(1, factor));
+    b.slowFactor = now < b.slowUntil ? Math.min(b.slowFactor, f) : f;
+    b.slowUntil = Math.max(b.slowUntil, now + ms);
+    return true;
+  }
+
   /** Every bot in play (the world's hit checks). */
   forEachActive(visit: (b: BotView) => void): void {
     for (const b of this.bots) if (b.state !== BotState.Inactive && (b.hp > 0 || b.maxHp === 0)) visit(b);
@@ -399,7 +416,7 @@ export class BotManager {
     const yaw = rng() * Math.PI * 2 - Math.PI;
     const b: Bot = {
       id: BOT_ID_BASE + index, index, x, z, tags: 0, hp: this.health, maxHp: this.health,
-      state: BotState.Idle, yaw, speed: 0, swing: 0,
+      state: BotState.Idle, yaw, speed: 0, slowUntil: 0, slowFactor: 1, swing: 0,
       target: null, impactAt: 0, tagReadyAt: 0,
       path: new Float32Array(128), pathLen: 0, pathAt: 0,
       goalX: x, goalZ: z, hasGoal: false, needsPath: false, pathedAt: 0, planFails: 0, pathGoalX: 0, pathGoalZ: 0,
@@ -740,6 +757,7 @@ export class BotManager {
         want = 0; // idle, tagging
         break;
     }
+    if (want > 0 && now < b.slowUntil) want *= b.slowFactor; // Frost Touch (Phase 3.19.6)
 
     // Turn (the swipe's facing is set in think), slow down for sharp turns, ease the speed.
     if (want > 0) {

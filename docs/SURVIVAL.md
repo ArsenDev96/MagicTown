@@ -65,6 +65,40 @@ running"). A pause ends when the player resumes, leaves or drops, or the round e
 How: the world (`server/world.ts`) and the bots (`server/bots.ts`) keep every deadline on their own clock, which stands still while
 paused; the director (`server/survival.ts`) keeps the intermission's time left; pickup respawns are timers the pause holds.
 
+## Between-wave upgrades (Phase 3.19.6)
+
+After every wave but the last, each player is offered **three random upgrade cards** and picks one (click, tap or keys 1–3).
+It applies at once. The 10 s intermission is unchanged; when it ends, anyone who has not picked gets a random card from their
+own offer ("⏱ Time's up: X chosen for you"). Eliminated players pick too: they return with the next wave and keep their build.
+Upgrades last for the match: they survive elimination, revival and a dropped page, and a rematch starts everyone from zero.
+Maxed upgrades are never offered. Solo pause freezes the selection timer (and refuses picks while paused); in multiplayer the
+menu does not stop it. The picker sits above the HUD and under the pause menu; it releases the captured mouse so the cards can be
+clicked and recaptures it after the pick.
+
+| Upgrade | Per level | Max level | Cap (`UPGRADES.limits`) |
+|---|---|---|---|
+| Vitality | +25 max HP (raises current HP by the same) | 3 | +100 |
+| Quick Pulse | −15% attack cooldown | 3 | ≥ 50% of base, ≥ 300 ms; server interval ≥ 160 ms |
+| Power Surge | +20% attack damage | 3 | ×2 |
+| Long Reach | +15% primary attack range | 2 | ×1.3, ≤ 10.5 m |
+| Fast Feet | +10% movement speed | 3 | ×1.3 |
+| Resistance | −15% zombie damage taken | 3 | ≤ 60%, at least 1 damage |
+| Regeneration | +1 HP per second | 2 | ≤ 3 HP/s |
+| Frost Touch | hit zombies slowed to 70% for 1.5 s (L2: 50% for 2.5 s) | 2 | ≥ 40% speed |
+| Recovery | +5 HP per zombie you defeat | 2 | ≤ 15 HP |
+
+Everything (names, levels, numbers, caps, the stacking rules and the helpers that apply them) is in
+[`shared/upgrades.ts`](../shared/upgrades.ts) (`UPGRADES`, `upgradeMods`). Stacking is additive per level and each multiplier is
+applied once, on top of the species strengths (long-range aliens, faster zombies). Full Health, the intermission heal and revival
+use the upgraded maximum. `SURVIVAL_TUNING` accepts `upgradeCards` (1–9 cards per offer) for tests.
+
+Server authority: `server/world.ts` keeps each player's build by session, rolls the offers when the intermission starts, validates
+`upgrade:pick` (`[wave, id]`, answered with a `PickReply`; refusals `not-in-game`, `not-survival`, `no-offer`, `stale`,
+`not-offered`, `already-picked`, `paused`, `bad-request`), auto-picks at the intermission's end and applies health, damage,
+resistance, attack interval, range, regeneration, Frost (`bots.slow`) and Recovery. `upgrade:state` (`{n, levels, offer}`) goes to
+the player after every change and `world:init` carries it, so a reconnected page gets its levels and any open offer. The page
+uses the same helpers for its cooldown, reach and walking speed. Upgrades exist only in Survival; other modes refuse picks.
+
 ## HUD and results
 
 Top panel: **Wave n / 5** (and "next in N s" during the intermission), **🧟 zombies remaining**, **👽 surviving teammates /
@@ -112,12 +146,14 @@ server/world.ts         players' health, hurt / immunity / elimination / revive,
 server/rooms.ts         the room: everyone is an alien, ends the round on victory/defeat
 src/net/BotCrowd.ts     zombie hit pop and a short defeat animation before removal
 src/ui/SurvivalHud.ts   panel, health bar, hurt flash, banners
+shared/upgrades.ts      between-wave upgrades: definitions, caps, offers, modifiers
+src/ui/UpgradePicker.ts the three-card picker and the auto-pick note
 src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts)
 ```
 
 - **Server-authoritative.** The server decides hits on zombies (reach and facing check against its own positions), zombie damage
   to players, health, elimination, revival, pickups, wave goals and the result. New events: `player:health` (`[id, hp, max, cause,
-  by]`, cause `hit` | `heal` | `pickup` | `revive`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated]`); the Full Health
+  by]`, cause `hit` | `heal` | `pickup` | `revive` | `regen` | `upgrade`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated, frost?]`); the Full Health
   pickup reuses `powerup:spawn` / `powerup:taken` with ability `health`. `world:init` carries each player's `hp`.
 - **No duplicate defeats.** `damage()` ignores a zombie already at 0 HP or inactive; the defeat is counted, scored and deactivated
   in the same step, so a second hit (swing and snowball in one tick, two players at once) does nothing.
@@ -132,6 +168,8 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 |---|---|
 | `tools/tests/survival.mjs` | over the wire: health sync, damage, immunity and cooldown, no one-hit elimination, zombie health and single defeat/scoring, replacements under the cap, wave progression, solo and co-op, elimination, return and recovery, victory, defeat, Full Health (restore, refused at full and when eliminated, never duplicated, respawns, Survival only), reconnect, rematch cleanup. Server command in the file header. |
 | `tools/tests/survival-pause.mjs` | over the wire: solo pause and resume, zombies still and harmless while paused, no damage right after resuming, health and state kept, frozen ability, cooldown, intermission and Full Health timers, repeated and malformed requests, refusals (countdown, results, two players, Free-for-All), a dropped page and the round's end ending a pause. Server command in the file header. |
+| `tools/tests/upgrades.mjs` | over the wire: upgrade rules and caps, random offers (3 distinct cards, no maxed ones), valid, invalid, duplicate, stale and unoffered picks, auto pick, Vitality/Full Health, Power Surge, Quick Pulse, Long Reach, Resistance, Frost, Regeneration, Recovery, revival and reconnect keeping the build, solo pause freezing the selection, rematch reset, Free-for-All refusal. Server commands in the file header. |
+| `tools/tests/upgrades-ui.mjs` | real Chrome, desktop and phone: the cards, timer, mouse/tap/key picks, feedback, modifiers applied, auto-pick note, phone fit, pause freezing the timer. |
 | `tools/tests/survival-ui.mjs` | real Chrome: card, room, HUD, health bar, Full Health crosses, fighting zombies through five waves, victory screen |
 | `tools/tests/survival-nav.mjs` | slot pool, gathering beneath an out-of-reach player, jump stability, crowd spacing, cost |
 | `tools/performance/survival.mjs` | FPS, server CPU, network, memory; `--only repeat` plays eight short combat matches and checks cleanup |

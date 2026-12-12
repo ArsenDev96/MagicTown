@@ -32,6 +32,9 @@ export const FX_COLORS = {
   swipe: new Color('#7be04a'),
   stomp: new Color('#8eea5a'),
   stompEdge: new Color('#d8ff7a'),
+  /** Survival's Frost Touch upgrade (Phase 3.19.6): icy blue. */
+  frost: new Color('#8fd8ff'),
+  frostEdge: new Color('#e6f7ff'),
 } as const;
 
 let orbParts: { core: SphereGeometry; halo: SphereGeometry; coreMat: MeshBasicMaterial; haloMat: MeshBasicMaterial } | null = null;

@@ -28,8 +28,12 @@ export interface SurvivalPlayer {
 /** What the director needs from its world. */
 export interface SurvivalHost {
   eachPlayer(fn: (p: SurvivalPlayer) => void): void;
-  /** A wave was cleared: survivors recover some health and every eliminated player returns. */
+  /** A wave was cleared: survivors recover some health and every eliminated player returns (and upgrade cards are offered). */
   intermission(): void;
+  /** The intermission is over, the next wave starts now: upgrade picks still open are made for the players (Phase 3.19.6). */
+  intermissionEnd?(): void;
+  /** Every director step while the match runs (never while paused or over): health regeneration (Phase 3.19.6). */
+  tick?(): void;
   send(state: SurvivalState): void;
   /** The match is over (victory or defeat); the room ends the round. */
   end(result: SurvivalResult): void;
@@ -98,6 +102,11 @@ export class SurvivalDirector {
   /** Victory or defeat: nothing more happens in this match. */
   get over(): boolean {
     return this.finished;
+  }
+
+  /** Between two waves (upgrade cards may be picked). */
+  get inIntermission(): boolean {
+    return this.phase === 'intermission' && !this.finished && !this.disposed;
   }
 
   /** The match as pages should show it now (world:init, and every change). */
@@ -235,9 +244,12 @@ export class SurvivalDirector {
   private run(): void {
     const now = Date.now();
     this.count();
+    this.host.tick?.();
     if (this.phase === 'intermission') {
-      if (now >= this.intermissionEnds) this.beginWave(this.wave + 1);
-      else this.maybeSend(now);
+      if (now >= this.intermissionEnds) {
+        this.host.intermissionEnd?.(); // the cards still open are chosen for the players, then the next wave
+        this.beginWave(this.wave + 1);
+      } else this.maybeSend(now);
       return;
     }
     if (this.phase !== 'wave') return;

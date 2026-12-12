@@ -723,3 +723,20 @@ PORT=3312 SOLO_TESTING=1 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/strengths.mjs http://localhost:3312/   # values, AI speed/navigation, server reach and walls
 node tools/tests/strengths-ui.mjs http://localhost:3312/                                     # after npm run build: two Chrome pages
 ```
+
+## Phase 3.19.6 — Between-wave upgrades
+
+```
+PORT=3362 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
+SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"zombieHealth":50,"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+node server/index.ts
+PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
+SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"zombieHealth":50,"zombieClearOfPlayers":12}' \
+node server/index.ts
+node tools/tests/upgrades.mjs http://localhost:3362/                  # rules, every upgrade's effect, picks, revival, reconnect, pause, rematch
+node tools/tests/upgrades.mjs http://localhost:3363/ --cards 3        # the real three random cards and the automatic pick
+node tools/tests/upgrades-ui.mjs http://localhost:3363/ [--shots DIR] # after npm run build: desktop and phone Chrome
+```
+
+`upgradeCards` (development only) offers every open upgrade so the main run can pick exactly what it checks. `survival.mjs` now
+expects each zombie hit to deal the zombie damage reduced by the player's current Resistance.

@@ -41,6 +41,7 @@ import { COLLECTIBLES, FLAME_RANGE_MAX, POWERUPS, isCollectibleKind } from '../s
 import { parseResume, parseSession, type ClientToServerEvents, type ServerToClientEvents } from '../shared/protocol.ts';
 import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
 import { SURVIVAL } from '../shared/survival.ts';
+import type { PickReply } from '../shared/upgrades.ts';
 import { Lobby, type Conn } from './rooms.ts';
 import type { GameWorld, PlayerRecord, WorldConfig } from './world.ts';
 
@@ -81,14 +82,16 @@ const botsCode = DEV_BOTS > 0 ? await import('./bots.ts') : null;
 const navCode = DEV_BOTS > 0 ? await import('./navigation.ts') : null;
 /**
  * Survival's balance can be overridden for tests (SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[2,2,2,2,2]}'), never in production.
+ * `upgradeCards` (Phase 3.19.6) sets how many upgrade cards are offered (9: every upgrade still open, so a test can pick any).
  */
-function survivalTuning(): Partial<typeof SURVIVAL> {
+function survivalTuning(): Partial<typeof SURVIVAL> & { upgradeCards?: number } {
   if (PRODUCTION || !process.env.SURVIVAL_TUNING) return {};
   try {
     const raw = JSON.parse(process.env.SURVIVAL_TUNING) as Record<string, unknown>;
     const out: Record<string, number | number[]> = {};
     const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     for (const [k, v] of Object.entries(raw)) {
+      if (k === 'upgradeCards' && num(v)) { out[k] = v; continue; }
       if (!(k in SURVIVAL)) continue;
       if (num(v)) out[k] = v;
       else if (Array.isArray(v) && v.length > 0 && v.every(num)) out[k] = v; // the wave list
@@ -364,6 +367,19 @@ io.on('connection', (socket) => {
   socket.on('ability:special', game((w, r, p) => w.special(r, p)));
   // Solo Survival pause (Phase 3.20.1): the room and the world decide whether this page may pause.
   socket.on('game:pause', (paused, ack) => lobby.pause(conn, paused, ack));
+  // Survival between-wave upgrades (Phase 3.19.6): only for a player in their own room's running world; the world decides.
+  socket.on('upgrade:pick', (payload, ack) => {
+    const answer = (reply: PickReply) => { if (typeof ack === 'function') ack(reply); };
+    const m = conn.member;
+    const world = m?.room.world;
+    if (!world || !m.player) return answer({ ok: false, code: 'not-in-game' });
+    try {
+      answer(world.pickUpgrade(m.player, payload));
+    } catch (err) {
+      console.warn(`[mp] bad upgrade pick from #${m.id}:`, err);
+      answer({ ok: false, code: 'bad-request' });
+    }
+  });
 
   // Appearance changes (Phase 3.8): validated against the registry (anything unknown, malformed or
   // oversized is ignored), then shown in the room's lobby and relayed in its game (rate-limited).

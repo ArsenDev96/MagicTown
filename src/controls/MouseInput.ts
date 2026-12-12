@@ -77,7 +77,7 @@ export class MouseInput {
         return;
       }
       if (this.ignoreTouch && e.pointerType === 'touch') return;
-      if (this.dragging || (e.target as HTMLElement).closest('.hud, .loader, .welcome, .lobby, .results, .touch, .settings-sheet')) return;
+      if (this.dragging || (e.target as HTMLElement).closest('.hud, .loader, .welcome, .lobby, .results, .touch, .settings-sheet, .up-picker')) return;
       // Release focus from UI controls (e.g. the quality <select>) so keys reach the game.
       (document.activeElement as HTMLElement | null)?.blur?.();
       const capture = e.pointerType === 'mouse' && this.lockSupported;

@@ -18,6 +18,7 @@ import { io } from 'socket.io-client';
 import { SURVIVAL, zombieHealthFor, zombiesForWave } from '../../shared/survival.ts';
 import { BOT_ID_BASE } from '../../shared/bots.ts';
 import { POWERUP_POINTS } from '../../shared/powerup-points.ts';
+import { damageTaken, upgradeMods } from '../../shared/upgrades.ts';
 
 const args = process.argv.slice(2);
 const production = args.includes('--production');
@@ -54,6 +55,7 @@ const open = (name, session = 'sv' + rand()) => new Promise((resolve, reject) =>
   s.on('world:init', (m) => {
     c.init = m; c.inits++; c.st = m.survival ?? null; c.bots.clear(); c.powerups.clear();
     c.hp = typeof m.you.hp === 'number' ? m.you.hp : null;
+    c.up = m.upgrades ?? null;
     for (const w of m.bots?.bots ?? []) c.bots.set(w[0], w);
     for (const p of m.powerups ?? []) c.powerups.set(p[0], p);
     if (c.room?.round) s.emit('round:loaded', c.room.round.id);
@@ -64,7 +66,10 @@ const open = (name, session = 'sv' + rand()) => new Promise((resolve, reject) =>
     if (m.full) c.bots.clear();
     for (const w of m.bots) { if (w[5] === 6) c.bots.delete(w[0]); else c.bots.set(w[0], w); }
   });
-  s.on('player:health', (m) => { c.health.push({ m, at: Date.now() }); if (m[0] === c.init?.you.id) c.hp = m[1]; });
+  // Phase 3.19.6: these clients never pick an upgrade card, so the server picks one at each intermission's end; a hit's damage
+  // is what our Resistance level (if any was picked for us) leaves of the zombie damage.
+  s.on('upgrade:state', (m) => { if (!c.up || m.n > c.up.n) c.up = m; });
+  s.on('player:health', (m) => { c.health.push({ m, at: Date.now(), dmg: damageTaken(T.zombieDamage, upgradeMods(c.up?.levels ?? {})) }); if (m[0] === c.init?.you.id) c.hp = m[1]; });
   s.on('zombie:hit', (m) => c.zhits.push(m));
   s.on('powerup:spawned', (p) => { c.powerups.set(p[0], p); c.spawned.push(p); });
   s.on('powerup:taken', (m) => { c.powerups.delete(m[0]); c.taken.push(m); });
@@ -121,9 +126,9 @@ const clearWave = (c, ms) => { const w = c.st.wave; return fight(c, () => c.st.w
 function hitsOf(c, id, start = T.playerHealth) {
   let prev = start;
   const out = [];
-  for (const { m, at } of c.health) {
+  for (const { m, at, dmg } of c.health) {
     if (m[0] !== id) continue;
-    if (m[3] === 'hit' && prev !== null) out.push([prev, m[1], at, m[4]]);
+    if (m[3] === 'hit' && prev !== null) out.push([prev, m[1], at, m[4], dmg]);
     prev = m[1];
   }
   return out;
@@ -180,7 +185,7 @@ try {
     check('intermissions were announced between waves', solo.states.some((s) => s.phase === 'intermission' && s.leftMs > 0));
     const myHits = hitsOf(solo, solo.id());
     console.log(`INFO  the solo player took ${myHits.length} hit(s) during the match`);
-    check('every zombie hit took exactly the zombie damage (or what was left)', myHits.every(([a, b]) => b === Math.max(0, a - T.zombieDamage)), JSON.stringify(myHits.slice(0, 4)));
+    check('every zombie hit took exactly the zombie damage (or what was left)', myHits.every(([a, b, , , d]) => b === Math.max(0, a - d)), JSON.stringify(myHits.slice(0, 4)));
 
     // --- rematch --------------------------------------------------------------------------------------------------
     head('rematch cleans up');

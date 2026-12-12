@@ -4,6 +4,7 @@ import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId
 import type { TeamId } from '../../shared/modes.ts';
 import type { BotsMessage } from '../../shared/bots.ts';
 import type { HealthMessage, PausedMessage, SurvivalState, ZombieHitMessage } from '../../shared/survival.ts';
+import { NO_MODS, upgradeMods, type PickReply, type UpgradeId, type UpgradeMods, type UpgradeState } from '../../shared/upgrades.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -98,6 +99,11 @@ export interface MultiplayerHooks {
   onHealth?(msg: HealthMessage, mine: boolean): void;
   /** Survival (Phase 3.19.3): a player's attack hit a zombie (the attacker's score line is already updated). */
   onZombieHit?(msg: ZombieHitMessage): void;
+  /**
+   * Survival upgrades (Phase 3.19.6): our levels and cards as the server last said (null: none, the game ended). `prev` is the
+   * one it replaces; `init`: it came with world:init. `upgrades` and `mods` are already updated.
+   */
+  onUpgrades?(state: UpgradeState | null, prev: UpgradeState | null, init: boolean): void;
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -193,6 +199,12 @@ export class Multiplayer {
   /** Survival (Phase 3.19.3): our health and its maximum as the server last said (null outside Survival). */
   hp: number | null = null;
   maxHp = 100;
+  /**
+   * Survival upgrades (Phase 3.19.6): our levels and the cards on offer as the server last said (null outside Survival), and
+   * the modifiers they imply (shared/upgrades.ts; neutral outside Survival). The server applies the same ones on its side.
+   */
+  upgrades: UpgradeState | null = null;
+  mods: UpgradeMods = { ...NO_MODS };
   specialReadyAt = 0;
   /**
    * Solo Survival pause (Phase 3.20.1): the server has paused our match (its world:paused), and the local time it did (our
@@ -312,6 +324,7 @@ export class Multiplayer {
       if (msg.bots) this.hooks.onBots?.(msg.bots, true);
       else this.hooks.onBotsReset?.();
       this.setSurvival(msg.survival ?? null, true);
+      this.setUpgrades(msg.upgrades ?? null, true);
       // A new world (or our page came back): never paused; the pause menu, if still open, asks again.
       this.paused = false;
       this.pauseWanted = false;
@@ -336,6 +349,11 @@ export class Multiplayer {
       this.paused = m[0] === 1;
       this.pausedAt = t;
       if (!this.paused) this.force = true; // our position goes out at once (moves are not taken during a pause)
+    });
+    gated('upgrade:state', (m) => {
+      this.stats.received++;
+      if (!m || typeof m !== 'object' || typeof m.n !== 'number') return;
+      this.setUpgrades(m, false);
     });
     gated('survival:state', (m) => {
       this.stats.received++;
@@ -633,6 +651,7 @@ export class Multiplayer {
     this.lastSnowHit = { victim: -1, at: 0 };
     this.teamScores = null;
     this.setSurvival(null, true);
+    this.setUpgrades(null, true);
     this.hp = null;
     this.specialReadyAt = 0;
     this.radar.clear();
@@ -651,6 +670,26 @@ export class Multiplayer {
     if (s && !init && prev && s.n <= prev.n) return;
     this.survival = s;
     if (s || prev) this.hooks.onSurvival?.(s, prev, init);
+  }
+
+  /** Takes our upgrade state (an older one than we hold is ignored) and recomputes the modifiers. */
+  private setUpgrades(u: UpgradeState | null, init: boolean): void {
+    const prev = this.upgrades;
+    if (u && !init && prev && u.n <= prev.n) return;
+    this.upgrades = u;
+    this.mods = u ? upgradeMods(u.levels ?? {}) : { ...NO_MODS };
+    if (u || prev) this.hooks.onUpgrades?.(u, prev, init);
+  }
+
+  /**
+   * Survival upgrades (Phase 3.19.6): asks the server for card `id` of the intermission after wave `wave`. It checks the card
+   * was offered and nothing was picked yet; the new levels arrive as upgrade:state. Resolves with its answer ('no-answer' when
+   * none came).
+   */
+  pickUpgrade(wave: number, id: UpgradeId): Promise<PickReply | { ok: false; code: 'no-answer' }> {
+    if (!this.joined || this.socket.disconnected) return Promise.resolve({ ok: false, code: 'no-answer' });
+    this.stats.sent++;
+    return this.socket.timeout(5000).emitWithAck('upgrade:pick', [wave, id]).catch(() => ({ ok: false as const, code: 'no-answer' as const }));
   }
 
   /** Keeps a radar ping (validated; never our own). */

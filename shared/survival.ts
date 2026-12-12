@@ -108,14 +108,20 @@ export interface SurvivalResult {
   defeated: number;
 }
 
-/** Why a player's health changed: a zombie's hit, the intermission's recovery, a Full Health pickup, or returning to play. */
-export type HealthCause = 'hit' | 'heal' | 'pickup' | 'revive';
+/**
+ * Why a player's health changed: a zombie's hit, the intermission's recovery, a Full Health pickup, returning to play, or (Phase
+ * 3.19.6 upgrades) a quiet top-up from Regeneration or Recovery (`regen`) or a Vitality pick raising the maximum (`upgrade`).
+ */
+export type HealthCause = 'hit' | 'heal' | 'pickup' | 'revive' | 'regen' | 'upgrade';
 
 /** `player:health` (Survival): [player id, health, maximum, cause, by (the zombie's id for a hit, else 0)]. */
 export type HealthMessage = [id: number, hp: number, max: number, cause: HealthCause, by: number];
 
-/** `zombie:hit` (Survival): [zombie id, its health left, its maximum, the player who hit it, their defeats so far, 1 if defeated]. */
-export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1];
+/**
+ * `zombie:hit` (Survival): [zombie id, its health left, its maximum, the player who hit it, their defeats so far, 1 if defeated,
+ * 1 if the hit froze it (Frost Touch, Phase 3.19.6; missing from older servers)].
+ */
+export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1, frost?: 0 | 1];
 
 /** The part of the tuning the population rules read. */
 type PopulationTuning = { soloZombies: readonly number[]; zombiesPerExtraPlayer: number; maxWaveZombies: number };

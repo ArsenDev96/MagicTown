@@ -242,7 +242,7 @@ export class Hud {
    * (a sweeping shade, plus seconds left for the special), and what the click does instead while
    * equipment is in hand. `null` hides it.
    */
-  setKit(kit: { team: TeamId | null; species: SpeciesId; primary: PrimaryId; special: SpecialId | null; primaryLeft: number; specialLeft: number; equipment: 'blaster' | 'snowball' | null; survival?: boolean } | null): void {
+  setKit(kit: { team: TeamId | null; species: SpeciesId; primary: PrimaryId; special: SpecialId | null; primaryLeft: number; primaryCooldown?: number; specialLeft: number; equipment: 'blaster' | 'snowball' | null; survival?: boolean } | null): void {
     const el = $('kit');
     const key = kit ? `${kit.team}|${kit.species}|${kit.primary}|${kit.special}|${!!kit.survival}` : '';
     if (key !== this.kitKey) {
@@ -286,7 +286,7 @@ export class Hud {
       p.querySelector('.kit-state')!.textContent = pState ? `Click: ${pState}` : '';
       p.title = pState ? `Click uses the ${pState} for now; the ${PRIMARIES[kit.primary].name} is back when it runs out` : `${PRIMARIES[kit.primary].name}: click`;
     }
-    const pTotal = PRIMARIES[kit.primary].cooldownMs / 1000;
+    const pTotal = kit.primaryCooldown && kit.primaryCooldown > 0 ? kit.primaryCooldown : PRIMARIES[kit.primary].cooldownMs / 1000;
     const pcd = Math.round(Math.min(1, kit.primaryLeft / pTotal) * 40);
     if (pcd !== this.kitPrimaryCd) {
       this.kitPrimaryCd = pcd;

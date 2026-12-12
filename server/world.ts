@@ -77,6 +77,10 @@ import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHe
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 import { BOT_TUNING } from '../shared/bots.ts';
 import { SURVIVAL, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
+import {
+  NO_MODS, damageTaken, levelOf, parsePick, rollOffer, upgradeMods, upgradedDamage, upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
+  UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradeState,
+} from '../shared/upgrades.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
@@ -96,7 +100,7 @@ export interface WorldConfig {
   /** The BotManager class, supplied by the server only when `bots` > 0 (so the normal game never loads the bots' code or navigation tables). */
   botManager?: typeof BotManager;
   /** Survival (Phase 3.19.1): the director class, supplied with `botManager` once the server has loaded them (never in a plain server's startup). */
-  survival?: { director: typeof SurvivalDirector; tuning?: Partial<SurvivalTuning> };
+  survival?: { director: typeof SurvivalDirector; tuning?: Partial<SurvivalTuning> & { upgradeCards?: number } };
 }
 
 /** A player entering the world, as the room knows them (name already unique within the room). */
@@ -166,7 +170,25 @@ export interface PlayerRecord {
   /** Survival (Phase 3.19.3): health left, and until when a new hit does nothing (ms). Unused in the other modes. */
   hp: number;
   hurtUntil: number;
+  /**
+   * Survival upgrades (Phase 3.19.6): the player's build (kept by session, so a reconnect and an elimination keep it; it dies
+   * with the world, so a rematch starts without any), and Regeneration's last step (world clock, ms) and fraction of an HP.
+   */
+  build: Build;
+  regenAt: number;
+  regenAcc: number;
 }
+
+/** A player's upgrades for this match (Survival, Phase 3.19.6). Only the server changes it. */
+interface Build {
+  levels: Record<UpgradeId, number>;
+  mods: UpgradeMods;
+  /** The cards on offer in this intermission (null between offers), and the last upgrade:state counter sent. */
+  offer: UpgradeOffer | null;
+  n: number;
+}
+
+const newBuild = (): Build => ({ levels: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>, mods: { ...NO_MODS }, offer: null, n: 0 });
 
 /** What the server measures for one player over one round (see shared/awards.ts). */
 interface Tally {
@@ -244,6 +266,8 @@ export class GameWorld {
   private readonly reservations = new Map<string, Reservation>();
   /** Round statistics by session (Phase 3.18): they survive a reconnect and die with the world. */
   private readonly tallies = new Map<string, Tally>();
+  /** Survival upgrades by session (Phase 3.19.6): like the tallies, they survive a reconnect and die with the world. */
+  private readonly builds = new Map<string, Build>();
   private readonly collectibles = new Map<number, Collectible>();
   private nextCollectibleId = 1;
   /** Snowmen (Phase 3.9.5): when each one was knocked over (the world's clock); decoration only, no score. */
@@ -292,6 +316,8 @@ export class GameWorld {
   /** Survival's Full Health pickups (Phase 3.19.3): how many may lie in the town at once (0 in the other modes) and where. */
   private readonly healthMax: number;
   private readonly healthSpots: readonly number[];
+  /** Survival upgrades (Phase 3.19.6): cards per offer (UPGRADES.offerSize; a development server's tests may ask for more). */
+  private readonly cardCount: number;
 
   constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number, survivalEnd: ((result: SurvivalResult) => void) | null = null) {
     this.io = io;
@@ -300,6 +326,7 @@ export class GameWorld {
     this.sv = this.survival ? { ...SURVIVAL, ...cfg.survival?.tuning } : null;
     this.healthMax = this.sv && cfg.survival ? Math.max(0, Math.floor(this.sv.healthPickups)) : 0;
     this.healthSpots = cfg.survival?.director.healthSpots ?? [];
+    this.cardCount = Math.max(1, Math.min(UPGRADE_IDS.length, Math.floor(cfg.survival?.tuning?.upgradeCards ?? UPGRADES.offerSize)));
     this.label = `${code}#${round}`;
     // Its own channel per round: nothing addressed to an earlier round's world can reach this one.
     this.channel = `world:${code}#${round}`;
@@ -425,6 +452,8 @@ export class GameWorld {
         }
       },
       intermission: () => this.intermission(),
+      intermissionEnd: () => this.closeOffers(),
+      tick: () => this.regenerate(),
       send: (state) => { if (!this.disposed) this.emit('survival:state', state); },
       end: (result) => { if (!this.disposed) this.survivalEnd?.(result); },
     };
@@ -438,21 +467,142 @@ export class GameWorld {
     const sv = this.sv!;
     for (const rec of [...this.players.values()]) {
       rec.hurtUntil = 0;
+      const max = this.maxHp(rec.build);
       if (rec.respawnAt > 0) this.respawn(rec);
-      else if (rec.hp < sv.playerHealth) this.setHealth(rec, Math.min(sv.playerHealth, rec.hp + sv.intermissionHeal), 'heal', 0);
+      else if (rec.hp < max) this.setHealth(rec, Math.min(max, rec.hp + sv.intermissionHeal), 'heal', 0);
     }
-    for (const r of this.reservations.values()) {
+    for (const [session, r] of this.reservations) {
       if (r.respawnAt > 0) r.respawnAt = 1; // back as soon as the page returns
-      else r.hp = Math.min(sv.playerHealth, r.hp + sv.intermissionHeal);
+      else r.hp = Math.min(this.maxHp(this.buildFor(session)), r.hp + sv.intermissionHeal);
     }
+    this.openOffers();
+  }
+
+  /** Survival: a player's maximum health (the base, plus Vitality: Phase 3.19.6). */
+  private maxHp(build: Build): number {
+    return upgradedMaxHealth(this.sv?.playerHealth ?? 0, build.mods);
   }
 
   /** Survival: a player's health is now `hp` (everyone is told: the HUD's bar, and the team mates'). */
   private setHealth(rec: PlayerRecord, hp: number, cause: HealthCause, by: number): void {
     rec.hp = hp;
     rec.info.hp = hp;
-    const msg: HealthMessage = [rec.info.id, hp, this.sv!.playerHealth, cause, by];
+    const msg: HealthMessage = [rec.info.id, hp, this.maxHp(rec.build), cause, by];
     this.emit('player:health', msg);
+  }
+
+  // --- Survival upgrades (Phase 3.19.6): the server rolls the cards, checks every pick and keeps the levels ----------
+
+  /** The build of a session (or a page without one: '#id'), created on first use. */
+  private buildFor(key: string): Build {
+    let b = this.builds.get(key);
+    if (!b) this.builds.set(key, (b = newBuild()));
+    return b;
+  }
+
+  /** The player in the world holding `build`, if connected. */
+  private holderOf(build: Build): PlayerRecord | null {
+    for (const rec of this.players.values()) if (rec.build === build) return rec;
+    return null;
+  }
+
+  private upgradeState(build: Build): UpgradeState {
+    const levels: UpgradeLevels = {};
+    for (const id of UPGRADE_IDS) if (build.levels[id] > 0) levels[id] = build.levels[id];
+    return { n: build.n, levels, offer: build.offer ? { ...build.offer, cards: [...build.offer.cards] } : null };
+  }
+
+  /** Tells the build's player (if connected) their levels and cards. */
+  private sendUpgrades(build: Build): void {
+    build.n++;
+    const rec = this.holderOf(build);
+    if (rec && !this.disposed) rec.socket.emit('upgrade:state', this.upgradeState(build));
+  }
+
+  /**
+   * A wave was cleared (never the last: that is the victory): every player of the match, in play, eliminated (they are back by
+   * now) or with a dropped page (it gets them back on reconnecting), is offered up to three random upgrades still below their
+   * maximum level.
+   */
+  private openOffers(): void {
+    if (!this.director) return;
+    const wave = this.director.wave;
+    const builds = new Set<Build>();
+    for (const rec of this.players.values()) builds.add(rec.build);
+    for (const session of this.reservations.keys()) builds.add(this.buildFor(session));
+    for (const b of builds) {
+      const cards = rollOffer(b.levels, Math.random, this.cardCount);
+      b.offer = cards.length ? { wave, cards, picked: null } : null;
+      this.sendUpgrades(b);
+    }
+  }
+
+  /** The intermission is over: a player who has not picked gets one of their cards at random; then no cards are open. */
+  private closeOffers(): void {
+    for (const b of this.builds.values()) {
+      if (!b.offer) continue;
+      if (!b.offer.picked && b.offer.cards.length) {
+        const id = b.offer.cards[Math.floor(Math.random() * b.offer.cards.length)];
+        this.applyUpgrade(b, id, true);
+      }
+      b.offer = null;
+      this.sendUpgrades(b);
+    }
+  }
+
+  /** One more level of `id` (already validated): the new modifiers apply at once; Vitality raises health by what it adds. */
+  private applyUpgrade(b: Build, id: UpgradeId, auto: boolean): number {
+    const before = this.maxHp(b);
+    b.levels[id] = Math.min(UPGRADE_DEFS[id].maxLevel, levelOf(b.levels, id) + 1);
+    b.mods = upgradeMods(b.levels);
+    if (b.offer) { b.offer.picked = id; if (auto) b.offer.auto = true; }
+    const gain = this.maxHp(b) - before;
+    const rec = this.holderOf(b);
+    if (gain > 0) {
+      if (rec) this.setHealth(rec, rec.hp > 0 ? Math.min(this.maxHp(b), rec.hp + gain) : rec.hp, 'upgrade', 0);
+      else for (const [session, r] of this.reservations) if (this.builds.get(session) === b && r.hp > 0) r.hp = Math.min(this.maxHp(b), r.hp + gain);
+    }
+    this.sendUpgrades(b);
+    this.log(`${rec?.info.name ?? 'a dropped player'} took ${UPGRADE_DEFS[id].name} ${b.levels[id]}${auto ? ' (auto)' : ''}`);
+    return b.levels[id];
+  }
+
+  /**
+   * `upgrade:pick` (Phase 3.19.6): [wave, upgrade]. Accepted once per intermission, only for one of the cards this player was
+   * offered for that wave, and not while the solo match is paused. Everything else is refused and changes nothing.
+   */
+  pickUpgrade(rec: PlayerRecord, payload: unknown): PickReply {
+    if (!this.live(rec)) return { ok: false, code: 'not-in-game' };
+    if (!this.survival || !this.director) return { ok: false, code: 'not-survival' };
+    if (!this.takeToken(rec, this.now())) return { ok: false, code: 'bad-request' };
+    const pick = parsePick(payload);
+    if (!pick) return { ok: false, code: 'bad-request' };
+    if (this.pausedAt) return { ok: false, code: 'paused' };
+    const offer = rec.build.offer;
+    if (!offer || !this.play || !this.director.inIntermission) return { ok: false, code: 'no-offer' };
+    const [wave, id] = pick;
+    if (wave !== offer.wave) return { ok: false, code: 'stale' };
+    if (offer.picked) return { ok: false, code: 'already-picked' };
+    if (!offer.cards.includes(id) || levelOf(rec.build.levels, id) >= UPGRADE_DEFS[id].maxLevel) return { ok: false, code: 'not-offered' };
+    return { ok: true, id, level: this.applyUpgrade(rec.build, id, false) };
+  }
+
+  /** Regeneration (every director step while the match runs; never during a pause): whole HP as they accumulate. */
+  private regenerate(): void {
+    if (!this.sv || !this.play || this.pausedAt) return;
+    const now = this.now();
+    for (const rec of this.players.values()) {
+      const rate = rec.build.mods.regenPerSecond;
+      const max = this.maxHp(rec.build);
+      const dt = rec.regenAt > 0 ? Math.max(0, Math.min(1000, now - rec.regenAt)) : 0;
+      rec.regenAt = now;
+      if (rate <= 0 || rec.respawnAt > 0 || rec.hp <= 0 || rec.hp >= max) { rec.regenAcc = 0; continue; }
+      rec.regenAcc += (rate * dt) / 1000;
+      if (rec.regenAcc < 1) continue;
+      const add = Math.floor(rec.regenAcc);
+      rec.regenAcc -= add;
+      this.setHealth(rec, Math.min(max, rec.hp + add), 'regen', 0);
+    }
   }
 
   /**
@@ -463,7 +613,7 @@ export class GameWorld {
     const sv = this.sv!;
     if (now < rec.hurtUntil || rec.hp <= 0) return;
     rec.hurtUntil = now + sv.hurtImmunityMs;
-    this.setHealth(rec, Math.max(0, rec.hp - sv.zombieDamage), 'hit', bot.id);
+    this.setHealth(rec, Math.max(0, rec.hp - damageTaken(sv.zombieDamage, rec.build.mods)), 'hit', bot.id);
     if (rec.hp > 0) return;
     this.takeOut(rec, bot.id, bot.tags, now, sv.eliminatedHoldMs, 0);
     this.log(`bot #${bot.id} eliminated ${rec.info.name}`);
@@ -474,15 +624,24 @@ export class GameWorld {
    * Survival (Phase 3.19.3): `rec`'s attack reached zombie `id`. Its health goes down; at 0 it is defeated: `rec` scores, everyone
    * hears of it before the zombie leaves play, and the director counts it. A zombie already defeated is never hit again.
    */
-  private hitZombie(rec: PlayerRecord, id: number, amount: number): void {
+  private hitZombie(rec: PlayerRecord, id: number, base: number): void {
     if (!this.play || this.pausedAt || !this.bots || !this.director) return; // no damage is dealt during a pause
-    const r = this.bots.damage(id, amount);
+    const mods = rec.build.mods;
+    const r = this.bots.damage(id, upgradedDamage(base, mods)); // Power Surge (Phase 3.19.6)
     if (!r) return;
     if (r.defeated) rec.info.ko++;
+    // Frost Touch (Phase 3.19.6): a zombie that survives the hit is slowed for a moment.
+    const frost = !r.defeated && mods.frostMs > 0 && this.bots.slow(id, mods.frostFactor, mods.frostMs);
     const msg: ZombieHitMessage = [id, r.hp, r.max, rec.info.id, rec.info.ko, r.defeated ? 1 : 0];
+    if (frost) msg.push(1);
     this.emit('zombie:hit', msg);
     if (!r.defeated) return;
     this.bots.deactivate(id);
+    // Recovery (Phase 3.19.6): health back for every zombie defeated, if in play and not full.
+    const max = this.maxHp(rec.build);
+    if (mods.healPerDefeat > 0 && this.live(rec) && rec.respawnAt === 0 && rec.hp > 0 && rec.hp < max) {
+      this.setHealth(rec, Math.min(max, rec.hp + mods.healPerDefeat), 'regen', 0);
+    }
     this.director.zombieDefeated();
   }
 
@@ -614,10 +773,13 @@ export class GameWorld {
       specialReadyAt: reserved?.specialReadyAt ?? 0, specialSeq: -1, stompTimer: undefined,
       tally: this.tallyFor(e.session ?? `#${e.id}`),
       hp: 0, hurtUntil: 0,
+      // Survival upgrades (Phase 3.19.6): a returning page finds its build (levels and open cards) where it left it.
+      build: this.sv ? this.buildFor(e.session ?? `#${e.id}`) : newBuild(), regenAt: 0, regenAcc: 0,
     };
-    // Survival: full health, or what a returning page had.
+    // Survival: full health (with Vitality's bonus), or what a returning page had.
     if (this.sv) {
-      rec.hp = reserved ? Math.max(0, Math.min(this.sv.playerHealth, reserved.hp)) : this.sv.playerHealth;
+      const max = this.maxHp(rec.build);
+      rec.hp = reserved ? Math.max(0, Math.min(max, reserved.hp)) : max;
       info.hp = rec.hp;
     }
     this.players.set(e.id, rec);
@@ -639,7 +801,7 @@ export class GameWorld {
       ...(this.teamMode && !this.survival ? { teamScores: [this.teamScores.aliens, this.teamScores.zombies] as [number, number] } : {}),
       radar: this.radarFor(rec, now),
       ...(this.bots ? { bots: this.bots.snapshot() } : {}),
-      ...(this.director ? { survival: this.director.state() } : {}),
+      ...(this.director ? { survival: this.director.state(), upgrades: this.upgradeState(rec.build) } : {}),
     });
     this.others(rec).emit('player:joined', wire(rec, now));
     this.emit('world:count', this.players.size);
@@ -695,6 +857,7 @@ export class GameWorld {
     this.reveals.clear();
     this.reservations.clear();
     this.tallies.clear();
+    this.builds.clear();
     for (const t of this.timers) clearTimeout(t.handle);
     this.timers.clear();
     this.pausedAt = 0;
@@ -806,7 +969,8 @@ export class GameWorld {
     // ability; the flame keeps the axe's pace in every mode. Otherwise the primary's own pace
     // (Phase 3.16; the axe: SWING_MIN_INTERVAL_MS, as before).
     const flame = rec.abilityUntil[FLAME] > now;
-    const minInterval = flame || rec.primary === 'axe' ? SWING_MIN_INTERVAL_MS : PRIMARIES[rec.primary].minIntervalMs;
+    let minInterval = flame || rec.primary === 'axe' ? SWING_MIN_INTERVAL_MS : PRIMARIES[rec.primary].minIntervalMs;
+    if (this.sv && !flame && rec.primary !== 'axe') minInterval = upgradedIntervalMs(minInterval, rec.build.mods); // Quick Pulse (Phase 3.19.6)
     // Duplicate/out of date, or faster than the cooldown allows.
     if (swing <= info.swing || now - rec.swingAt < minInterval) return;
     if (rec.respawnAt > 0) return; // knocked out players can't swing
@@ -831,7 +995,8 @@ export class GameWorld {
   private swingReach(rec: PlayerRecord, wall: number): number {
     if (rec.primary === 'axe') return TAG_RANGE;
     const base = PRIMARIES[rec.primary].range;
-    const range = primaryRange(rec.primary, this.teamMode ? rec.team : null);
+    let range = primaryRange(rec.primary, this.teamMode ? rec.team : null);
+    if (this.sv) range = upgradedRange(range, rec.build.mods); // Long Reach (Phase 3.19.6), on the strength-adjusted reach, once
     if (range === base) return base; // unchanged primaries (and Free-for-All) behave exactly as before
     return wall < 0 ? base : Math.min(range, wall + PULSE_WALL_SLACK);
   }
@@ -924,12 +1089,13 @@ export class GameWorld {
    */
   private collectHealth(rec: PlayerRecord, c: Collectible, cid: number): void {
     const sv = this.sv;
-    if (!sv || rec.hp <= 0 || rec.hp >= sv.playerHealth) return;
+    const max = this.maxHp(rec.build); // the upgraded maximum (Vitality, Phase 3.19.6)
+    if (!sv || rec.hp <= 0 || rec.hp >= max) return;
     this.collectibles.delete(cid); // synchronous: a second request for it finds nothing
     rec.tally.powerups++;
     const msg: TakenMessage = [cid, rec.info.id, 'health', 0];
     this.emit('powerup:taken', msg);
-    this.setHealth(rec, sv.playerHealth, 'pickup', 0);
+    this.setHealth(rec, max, 'pickup', 0);
     this.scheduleHealth(c.spot);
     this.log(`${rec.info.name} collected Full Health`);
   }
@@ -1101,7 +1267,7 @@ export class GameWorld {
     const msg: RespawnMessage = [info.id, s.x, s.y, s.z, s.yaw, SPAWN_PROTECTION_MS];
     this.emit('player:respawn', msg);
     // Survival: an eliminated player returns (at an intermission) with some health back.
-    if (this.sv && rec.hp <= 0) this.setHealth(rec, Math.min(this.sv.playerHealth, this.sv.reviveHealth), 'revive', 0);
+    if (this.sv && rec.hp <= 0) this.setHealth(rec, Math.min(this.maxHp(rec.build), this.sv.reviveHealth), 'revive', 0);
   }
 
   private scheduleRespawn(rec: PlayerRecord): void {

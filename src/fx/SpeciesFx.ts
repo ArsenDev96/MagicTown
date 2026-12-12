@@ -75,7 +75,7 @@ export class SpeciesFx {
   private time = 0;
   /** The reach (m) the last Energy Pulse was drawn to (tests). */
   lastPulseReach = 0;
-  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert', number> = { pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0 };
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost', number> = { pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0 };
 
   constructor(private readonly scene: Object3D) {
     const geos = ringGeometries();
@@ -181,6 +181,18 @@ export class SpeciesFx {
       const speed = 2.2 + Math.random() * 2.6;
       const c = i % 2 ? FX_COLORS.stomp : FX_COLORS.stompEdge;
       this.particle(x + Math.cos(a) * 0.4, y + 0.1, z + Math.sin(a) * 0.4, Math.cos(a) * speed, 2 + Math.random() * 2.5, Math.sin(a) * speed, 0.55 + Math.random() * 0.3, c, 1);
+    }
+  }
+
+  /** Survival's Frost Touch (Phase 3.19.6): a zombie at (x, y, z) was slowed. A small icy ring at its feet and drifting frost. */
+  frost(x: number, y: number, z: number): void {
+    this.played.frost++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.25, 1.1, 0.5, FX_COLORS.frost, 0.9, 0);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
+      const speed = 0.4 + Math.random() * 0.8;
+      const c = i % 2 ? FX_COLORS.frost : FX_COLORS.frostEdge;
+      this.particle(x + Math.cos(a) * 0.35, y + 0.3 + Math.random() * 1.1, z + Math.sin(a) * 0.35, Math.cos(a) * speed, 0.3 + Math.random() * 0.6, Math.sin(a) * speed, 0.6 + Math.random() * 0.3, c, 0.2);
     }
   }
 

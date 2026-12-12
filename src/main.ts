@@ -43,6 +43,8 @@ import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesAr
 import { Multiplayer } from './net/Multiplayer';
 import { BotCrowd } from './net/BotCrowd';
 import { SurvivalHud } from './ui/SurvivalHud';
+import { UpgradePicker } from './ui/UpgradePicker';
+import { NO_MODS, upgradedCooldownMs, upgradedRange, type UpgradeMods } from '../shared/upgrades.ts';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
@@ -329,7 +331,10 @@ async function start(): Promise<void> {
   const capture = () => {
     if (!input.touchUi) mouse.capture();
   };
-  mouse.onLockChange = (locked) => hud.setLockHint(lockHintOn() && !locked && !roundUi.resultsShown && !minimap.expanded);
+  mouse.onLockChange = (locked) => {
+    if (locked) pickerCursor = false; // back in the game: a free cursor is the pause menu's cue again
+    hud.setLockHint(lockHintOn() && !locked && !roundUi.resultsShown && !minimap.expanded);
+  };
   // Tactical mini-map (Phase 3.16.7): a radar centred on us and a full-town overview; opening the
   // overview releases held keys, touches and the mouse, closing it hands them back.
   const minimap = new MiniMap(app, miniStore, {
@@ -552,6 +557,20 @@ async function start(): Promise<void> {
   const bots = new BotCrowd(scene, stubGround);
   // Survival (Phase 3.19.1): the match HUD (Phase 3.19.3: health, zombies left); empty outside a Survival game.
   const survivalHud = new SurvivalHud(app);
+  // Survival's between-wave upgrade cards (Phase 3.19.6): the server offers them and decides every pick.
+  const upgradePicker = new UpgradePicker(app, (wave, id) => net.pickUpgrade(wave, id));
+  /**
+   * The cards freed the captured mouse so they can be clicked (desktop). Until the mouse is captured again, the free cursor is
+   * not the pause menu's cue (Escape opens it); a choice made with the mouse captures it again (the click is the gesture).
+   */
+  let pickerCursor = false;
+  /** The offer (its wave) for which the mouse was freed already: once per offer. */
+  let pickerFreedFor = 0;
+  upgradePicker.onChosen = () => capture();
+  // With the cursor freed for the cards, Escape opens the pause menu (the browser's own Escape only frees a captured mouse).
+  keyboard.onPress('Escape', () => {
+    if (pickerCursor && playing && !mouse.locked) menuForced = true;
+  });
   /** Our zombie defeats in this Survival match (our score line). */
   const myDefeats = () => net.me?.ko ?? 0;
   let scoreVersion = -1;
@@ -568,14 +587,15 @@ async function start(): Promise<void> {
    * solid at the pulse's height. The click sends it (the server cuts its hit check there) and every page draws the pulse to it.
    * Free-for-All keeps the base reach as before, unmeasured.
    */
-  const pulseReach = (x: number, y: number, z: number, yaw: number, team: TeamId | null): number => {
-    const range = primaryRange('energy-pulse', team);
+  const pulseReach = (x: number, y: number, z: number, yaw: number, team: TeamId | null, mods: UpgradeMods = NO_MODS): number => {
+    // Survival's Long Reach (Phase 3.19.6, ours only: `mods` are the server's levels for us) on the strength-adjusted reach, once.
+    const range = upgradedRange(primaryRange('energy-pulse', team), mods);
     if (range === PRIMARIES['energy-pulse'].range || !town) return range;
     return Math.min(range, town.collision.raycastSolid(x, y + PULSE_HEIGHT, z, Math.sin(yaw), Math.cos(yaw), range));
   };
-  const primaryFx = (primary: string, s: { position: { x: number; y: number; z: number }; yaw: number; down: boolean } | null, team: TeamId | null) => {
+  const primaryFx = (primary: string, s: { position: { x: number; y: number; z: number }; yaw: number; down: boolean } | null, team: TeamId | null, mods: UpgradeMods = NO_MODS) => {
     if (!s || s.down) return;
-    if (primary === 'energy-pulse') speciesFx.pulse(s.position.x, s.position.y, s.position.z, s.yaw, pulseReach(s.position.x, s.position.y, s.position.z, s.yaw, team));
+    if (primary === 'energy-pulse') speciesFx.pulse(s.position.x, s.position.y, s.position.z, s.yaw, pulseReach(s.position.x, s.position.y, s.position.z, s.yaw, team, mods));
     else if (primary === 'zombie-swipe') speciesFx.swipe(s.position.x, s.position.y, s.position.z, s.yaw);
   };
   // A bot's swipe: the zombie swipe's sound, and its effect at the moment of impact (as for a zombie player).
@@ -776,15 +796,17 @@ async function start(): Promise<void> {
         }
         return;
       }
+      if (cause === 'regen') return; // Regeneration / Recovery (Phase 3.19.6): small, frequent top-ups; the bar just follows
       if (p && cause !== 'revive') speciesFx.convert(p.x, p.y, p.z); // the green burst: health coming back
       if (mine) survivalHud.pulse('healed'); // the bar glows (the banner already says the wave is cleared)
     },
     // Survival (Phase 3.19.3): a player's attack hit a zombie. It flinches; a defeated one pops in a green burst with stars.
-    onZombieHit: ([id, , , by, , defeated]) => {
+    onZombieHit: ([id, , , by, , defeated, frost]) => {
       const t = performance.now() / 1000;
       const at = bots.hit(id, defeated === 1, t);
       const mine = by === net.you?.id;
       if (!at) return;
+      if (frost === 1) speciesFx.frost(at.x, at.y, at.z); // Frost Touch (Phase 3.19.6): an icy ring where the zombie was slowed
       if (defeated) {
         stars.play(at.x, at.y, at.z, t);
         speciesFx.convert(at.x, at.y, at.z);
@@ -794,6 +816,8 @@ async function start(): Promise<void> {
         audio.puff('hit', at.x, at.y + 1, at.z);
       }
     },
+    // Survival upgrades (Phase 3.19.6): our levels and cards (the modifiers in net.mods are already updated).
+    onUpgrades: (u, prev) => upgradePicker.set(u, prev),
     // Special abilities (Phase 3.16): effects and sounds for everyone; ours also moves or animates us.
     onSpecial: (m, mine) => onSpecialUsed(m, mine),
     onSpecialRefused: (ms) => {
@@ -1293,9 +1317,10 @@ async function start(): Promise<void> {
       const primary = state.primary;
       const team = teamNow();
       const pulse = !blaster && primary === 'energy-pulse' && primaryRange(primary, team) !== PRIMARIES[primary].range;
-      net.sendSwing(blaster ? flameReach() : pulse ? pulseReach(state.position.x, state.position.y, state.position.z, state.yaw, team) : undefined);
+      const mods = net.mods;
+      net.sendSwing(blaster ? flameReach() : pulse ? pulseReach(state.position.x, state.position.y, state.position.z, state.yaw, team, mods) : undefined);
       audio.swing(blaster, primary);
-      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state, team));
+      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state, team, mods));
     };
     audio.setWorld({ surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
     remotes.setWorld(town.heightfield, town.collision, town.ceiling);
@@ -1495,13 +1520,16 @@ async function start(): Promise<void> {
     // axe's), and the special's animation clock.
     const kit = net.kit;
     state.primary = kit.primary;
-    controller.tuning.swingCooldown = abilityLeft[3] > 0 || kit.primary === 'axe' ? AXE_COOLDOWN : PRIMARIES[kit.primary].cooldownMs / 1000;
+    // Survival's Quick Pulse (Phase 3.19.6): the primary's own cooldown, shortened by our upgrade (neutral in the other modes).
+    controller.tuning.swingCooldown = abilityLeft[3] > 0 || kit.primary === 'axe' ? AXE_COOLDOWN : upgradedCooldownMs(PRIMARIES[kit.primary].cooldownMs, net.mods) / 1000;
     state.specialTime = Math.min(state.specialTime + dt, NO_SWING);
     frameNow = now;
     controller.speedMultiplier = abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1;
     // Character strengths (Phase 3.20): a zombie in a team mode moves faster. Always from the base speeds, so it never stacks; the
     // walk and sprint poses follow the same speeds (the stride itself follows the distance covered).
-    const moveK = moveSpeedFactor(teamNow());
+    // Survival's Fast Feet (Phase 3.19.6) multiplies the same base speeds once more (neutral outside Survival); the speed power-up
+    // stays the controller's own multiplier on top, as for everyone.
+    const moveK = moveSpeedFactor(teamNow()) * net.mods.speedFactor;
     controller.tuning.walkSpeed = character.walkSpeedRef = DEFAULT_TUNING.walkSpeed * moveK;
     controller.tuning.sprintSpeed = character.sprintSpeedRef = DEFAULT_TUNING.sprintSpeed * moveK;
     controller.jumpHeight = abilityLeft[1] > 0 ? POWERUPS.jump.jumpHeight : 0;
@@ -1615,6 +1643,7 @@ async function start(): Promise<void> {
       primary: kit.primary,
       special: kit.special,
       primaryLeft: abilityLeft[3] > 0 ? 0 : Math.max(0, controller.tuning.swingCooldown - state.swingTime),
+      primaryCooldown: controller.tuning.swingCooldown, // Quick Pulse (Phase 3.19.6) shortens it
       specialLeft,
       equipment: abilityLeft[3] > 0 ? 'blaster' : net.snow > 0 ? 'snowball' : null,
       survival: !!net.survival,
@@ -1632,10 +1661,25 @@ async function start(): Promise<void> {
       if (results) menuForced = false;
       hud.setLockHint(lockHintOn() && playing && !results && !mouse.locked);
     }
+    // Survival's upgrade cards (Phase 3.19.6): shown during an intermission; their timer is the intermission's (frozen while a
+    // solo match is paused). When cards wait for a choice, the captured mouse is freed once so a card can be clicked (the keys
+    // 1–3 work either way); that free cursor does not open the pause menu (Escape does).
+    const pickerActive = inGame && !resultsShown && net.survival?.phase === 'intermission';
+    upgradePicker.blocked = escMenu.shown || welcome.visible || minimap.expanded;
+    upgradePicker.update(now, pickerActive, survivalHud.intermissionLeft(now));
+    app.classList.toggle('up-open', upgradePicker.shown);
+    const offerWave = net.upgrades?.offer?.wave ?? 0;
+    if (!offerWave) pickerFreedFor = 0;
+    if (upgradePicker.open && offerWave !== pickerFreedFor && mouse.locked && !input.touchUi && !escMenu.shown && !welcome.visible && !minimap.expanded) {
+      pickerFreedFor = offerWave;
+      pickerCursor = true;
+      document.exitPointerLock();
+    }
+    if (!playing) pickerCursor = false;
     // Pause menu while the cursor is free (desktop) or opened from the room button (or the touch
     // pause button), and the Customize button, during the game.
     if (mouse.locked) menuForced = false;
-    const menu = playing && !welcome.visible && !resultsShown && !minimap.expanded && ((lockHintOn() && !mouse.locked) || menuForced);
+    const menu = playing && !welcome.visible && !resultsShown && !minimap.expanded && ((lockHintOn() && !mouse.locked && !pickerCursor) || menuForced);
     if (menu !== escMenu.shown) {
       escMenu.shown = menu;
       escMenu.el.hidden = !menu;
@@ -1970,6 +2014,13 @@ async function start(): Promise<void> {
     lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),
     /** Rounds (Phase 3.15): the round as shown (bar, countdown, alerts, results, cues) and whether the player waits. */
     round: () => ({ ...roundUi.describe(), controller: controller.enabled, menu: !escMenu.el.hidden, paused: net.paused, pauseShade: !pauseShade.el.hidden, escStatus: escStatus.el.hidden ? null : escStatus.el.textContent, lockHint: !document.getElementById('lock-hint')!.hidden }),
+    /** Survival upgrades (Phase 3.19.6): the cards as shown, the server's state, the modifiers in use and what they set. */
+    upgrades: () => ({
+      ...upgradePicker.describe(), state: net.upgrades, mods: net.mods, pickerCursor, locked: mouse.locked,
+      walkSpeed: controller.tuning.walkSpeed, sprintSpeed: controller.tuning.sprintSpeed, swingCooldown: controller.tuning.swingCooldown,
+      pulseRange: upgradedRange(primaryRange('energy-pulse', teamNow()), net.mods), lastPulseReach: speciesFx.lastPulseReach, frostFx: speciesFx.played.frost,
+      hp: net.hp, maxHp: net.maxHp,
+    }),
     /** Appearance (Phase 3.8): applied, selected on the customization screen, and its preview. */
     look: () => ({ applied: character.appearance, selected: welcome.selected, accessoryTop: character.accessoryTop, preview: welcome.preview.describe() }),
     selectLook: (l: Look) => welcome.setLook(l),

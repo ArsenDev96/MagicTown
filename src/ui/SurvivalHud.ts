@@ -189,6 +189,13 @@ export class SurvivalHud {
     if (this.out.hidden === out) this.out.hidden = !out;
   }
 
+  /** The intermission's time left (s; 0 outside one), frozen while a solo match is paused (the upgrade cards' timer). */
+  intermissionLeft(now: number): number {
+    const s = this.state;
+    if (!s || s.phase !== 'intermission') return 0;
+    return Math.max(0, (s.leftMs - (s.paused ? 0 : (now - this.receivedAt) * 1000)) / 1000);
+  }
+
   /** What the results show for a finished match. */
   static describe(r: SurvivalResult): { title: string; sub: string } {
     const n = r.defeated ?? 0;

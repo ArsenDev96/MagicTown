@@ -29,6 +29,7 @@
  *                    survival:state SurvivalState      Survival's match state (Phase 3.19.1)
  *                    player:health  HealthMessage      a player's health changed (Survival, Phase 3.19.3, to everyone)
  *                    zombie:hit     ZombieHitMessage   a player's attack hit a zombie (Survival, Phase 3.19.3, to everyone)
+ *                    upgrade:state  UpgradeState       your upgrade levels and cards (Survival, Phase 3.19.6, to you only)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
@@ -50,6 +51,7 @@
  *                    room:team      TeamChoice, ack    your team in a team mode's lobby: aliens, zombies or auto (Phase 3.16)
  *                    room:balance   ack                host: even out the teams (Phase 3.16)
  *                    ability:special SpecialPayload    you pressed Q (Phase 3.16): [counter, x, y, z] (the Teleport destination)
+ *                    upgrade:pick   PickPayload, ack   you chose an upgrade card (Survival, Phase 3.19.6): [wave, upgrade id]
  *   Every room request is answered through its acknowledgement (RoomReply); a request sent without
  *   one gets room:error on failure. The new state itself always arrives as room:state.
  *
@@ -141,6 +143,7 @@ import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoi
 
 import type { BotsMessage } from './bots.ts';
 import type { HealthMessage, PausedMessage, PauseReply, SurvivalState, ZombieHitMessage } from './survival.ts';
+import type { PickReply, UpgradeState } from './upgrades.ts';
 
 export type PlayerId = number;
 
@@ -286,6 +289,8 @@ export interface WorldInit {
   bots?: BotsMessage;
   /** Survival: the match as it stands (wave, zombies left, who is alive). */
   survival?: SurvivalState;
+  /** Survival (Phase 3.19.6): your upgrade levels and the cards on offer, if any (a reconnect gets them back). */
+  upgrades?: UpgradeState;
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -345,6 +350,8 @@ export interface ServerToClientEvents {
   'zombie:hit': (msg: ZombieHitMessage) => void;
   /** Solo Survival pause (Phase 3.20.1): to the paused player's page only. */
   'world:paused': (msg: PausedMessage) => void;
+  /** Survival between-wave upgrades (Phase 3.19.6): to the player's own page only. */
+  'upgrade:state': (msg: UpgradeState) => void;
 }
 
 export interface ClientToServerEvents {
@@ -370,6 +377,8 @@ export interface ClientToServerEvents {
   'ability:special': (msg: SpecialPayload) => void;
   /** Solo Survival pause (Phase 3.20.1): true pauses, false resumes; the server decides whether the room qualifies. */
   'game:pause': (paused: boolean, ack: (reply: PauseReply) => void) => void;
+  /** Survival between-wave upgrades (Phase 3.19.6): [wave, upgrade id]; the server checks it was offered and not yet picked. */
+  'upgrade:pick': (pick: unknown, ack: (reply: PickReply) => void) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------
