@@ -810,3 +810,40 @@ panel, minimap, health and controls.
 
 `endless.mjs` expects the King in waves 10 and 20 of its long match (fewer zombies, his own health); its rules part already knew.
 `survival-nav.mjs`'s "traffic stays small" (under 8 kB/s) is borderline on this machine: 7.9–8.1 kB/s at 386b6b7 too.
+
+## Phase 3.20 — v0.4.0 release checks
+
+```
+# Production server, set up like Render (the development aids below are set on purpose: they must be ignored)
+npm run build
+NODE_ENV=production PORT=3400 SOLO_TESTING=1 DEV_BOTS=4 SURVIVAL_TUNING='{"soloZombies":[1,1,1,1,1]}' npm start
+node --disable-warning=ExperimentalWarning tools/tests/release-smoke.mjs http://127.0.0.1:3400 http://127.0.0.1:3400
+node tools/tests/release-page.mjs 3400
+
+# The two mobile layout fixes (after npm run build)
+PORT=3370 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":3000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":2,"introMs":1500},"slam":{"firstMs":8000,"damage":2},"summon":{"firstMs":60000}}}' \
+node server/index.ts
+node tools/tests/release-layout.mjs http://localhost:3370/ [--shots DIR]
+
+# The Protection Shield against the Ground Slam
+PORT=3371 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 POWERUP_KINDS=shield MAX_POWERUPS=40 \
+SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":5000,"damage":3,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":60000}},"upgradeCards":9}' \
+node server/index.ts
+node --disable-warning=ExperimentalWarning tools/tests/boss-shield.mjs http://localhost:3371/
+```
+
+- `release-smoke.mjs` (raw clients) now also covers v0.4.0: quick play and solo starts refused, an Aliens vs. Zombies round with
+  one player per team, and a solo Survival match with the server's own zombies. That match checks the standard wave 1 (the tuning is
+  ignored), zombies moving, the solo pause holding them, the elimination and results, a clean rematch, and the pause refused with two
+  players. It can be run against the live site after a deploy.
+- `release-page.mjs` opens the production page under a public host name (mapped to this machine) and on `localhost`. On the public
+  name, `window.koreez` holds only read-only diagnostics (frozen) and Survival plays from the lobby. On `localhost` the full
+  surface stays.
+- `release-layout.mjs` plays to a normal and a boss wave at four sizes (390×844, 844×390 and 667×375 touch, and 1280×720), without
+  picking a card. It checks that the "Time's up" toast sits clear of the wave banner, the panel and the health bar, and that the
+  team tag is clear of the wave panel. Without the fixes it fails 13 checks.
+- `boss-shield.mjs` puts two players in the King's ring, one with a shield: the slam hits only the other, then hits both once the
+  shield has run out.
+
+Server load: `tools/performance/release-load.mjs` (see docs/DEPLOYMENT.md, Capacity).

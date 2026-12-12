@@ -3,7 +3,7 @@
 **Checkpoint date:** 2026-12-09. **Branch:** `feature/aliens-vs-zombies` (experimental, **not
 merged into `main`**), remote `https://github.com/ArsenDev96/MagicTown.git` (repository name
 unchanged). `main` stays at commit `d1c562d` (Phase 3.11, Koreez Town). **App version:**
-`aliens-vs-zombies` 0.3.0 (was `koreez-town` 0.2.0).
+`aliens-vs-zombies` 0.4.0 since the v0.4.0 release preparation (section 19n; 0.3.0 before, `koreez-town` 0.2.0 before that).
 
 This document is the handover for continuing development on another computer. It sums up
 what's built, how it fits together, how to set up a machine, how to test, and what's left.
@@ -1802,3 +1802,14 @@ Survival's cell objective replaced by combat: zombies have health (60, +10%/extr
 ## 19m. Phase 3.20 (character strengths, branch feature/aliens-vs-zombies)
 
 Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base), cut at the first wall the page measures (sent with the swing; server adds 0.3 m slack; no measurement = base reach); zombie players 4.2/6.5 → 4.83/7.475 m/s; AI zombies 3.2/1.5 → 3.68/1.725 m/s. Config `SPECIES_STRENGTHS` in shared/abilities.ts, applied once to base values by `primaryRange` / `moveSpeedFactor` / `botSpeedFactor`. FFA unchanged. Tests: strengths.mjs 31/31, strengths-ui.mjs 14/14, survival.mjs all pass.
+
+## 19n. v0.4.0 release preparation (the Survival update; called "Phase 3.20" in its request, not the strengths work in 19m)
+
+- **Feature freeze, from 1be6ca0.** Version 0.4.0. Three modes: Free-for-All, Aliens vs. Zombies, Survival (with endless waves, upgrades, zombie types and the Zombie King).
+- **Fixes:**
+  - On narrow touch screens the Survival panel takes the team tag's place, and sits below the notch.
+  - The upgrade toast goes below the wave banner (and the health bar).
+  - On public host names `window.koreez` is read-only.
+- **New checks:** release-smoke (all three modes, Survival in production), release-page, release-layout, boss-shield.
+- **Load measured locally** with tools/performance/release-load.mjs. Capacity, deployment and rollback to `a4ab119` (v0.3.0, the deployed checkpoint) are in docs/DEPLOYMENT.md; release notes are in docs/RELEASE-NOTES.md.
+- **Not deployed or merged.**

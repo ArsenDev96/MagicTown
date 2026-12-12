@@ -2324,6 +2324,11 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   .sv-wave { font-size: 13px; }
   .sv-stats { gap: 10px; font-size: 13px; }
   #app.survival .feed { top: 118px; }
+  /* Touch, narrow (Phase 3.20): the wave panel sits below the notch, like the round bar, and takes the team tag's place: the tag
+     would run under it, and in Survival your side is already shown on the special button and in the panel's survivor count. */
+  #app.touch-ui .sv-panel { top: calc(var(--sat) + 52px); }
+  #app.touch-ui.survival .feed { top: calc(var(--sat) + 118px); }
+  #app.touch-ui.survival .kit { display: none !important; }
   .sv-banner-title { font-size: 32px; }
   .sv-health { bottom: 150px; }
   .sv-health-bar { width: 120px; }

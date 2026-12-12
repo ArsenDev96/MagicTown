@@ -1,0 +1,458 @@
+{
+  "when": "2026-12-12T13:14:05.655Z",
+  "machine": "this machine (see the report); NOT Render",
+  "seconds": 45,
+  "one": {
+    "seconds": 45,
+    "cpuPctOfOneCore": {
+      "mean": 0.83,
+      "p95": 3.05,
+      "max": 4.69
+    },
+    "eventLoopUtilization": {
+      "mean": 0.01,
+      "max": 0.01
+    },
+    "eventLoopDelayMs": {
+      "p50": 16.06,
+      "p95": 19.81,
+      "p99": 21.4,
+      "worstSampleP99": 21.4,
+      "max": 32.93
+    },
+    "rssMB": {
+      "start": 76.28,
+      "end": 78.69,
+      "max": 78.93
+    },
+    "heapUsedMB": {
+      "start": 15.27,
+      "end": 14.99,
+      "max": 16.04
+    },
+    "botsStep100ms": {
+      "perSec": 9.53,
+      "p50Ms": 0.25,
+      "p95Ms": 2.19,
+      "maxMs": 3.7,
+      "msPerSec": 2.81
+    },
+    "directorStep250ms": {
+      "perSec": 3.93,
+      "p50Ms": 0.03,
+      "p95Ms": 0.29,
+      "maxMs": 0.43,
+      "msPerSec": 0.17
+    },
+    "navigation": {
+      "searchesPerSec": 1.89,
+      "failedPerSec": 0,
+      "cellsExpandedPerSec": 1093,
+      "msPerSec": 0.33,
+      "worstSearchMs": 4.13
+    },
+    "egressKBps": {
+      "mean": 2.46,
+      "max": 2.74
+    },
+    "liveIntervals": {
+      "start": 3,
+      "end": 3
+    },
+    "players": 1,
+    "zombiesInPlay": 6,
+    "wave": 1,
+    "goal": 6
+  },
+  "rooms": {
+    "seconds": 44,
+    "cpuPctOfOneCore": {
+      "mean": 2.15,
+      "p95": 6.11,
+      "max": 9.48
+    },
+    "eventLoopUtilization": {
+      "mean": 0.02,
+      "max": 0.02
+    },
+    "eventLoopDelayMs": {
+      "p50": 16.03,
+      "p95": 19.27,
+      "p99": 20.71,
+      "worstSampleP99": 20.71,
+      "max": 31.78
+    },
+    "rssMB": {
+      "start": 81.22,
+      "end": 84.88,
+      "max": 84.88
+    },
+    "heapUsedMB": {
+      "start": 16.27,
+      "end": 18.06,
+      "max": 18.06
+    },
+    "botsStep100ms": {
+      "perSec": 56.8,
+      "p50Ms": 0.1,
+      "p95Ms": 0.98,
+      "maxMs": 2.6,
+      "msPerSec": 9.98
+    },
+    "directorStep250ms": {
+      "perSec": 23.59,
+      "p50Ms": 0.01,
+      "p95Ms": 0.18,
+      "maxMs": 0.46,
+      "msPerSec": 0.61
+    },
+    "navigation": {
+      "searchesPerSec": 16.86,
+      "failedPerSec": 0,
+      "cellsExpandedPerSec": 9862,
+      "msPerSec": 2.54,
+      "worstSearchMs": 1.37
+    },
+    "egressKBps": {
+      "mean": 44.87,
+      "max": 47.57
+    },
+    "liveIntervals": {
+      "start": 13,
+      "end": 13
+    },
+    "players": 12,
+    "zombiesInPlay": 9,
+    "rooms": 6
+  },
+  "horde": {
+    "seconds": 45,
+    "cpuPctOfOneCore": {
+      "mean": 1.07,
+      "p95": 3.19,
+      "max": 4.69
+    },
+    "eventLoopUtilization": {
+      "mean": 0.01,
+      "max": 0.02
+    },
+    "eventLoopDelayMs": {
+      "p50": 16.11,
+      "p95": 18.2,
+      "p99": 21.15,
+      "worstSampleP99": 21.15,
+      "max": 22.36
+    },
+    "rssMB": {
+      "start": 77.22,
+      "end": 77.57,
+      "max": 77.91
+    },
+    "heapUsedMB": {
+      "start": 15.01,
+      "end": 15.22,
+      "max": 16.12
+    },
+    "botsStep100ms": {
+      "perSec": 9.07,
+      "p50Ms": 0.36,
+      "p95Ms": 1.96,
+      "maxMs": 3.03,
+      "msPerSec": 4.38
+    },
+    "directorStep250ms": {
+      "perSec": 3.89,
+      "p50Ms": 0.04,
+      "p95Ms": 0.31,
+      "maxMs": 0.39,
+      "msPerSec": 0.19
+    },
+    "navigation": {
+      "searchesPerSec": 7,
+      "failedPerSec": 0,
+      "cellsExpandedPerSec": 4222,
+      "msPerSec": 1.11,
+      "worstSearchMs": 3.13
+    },
+    "egressKBps": {
+      "mean": 36.1,
+      "max": 40.31
+    },
+    "liveIntervals": {
+      "start": 3,
+      "end": 3
+    },
+    "players": 4,
+    "zombiesInPlay": 24,
+    "goal": 80,
+    "queuedPlusAlive": 4
+  },
+  "boss": {
+    "seconds": 44,
+    "cpuPctOfOneCore": {
+      "mean": 1.2,
+      "p95": 3.19,
+      "max": 4.69
+    },
+    "eventLoopUtilization": {
+      "mean": 0.01,
+      "max": 0.02
+    },
+    "eventLoopDelayMs": {
+      "p50": 16.12,
+      "p95": 18.25,
+      "p99": 19.51,
+      "worstSampleP99": 19.51,
+      "max": 21.99
+    },
+    "rssMB": {
+      "start": 77.81,
+      "end": 78.15,
+      "max": 78.3
+    },
+    "heapUsedMB": {
+      "start": 15.58,
+      "end": 16.05,
+      "max": 16.1
+    },
+    "botsStep100ms": {
+      "perSec": 9.02,
+      "p50Ms": 0.34,
+      "p95Ms": 1.95,
+      "maxMs": 3.27,
+      "msPerSec": 4.22
+    },
+    "directorStep250ms": {
+      "perSec": 3.89,
+      "p50Ms": 0.04,
+      "p95Ms": 0.29,
+      "maxMs": 0.33,
+      "msPerSec": 0.17
+    },
+    "navigation": {
+      "searchesPerSec": 7.43,
+      "failedPerSec": 0,
+      "cellsExpandedPerSec": 4104,
+      "msPerSec": 1.1,
+      "worstSearchMs": 3.3
+    },
+    "egressKBps": {
+      "mean": 35.97,
+      "max": 37.83
+    },
+    "liveIntervals": {
+      "start": 3,
+      "end": 3
+    },
+    "players": 4,
+    "zombiesInPlay": 24,
+    "wave": 2,
+    "boss": {
+      "hp": 2000,
+      "max": 2000,
+      "slams": 2,
+      "minions": 0
+    },
+    "goal": 33
+  },
+  "mixed": {
+    "seconds": 44,
+    "cpuPctOfOneCore": {
+      "mean": 3.73,
+      "p95": 6.26,
+      "max": 9.4
+    },
+    "eventLoopUtilization": {
+      "mean": 0.04,
+      "max": 0.05
+    },
+    "eventLoopDelayMs": {
+      "p50": 16.09,
+      "p95": 17.66,
+      "p99": 19.04,
+      "worstSampleP99": 19.04,
+      "max": 19.69
+    },
+    "rssMB": {
+      "start": 84.68,
+      "end": 85.6,
+      "max": 85.92
+    },
+    "heapUsedMB": {
+      "start": 19.15,
+      "end": 18.13,
+      "max": 19.93
+    },
+    "botsStep100ms": {
+      "perSec": 27.27,
+      "p50Ms": 0.1,
+      "p95Ms": 1.08,
+      "maxMs": 3.43,
+      "msPerSec": 4.89
+    },
+    "directorStep250ms": {
+      "perSec": 11.8,
+      "p50Ms": 0.03,
+      "p95Ms": 0.22,
+      "maxMs": 0.26,
+      "msPerSec": 0.34
+    },
+    "navigation": {
+      "searchesPerSec": 7.98,
+      "failedPerSec": 0,
+      "cellsExpandedPerSec": 4194,
+      "msPerSec": 1.06,
+      "worstSearchMs": 1.55
+    },
+    "egressKBps": {
+      "mean": 222.33,
+      "max": 254.83
+    },
+    "liveIntervals": {
+      "start": 7,
+      "end": 7
+    },
+    "players": 30,
+    "zombiesInPlay": 9,
+    "survivalRooms": 3,
+    "ffaRooms": 2,
+    "avzRooms": 1
+  },
+  "repeat": {
+    "matches": [
+      [
+        {
+          "over": true,
+          "seconds": 24.63,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 19.99,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 11.8,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 17.3,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 30.4,
+          "wave": 1
+        }
+      ],
+      [
+        {
+          "over": true,
+          "seconds": 13.83,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 35.5,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 18.32,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 31.06,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 15.87,
+          "wave": 1
+        }
+      ],
+      [
+        {
+          "over": true,
+          "seconds": 17.98,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 17.63,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 22.01,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 22.86,
+          "wave": 1
+        },
+        {
+          "over": true,
+          "seconds": 30,
+          "wave": 1
+        }
+      ]
+    ],
+    "process": {
+      "seconds": 136,
+      "cpuPctOfOneCore": {
+        "mean": 2.09,
+        "p95": 6.21,
+        "max": 46.67
+      },
+      "eventLoopUtilization": {
+        "mean": 0.01,
+        "max": 0.03
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.11,
+        "p95": 16.65,
+        "p99": 16.97,
+        "worstSampleP99": 17.84,
+        "max": 20
+      },
+      "rssMB": {
+        "start": 76.46,
+        "end": 83.82,
+        "max": 84.08
+      },
+      "heapUsedMB": {
+        "start": 13.27,
+        "end": 15.08,
+        "max": 15.28
+      }
+    },
+    "afterGcMB": {
+      "beforeAnyRoom": {
+        "heap": 13.28,
+        "rss": 76.57
+      },
+      "duringFirstMatches": {
+        "heap": 14.75,
+        "rss": 81.37
+      },
+      "afterAllRoomsClosed": {
+        "heap": 15.08,
+        "rss": 83.82
+      }
+    },
+    "liveIntervals": {
+      "beforeAnyRoom": 1,
+      "peak": 7,
+      "afterAllRoomsClosed": 1
+    },
+    "pendingTimeouts": {
+      "beforeAnyRoom": 0,
+      "afterAllRoomsClosed": 0
+    }
+  }
+}

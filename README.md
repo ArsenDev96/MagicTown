@@ -6,9 +6,13 @@ lobby and the others join with its five-character code (Phase 3.14). In Free-for
 character carries a little woodcutter axe; tag other players with a swing to score in a friendly
 knockout game. In **Aliens vs. Zombies** (Phase 3.16) two teams play with their species' own
 powers: Energy Pulse and Teleport for the aliens, Zombie Swipe and Zombie Stomp for the zombies.
-In **Survival** (Phase 3.19.1, combat since Phase 3.19.3) everyone plays an alien and works together to
-defeat five waves of computer-controlled zombies. These are the game's **three modes**: Free-for-All, Aliens vs. Zombies and
-Survival. Survival replaced the earlier Infection mode (Phase 3.17) in Phase 3.19.2.
+In **Survival** (Phase 3.19.1, combat since Phase 3.19.3) players team up, alone or together, against endless waves of
+computer-controlled zombies (Normal, Runner and Tank), pick an upgrade between waves, and meet the Zombie King every tenth wave
+(Phases 3.19.6–3.19.9; see [docs/SURVIVAL.md](docs/SURVIVAL.md)). These are the game's **three modes**: Free-for-All, Aliens vs.
+Zombies and Survival. Survival replaced the earlier Infection mode (Phase 3.17) in Phase 3.19.2.
+
+**Current release: v0.4.0, the Survival update** ([release notes](docs/RELEASE-NOTES.md), [deployment and rollback](docs/DEPLOYMENT.md)).
+The public game at https://magictown.onrender.com/ still runs v0.3.0 (commit `a4ab119`) until v0.4.0 is deployed.
 
 Until Phase 3.11 the game was called **Koreez Town**, with the Koreez mascot as its only
 character. The sections for those phases keep the old names. The repository name is

@@ -2242,7 +2242,21 @@ async function start(): Promise<void> {
     scene,
     presets: QUALITY_PRESETS,
   };
-  Object.assign(window, { koreez: debugApi, avz: debugApi });
+  // The full surface (teleport, live tuning and scene objects, injected server messages) is for development and the tests, which run
+  // on this machine or the local network. A public deployment offers only read-only diagnostics, for bug reports (Phase 3.20).
+  // Not a security boundary: the server checks everything that matters (cooldowns, damage, upgrades, pause rights).
+  const exposed = import.meta.env.DEV || isLocalHost(location.hostname)
+    ? debugApi
+    : Object.freeze(Object.fromEntries(PUBLIC_DEBUG.map((k) => [k, debugApi[k]])));
+  Object.assign(window, { koreez: exposed, avz: exposed });
+}
+
+/** Read-only diagnostics kept on a public deployment. */
+const PUBLIC_DEBUG = ['perf', 'fpsHistory', 'quality', 'autoQuality', 'display', 'input', 'net', 'game', 'lobby', 'round', 'survival', 'boss', 'upgrades', 'audio'] as const;
+
+/** This machine or the local network (development, tests, a phone on the same Wi-Fi). */
+function isLocalHost(host: string): boolean {
+  return host === 'localhost' || host === '::1' || host === '[::1]' || host.endsWith('.local') || /^127\./.test(host) || /^(10|192\.168)\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
 }
 
 start().catch((err) => console.error(err));

@@ -74,6 +74,7 @@ export class UpgradePicker {
   private readonly cardsEl: HTMLElement;
   private readonly foot: HTMLElement;
   private readonly toast: HTMLElement;
+  private readonly parent: HTMLElement;
   private cards: { id: UpgradeId; el: HTMLButtonElement }[] = [];
   private state: UpgradeState | null = null;
   /** The offer shown ("wave|cards"), the card asked for and not yet answered, and when a made choice stops being shown. */
@@ -94,6 +95,7 @@ export class UpgradePicker {
 
   constructor(parent: HTMLElement, pick: Pick) {
     this.pick = pick;
+    this.parent = parent;
     const el = (tag: string, cls: string, text = ''): HTMLElement => {
       const e = document.createElement(tag);
       e.className = cls;
@@ -165,6 +167,7 @@ export class UpgradePicker {
     void this.toast.offsetWidth;
     this.toast.classList.add('pop');
     this.toastUntil = this.now + TOAST_SHOW;
+    this.placeToast();
   }
 
   /** Builds the cards for a new offer; marks the chosen one. */
@@ -276,7 +279,35 @@ export class UpgradePicker {
         this.root.classList.toggle('hurry', secs <= 3 && !o!.picked);
       }
     }
-    if (!this.toast.hidden && now >= this.toastUntil) this.toast.hidden = true;
+    if (!this.toast.hidden) {
+      if (now >= this.toastUntil) this.toast.hidden = true;
+      else this.placeToast();
+    }
+  }
+
+  /**
+   * The toast usually appears as the next wave starts, with its banner: it then sits just below the banner instead of on top of it
+   * (the banner's height depends on the screen and the wave), and below the health bar if that is in the way, never lower than the
+   * screen allows. Layout boxes, not on-screen rectangles: the banner pops in scaled, and the toast should not drift with it.
+   * Without a banner the toast keeps its place from the style sheet.
+   */
+  private placeToast(): void {
+    const box = (e: HTMLElement | null): { top: number; bottom: number } | null => {
+      if (!e || e.hidden || !e.offsetHeight || getComputedStyle(e).visibility === 'hidden') return null;
+      if (e.offsetParent === this.parent) return { top: e.offsetTop, bottom: e.offsetTop + e.offsetHeight };
+      const r = e.getBoundingClientRect(), p = this.parent.getBoundingClientRect();
+      return { top: r.top - p.top, bottom: r.bottom - p.top };
+    };
+    const banner = box(this.parent.querySelector<HTMLElement>('.sv-banner'));
+    let top = '';
+    if (banner) {
+      const h = this.toast.offsetHeight || 40;
+      let y = banner.bottom + 10;
+      const hp = box(this.parent.querySelector<HTMLElement>('.sv-health'));
+      if (hp && y < hp.bottom && y + h > hp.top) y = hp.bottom + 8;
+      top = `${Math.round(Math.max(0, Math.min(y, this.parent.clientHeight - h - 8)))}px`;
+    }
+    if (this.toast.style.top !== top) this.toast.style.top = top;
   }
 
   /** Test and debugging aid. */

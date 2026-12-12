@@ -1,0 +1,41 @@
+# MagicTown release notes
+
+## v0.4.0: the Survival update
+
+Replaces v0.3.0, which is live at https://magictown.onrender.com/ (commit `a4ab119`). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### Game modes
+
+There are three modes: **Free-for-All**, **Aliens vs. Zombies** and **Survival**. Survival replaces Infection, which is no longer in the game.
+
+### Survival (new)
+
+- Play alone or with up to 15 friends against computer-controlled zombies.
+- **Endless waves:** each wave is bigger and stronger than the last. The match ends when every player is down.
+- **Three zombie types:**
+  - **Normal.**
+  - **Runner:** orange clothes, fast.
+  - **Tank:** dark red clothes, big and tough.
+- **The Zombie King:** a boss on every tenth wave. He has a Ground Slam (shown on the ground before it lands; step out of the ring or jump), summons zombies, and goes into Rage below 30% health.
+- **Upgrades between waves:** pick one of three cards. There are nine upgrades: Vitality, Quick Pulse, Power Surge, Long Reach, Fast Feet, Resistance, Regeneration, Frost Touch and Recovery. If time runs out, one is chosen for you.
+- **Health:**
+  - Zombies hurt you, and your health recovers between waves.
+  - **Full Health** pickups restore it during a wave.
+  - Speed, Super Jump and Protection Shield power-ups appear as well.
+- **Results:** highest wave, waves completed, zombies defeated (yours and the team's), time played, your upgrades and Kings defeated. Personal bests are kept on your device.
+- **Solo pause:** pausing a solo match freezes it. In a match with others, the menu opens but the game goes on.
+
+### Other changes since v0.3.0
+
+- **Character strengths in the team mode:** aliens' attacks reach further and zombies move faster.
+- **Fixes:**
+  - Zombies no longer change clothes with distance.
+  - The pause menu shows in front of the Survival screen.
+  - On phones, the team tag no longer covers the wave panel, and the "Time's up" upgrade message no longer covers the wave banner (Phase 3.20).
+- **Public site:** the browser console's `window.koreez` helper only offers read-only diagnostics. The full set of debugging tools is available only on a local or development server.
+
+### Known limits
+
+- The server runs on Render's free plan (0.1 CPU, 512 MB). The measured capacity is in [DEPLOYMENT.md](DEPLOYMENT.md#capacity); it is an estimate, not a guarantee.
+- The free service sleeps after about 15 minutes without visitors and takes up to a minute to wake.
+- A redeploy or restart ends every game in progress, because rooms are not stored.

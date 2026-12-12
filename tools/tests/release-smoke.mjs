@@ -6,7 +6,12 @@
 // Checks: /health, the origin rule, room creation and joining, movement reaching the other player, a started round, an
 // ended round with results, Play Again, a dropped page coming back (same place, same name), a page leaving, and that the
 // development endpoints are absent. Raw Socket.IO clients; the page itself is covered by tools/tests/lobby.mjs.
+// v0.4.0 (Phase 3.20) adds: quick play and solo starts refused, an Aliens vs. Zombies round (one player per team), and a solo
+// Survival match with the server's own zombies and no development bots (the standard first wave, so a SURVIVAL_TUNING left in the
+// environment is ignored; the solo pause and its refusal for two players; elimination, results and a clean rematch).
 import { io } from 'socket.io-client';
+import { zombiesForWave } from '../../shared/survival.ts';
+import { BotState } from '../../shared/bots.ts';
 
 const server = (process.argv[2] ?? 'http://127.0.0.1:3400').replace(/\/+$/, '');
 const allowed = process.argv[3] ?? null;
@@ -25,11 +30,15 @@ const waitFor = async (fn, ms = 6000) => {
     await sleep(25);
   }
 };
-const open = (name, { session = 'rs' + rand(), origin } = {}) => new Promise((resolve, reject) => {
-  const s = io(server, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session }, extraHeaders: origin ? { Origin: origin } : undefined });
-  const c = { s, name, session, room: null, init: null, inits: 0, moved: [] };
+const open = (name, { session = 'rs' + rand(), origin, quick } = {}) => new Promise((resolve, reject) => {
+  const s = io(server, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session, ...(quick !== undefined ? { quick } : {}) }, extraHeaders: origin ? { Origin: origin } : undefined });
+  const c = { s, name, session, room: null, init: null, inits: 0, moved: [], errors: [], st: null, bots: new Map(), hp: null };
+  s.on('room:error', (e) => c.errors.push(e));
+  s.on('survival:state', (m) => { if (!c.st || m.n > c.st.n) c.st = m; });
+  s.on('bots:state', (m) => { if (m.full) c.bots.clear(); for (const w of m.bots) { if (w[5] === BotState.Inactive) c.bots.delete(w[0]); else c.bots.set(w[0], [...w]); } });
+  s.on('player:health', (m) => { if (m[0] === c.init?.you.id) c.hp = m[1]; });
   s.on('room:state', (r) => { c.room = r; });
-  s.on('world:init', (m) => { c.init = m; c.inits++; if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
+  s.on('world:init', (m) => { c.init = m; c.inits++; c.st = m.survival ?? null; c.hp = m.you.hp ?? null; c.bots.clear(); for (const w of m.bots?.bots ?? []) if (w[5] !== BotState.Inactive) c.bots.set(w[0], [...w]); if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
   s.on('player:moved', (m) => c.moved.push(m));
   s.on('connect_error', (e) => reject(new Error(e.message)));
   s.once('room:state', () => resolve(c));
@@ -93,5 +102,68 @@ check('it keeps its name', B2.room.members.find((m) => m.id === B2.room.you)?.na
 const left = await B2.req('room:leave');
 check('a player can leave the room', left.ok && (await waitFor(() => A.room.members.length === 1)));
 for (const c of [A, B, B2]) c.s.disconnect();
+
+// 6 development aids are refused
+const Q = await open('Quinn', { origin: allowed ?? undefined, quick: '' });
+check('quick play is refused (no game, the solo-disabled reason)', await waitFor(() => Q.errors.some((e) => e.code === 'solo-disabled'), 3000) && !Q.room, JSON.stringify(Q.errors));
+await Q.req('room:create', {});
+await waitFor(() => Q.room?.code);
+const solo = await Q.req('room:start', { solo: true });
+check('a solo start of a two-player mode is refused', !solo.ok && solo.code === 'solo-disabled', solo.code);
+Q.s.disconnect();
+
+// 7 Aliens vs. Zombies: one player per team
+const T1 = await open('Tara', { origin: allowed ?? undefined });
+const T2 = await open('Theo', { origin: allowed ?? undefined });
+const tm = await T1.req('room:create', { mode: 'aliens-vs-zombies' });
+await waitFor(() => T1.room?.code);
+await T2.req('room:join', T1.room.code);
+await waitFor(() => T1.room?.members.length === 2);
+const teams = T1.room.members.map((m) => m.team).sort().join();
+check('an Aliens vs. Zombies room balances its two players onto the two teams', tm.ok && teams === 'aliens,zombies', teams);
+await T1.req('room:ready', true); await T2.req('room:ready', true);
+const ts = await T1.req('room:start', {});
+check('the team round starts and becomes active on both pages', ts.ok && (await T1.state('active', 9000)) && (await T2.state('active', 3000)));
+const te = await T1.req('round:end');
+check('…and ends with results', te.ok && (await T1.state('results')));
+for (const c of [T1, T2]) c.s.disconnect();
+
+// 8 Survival, solo, with the server's own zombies
+const S = await open('Sol', { origin: allowed ?? undefined });
+const sm = await S.req('room:create', { mode: 'survival' });
+await waitFor(() => S.room?.code);
+await S.req('room:ready', true);
+const ss = await S.req('room:start', {});
+check('one player starts Survival (its minimum is 1; no testing option needed)', sm.ok && ss.ok, ss.code);
+check('wave 1 begins with the standard horde (any SURVIVAL_TUNING is ignored)', await waitFor(() => S.st?.wave === 1 && S.st.phase === 'wave', 15000) && S.st.goal === zombiesForWave(1, 1), JSON.stringify(S.st && { wave: S.st.wave, goal: S.st.goal }));
+S.s.emit('player:move', [1, 0, 0.1, 0, 0, 0, 0, 0]);
+check('the server\'s zombies appear and are on the wire', await waitFor(() => S.bots.size > 0, 8000), `${S.bots.size} zombies`);
+const p0 = new Map([...S.bots].map(([id, w]) => [id, [w[1], w[2]]]));
+await sleep(2500);
+const moved = [...S.bots].filter(([id, w]) => p0.has(id) && Math.hypot(w[1] - p0.get(id)[0], w[2] - p0.get(id)[1]) > 1).length;
+check('they move (navigation runs on the server)', moved > 0, `${moved} moved`);
+const pz = await S.req('game:pause', true);
+const pzAt = { ...Object.fromEntries([...S.bots].map(([id, w]) => [id, [w[1], w[2]]])) };
+await sleep(1200);
+const still = [...S.bots].every(([id, w]) => !pzAt[id] || Math.hypot(w[1] - pzAt[id][0], w[2] - pzAt[id][1]) < 0.05);
+check('the solo pause is granted and holds the zombies', pz.ok && pz.paused === true && still, JSON.stringify(pz));
+const un = await S.req('game:pause', false);
+check('…and resumes', un.ok && un.paused === false);
+// Standing still among them until they win: the match ends with results, and a rematch starts clean.
+const down = await waitFor(() => S.room?.round?.state === 'results', 120000, 100);
+check('standing still, the player is eventually overwhelmed: the match ends with results', down, JSON.stringify({ hp: S.hp, st: S.st && { wave: S.st.wave, phase: S.st.phase } }));
+const rm = await S.req('round:rematch');
+check('Play Again starts a fresh match at wave 1, full health', rm.ok && (await waitFor(() => S.st?.wave === 1 && S.st.phase === 'wave' && S.room?.round?.state === 'active', 15000)) && S.hp === S.init.you.hp, JSON.stringify({ hp: S.hp, st: S.st && { wave: S.st.wave, phase: S.st.phase, defeated: S.st.defeated } }));
+const S2 = await open('Sal', { origin: allowed ?? undefined });
+const S3 = await open('Sue', { origin: allowed ?? undefined });
+await S2.req('room:create', { mode: 'survival' });
+await waitFor(() => S2.room?.code);
+await S3.req('room:join', S2.room.code);
+for (const c of [S2, S3]) await c.req('room:ready', true);
+await S2.req('room:start', {});
+await waitFor(() => S2.st?.wave === 1 && S3.st?.wave === 1, 15000);
+const np = await S2.req('game:pause', true);
+check('two players: the pause is refused (only a solo match pauses), both on wave 1', !np.ok && np.code === 'not-solo' && S3.st?.wave === 1, JSON.stringify(np));
+for (const c of [S, S2, S3]) c.s.disconnect();
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nAll release checks passed');
 process.exit(failed ? 1 : 0);
