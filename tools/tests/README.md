@@ -837,6 +837,10 @@ node --disable-warning=ExperimentalWarning tools/tests/boss-shield.mjs http://lo
   one player per team, and a solo Survival match with the server's own zombies. That match checks the standard wave 1 (the tuning is
   ignored), zombies moving, the solo pause holding them, the elimination and results, a clean rematch, and the pause refused with two
   players. It can be run against the live site after a deploy.
+- The elimination check (after the solo pause and resume) waits up to 120 s. On Render it took 17-31 s over 10 runs, the first
+  hit 4-15 s after the resume. If the test's connection drops during the wait (a redeploy or restart of the instance closes every
+  connection, and the raw client does not reconnect), the check fails at once with "connection dropped", the reason and the
+  server's uptime, and the rematch check is reported as not run. Wait until a deploy is fully live before running it.
 - `release-page.mjs` opens the production page under a public host name (mapped to this machine) and on `localhost`. On the public
   name, `window.koreez` holds only read-only diagnostics (frozen) and Survival plays from the lobby. On `localhost` the full
   surface stays.

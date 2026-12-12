@@ -32,11 +32,12 @@ const waitFor = async (fn, ms = 6000) => {
 };
 const open = (name, { session = 'rs' + rand(), origin, quick } = {}) => new Promise((resolve, reject) => {
   const s = io(server, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session, ...(quick !== undefined ? { quick } : {}) }, extraHeaders: origin ? { Origin: origin } : undefined });
-  const c = { s, name, session, room: null, init: null, inits: 0, moved: [], errors: [], st: null, bots: new Map(), hp: null };
+  const c = { s, name, session, room: null, init: null, inits: 0, moved: [], errors: [], st: null, bots: new Map(), hp: null, hits: [], drop: null };
   s.on('room:error', (e) => c.errors.push(e));
   s.on('survival:state', (m) => { if (!c.st || m.n > c.st.n) c.st = m; });
   s.on('bots:state', (m) => { if (m.full) c.bots.clear(); for (const w of m.bots) { if (w[5] === BotState.Inactive) c.bots.delete(w[0]); else c.bots.set(w[0], [...w]); } });
-  s.on('player:health', (m) => { if (m[0] === c.init?.you.id) c.hp = m[1]; });
+  s.on('player:health', (m) => { if (m[0] === c.init?.you.id) { c.hp = m[1]; if (m[3] === 'hit') c.hits.push(Date.now()); } });
+  s.on('disconnect', (reason) => { if (reason !== 'io client disconnect') c.drop = { reason, at: Date.now() }; });
   s.on('room:state', (r) => { c.room = r; });
   s.on('world:init', (m) => { c.init = m; c.inits++; c.st = m.survival ?? null; c.hp = m.you.hp ?? null; c.bots.clear(); for (const w of m.bots?.bots ?? []) if (w[5] !== BotState.Inactive) c.bots.set(w[0], [...w]); if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
   s.on('player:moved', (m) => c.moved.push(m));
@@ -150,10 +151,21 @@ check('the solo pause is granted and holds the zombies', pz.ok && pz.paused === 
 const un = await S.req('game:pause', false);
 check('…and resumes', un.ok && un.paused === false);
 // Standing still among them until they win: the match ends with results, and a rematch starts clean.
-const down = await waitFor(() => S.room?.round?.state === 'results', 120000, 100);
-check('standing still, the player is eventually overwhelmed: the match ends with results', down, JSON.stringify({ hp: S.hp, st: S.st && { wave: S.st.wave, phase: S.st.phase } }));
-const rm = await S.req('round:rematch');
-check('Play Again starts a fresh match at wave 1, full health', rm.ok && (await waitFor(() => S.st?.wave === 1 && S.st.phase === 'wave' && S.room?.round?.state === 'active', 15000)) && S.hp === S.init.you.hp, JSON.stringify({ hp: S.hp, st: S.st && { wave: S.st.wave, phase: S.st.phase, defeated: S.st.defeated } }));
+// Measured on the Render deployment (v0.4.0, 10 runs): eliminated 17-31 s after the resume, the first hit 4-15 s after it. The limit
+// is several times that, for a slow or cold remote server. A dropped connection ends the wait at once and is reported as such (the
+// raw client does not reconnect, so its health would stay frozen): a server restart or redeploy during the test, not a gameplay result.
+const resumedAt = Date.now();
+const secs = (t) => ((t - resumedAt) / 1000).toFixed(1) + ' s';
+const down = await waitFor(() => S.room?.round?.state === 'results' || S.drop, 120000) && !S.drop;
+const upAfter = S.drop ? await fetch(`${server}/health`).then((r) => r.json()).then((h) => h.uptime, () => null) : null;
+check('standing still, the player is eventually overwhelmed: the match ends with results', down,
+  S.drop ? `connection dropped ${secs(S.drop.at)} after the resume (${S.drop.reason}); ${upAfter == null ? 'the server does not answer /health' : `the server's uptime is now ${upAfter} s`}: a server restart or redeploy, not a gameplay result; hp ${S.hp}`
+    : down ? `eliminated ${secs(Date.now())} after the resume, first hit after ${S.hits.length ? secs(S.hits[0]) : '-'}, ${S.hits.length} hits`
+      : JSON.stringify({ hp: S.hp, hits: S.hits.length, lastHit: S.hits.length ? secs(S.hits.at(-1)) : null, zombies: S.bots.size, st: S.st && { wave: S.st.wave, phase: S.st.phase } }));
+if (down) {
+  const rm = await S.req('round:rematch');
+  check('Play Again starts a fresh match at wave 1, full health', rm.ok && (await waitFor(() => S.st?.wave === 1 && S.st.phase === 'wave' && S.room?.round?.state === 'active', 15000)) && S.hp === S.init.you.hp, JSON.stringify({ hp: S.hp, st: S.st && { wave: S.st.wave, phase: S.st.phase, defeated: S.st.defeated } }));
+} else check('Play Again starts a fresh match at wave 1, full health', false, 'not run: it needs the results of the check above');
 const S2 = await open('Sal', { origin: allowed ?? undefined });
 const S3 = await open('Sue', { origin: allowed ?? undefined });
 await S2.req('room:create', { mode: 'survival' });
