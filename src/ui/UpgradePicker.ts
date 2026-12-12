@@ -289,7 +289,8 @@ export class UpgradePicker {
    * The toast usually appears as the next wave starts, with its banner: it then sits just below the banner instead of on top of it
    * (the banner's height depends on the screen and the wave), and below the health bar if that is in the way, never lower than the
    * screen allows. Layout boxes, not on-screen rectangles: the banner pops in scaled, and the toast should not drift with it.
-   * Without a banner the toast keeps its place from the style sheet.
+   * Without a banner the toast keeps its place from the style sheet. On a touch screen it also slides left, clear of the action
+   * buttons, if that low it would reach them (a short phone held sideways; v0.4.0 mobile review).
    */
   private placeToast(): void {
     const box = (e: HTMLElement | null): { top: number; bottom: number } | null => {
@@ -300,14 +301,26 @@ export class UpgradePicker {
     };
     const banner = box(this.parent.querySelector<HTMLElement>('.sv-banner'));
     let top = '';
+    let left = '';
     if (banner) {
       const h = this.toast.offsetHeight || 40;
       let y = banner.bottom + 10;
       const hp = box(this.parent.querySelector<HTMLElement>('.sv-health'));
       if (hp && y < hp.bottom && y + h > hp.top) y = hp.bottom + 8;
-      top = `${Math.round(Math.max(0, Math.min(y, this.parent.clientHeight - h - 8)))}px`;
+      y = Math.round(Math.max(0, Math.min(y, this.parent.clientHeight - h - 8)));
+      top = `${y}px`;
+      // The touch buttons in the toast's rows (none on desktop: the touch controls are hidden there).
+      const w = this.toast.offsetWidth, p = this.parent.getBoundingClientRect();
+      let edge = Infinity;
+      for (const b of this.parent.querySelectorAll<HTMLElement>('.tc-actions .tc-btn')) {
+        const r = b.getBoundingClientRect();
+        if (r.width && r.top - p.top < y + h && r.bottom - p.top > y) edge = Math.min(edge, r.left - p.left);
+      }
+      const centre = this.parent.clientWidth / 2;
+      if (centre + w / 2 > edge - 8) left = `${Math.round(Math.max(8 + w / 2, edge - 8 - w / 2))}px`;
     }
     if (this.toast.style.top !== top) this.toast.style.top = top;
+    if (this.toast.style.left !== left) this.toast.style.left = left;
   }
 
   /** Test and debugging aid. */

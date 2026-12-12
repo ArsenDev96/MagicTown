@@ -847,3 +847,24 @@ node --disable-warning=ExperimentalWarning tools/tests/boss-shield.mjs http://lo
   shield has run out.
 
 Server load: `tools/performance/release-load.mjs` (see docs/DEPLOYMENT.md, Capacity).
+
+## v0.4.0 mobile review
+
+```
+npm run build
+PORT=3370 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":7000,"playerHealth":60,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":6}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":6,"introMs":1500},"slam":{"firstMs":5000,"cooldownMs":6000,"windupMs":1800,"damage":2},"summon":{"firstMs":60000}}}' \
+node server/index.ts
+node tools/tests/mobile-review.mjs http://localhost:3370/ [--shots DIR] [--only 844x390,390x844]
+```
+
+`mobile-review.mjs` plays a solo Survival match by touch at 667×375, 844×390, 915×412, 932×430 and 1024×768, each in landscape and
+portrait (about 70 checks per size, about a minute each; three processes in parallel work). Every screen from the welcome to Play
+again: buttons at least 44 × 44 px and on screen (buttons inside a scrolling panel may be scrolled to), no page scroll or zoom, and
+during play no two HUD pieces overlapping (touch buttons, the joystick ring, round bar, wave panel, health, minimap, wave banner,
+boss bar, turn-sideways notice, upgrade toast, power-ups, snowballs). It also checks the pause and an interruption (a hidden page
+pauses the solo match), a tapped upgrade card, the slam warning and the results. The round's GO! (0.9 s) is logged, not failed.
+Findings and results: `docs/MOBILE-REVIEW.md`. Without the review's fixes it fails 76 checks.
+
+`tools/performance/mobile.mjs` measures the same match with 24 zombies and with the King, on an emulated phone and a desktop page
+(server command in the file header).

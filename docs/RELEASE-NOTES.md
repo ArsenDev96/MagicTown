@@ -32,6 +32,11 @@ There are three modes: **Free-for-All**, **Aliens vs. Zombies** and **Survival**
   - Zombies no longer change clothes with distance.
   - The pause menu shows in front of the Survival screen.
   - On phones, the team tag no longer covers the wave panel, and the "Time's up" upgrade message no longer covers the wave banner (Phase 3.20).
+  - Mobile review ([MOBILE-REVIEW.md](MOBILE-REVIEW.md)):
+    - Survival on phones: the wave banner no longer covers the wave panel when the phone is held sideways. Held upright, the health bar no longer runs into the Jump and Sprint buttons, and the "turn sideways" notice no longer runs into the boss bar or the banner.
+    - No "turn sideways" notice on tablets.
+    - The lobby's touch buttons are at least 44 px. The mode cards are no longer cut off on small phones, and Apply stays on screen on tablets.
+    - A solo Survival match pauses when a call or the app switcher interrupts the game on a phone.
 - **Public site:** the browser console's `window.koreez` helper only offers read-only diagnostics. The full set of debugging tools is available only on a local or development server.
 
 ### Known limits

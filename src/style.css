@@ -2552,3 +2552,59 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   .up-picker.enter, .up-card.picked .up-check, .up-card.waiting, .up-pips i.next, .up-picker.hurry .up-timer-text, .up-toast.pop, .up-card.refused { animation: none; }
   .up-card { transition: none; }
 }
+
+/* --- v0.4.0 mobile review: touch targets, the mode cards, the customization footer, and the Survival HUD on phones ----------
+   Measured with tools/tests/mobile-review.mjs at 667×375, 844×390, 915×412, 932×430 and 1024×768, each in both orientations.
+   Touch only (a coarse pointer or the touch HUD): desktop layouts are unchanged. */
+@media (pointer: coarse) {
+  /* The lobby's main buttons reach 44 × 44 CSS px (Start game was 33 px tall on a phone held sideways). */
+  .play, .lb-card-btn, #lb-ready, #lb-copy { min-height: 44px; }
+  /* Tablets: the customization footer wraps instead of pushing Apply off the right edge; Apply stays on the right. */
+  .cz-foot { flex-wrap: wrap; }
+  .cz-foot > .play { margin-left: auto; }
+}
+/* One column of mode cards: each keeps its natural height and the list scrolls (short phones squeezed the cards and cut their
+   Create room buttons in half). */
+@media (max-width: 900px) and (orientation: portrait) {
+  .lb-cards { grid-auto-rows: max-content; }
+}
+/* Phones held sideways: the mode cards' pictures give up the 7 px their taller buttons need, so the cards still fit above the
+   bottom safe area without scrolling. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
+  .lb-card-art { height: 78px; }
+}
+/* Phones held sideways: the wave panel moves up under the round bar (in the team tag's place, as on narrow screens) and the
+   wave banner goes below it; the banner covered the panel before. The boss bar sits under the panel and the health bar
+   between the joystick and the action buttons. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #app.touch-ui .sv-panel { top: calc(var(--sat) + 52px); min-width: 0; padding: 4px 10px 6px; }
+  #app.touch-ui .sv-wave { font-size: 13px; }
+  #app.touch-ui .sv-stats { gap: 10px; font-size: 13px; }
+  #app.touch-ui.survival .kit { display: none !important; }
+  #app.touch-ui.survival .feed { top: calc(var(--sat) + 116px); }
+  #app.touch-ui .sv-boss { top: calc(var(--sat) + 114px); }
+  #app.touch-ui.sv-boss-on.survival .feed { top: calc(var(--sat) + 176px); }
+  #app.touch-ui .sv-banner, #app.touch-ui.sv-boss-on .sv-banner { top: calc(var(--sat) + 116px); }
+  #app.touch-ui.sv-boss-on:has(.sv-banner:not([hidden])) .sv-boss { visibility: hidden; }
+  #app.touch-ui .sv-banner-title { font-size: 30px; }
+  #app.touch-ui .sv-banner-sub { font-size: 14.5px; }
+  #app.touch-ui .sv-banner-note { margin-top: 4px; font-size: 12.5px; }
+  #app.touch-ui .sv-health { bottom: calc(var(--sab) + 96px); }
+}
+/* Phones held upright. */
+@media (orientation: portrait) and (max-width: 600px) {
+  /* The health bar goes above the action buttons: it ran into Jump, Sprint and the snowball count. */
+  #app.touch-ui .sv-health { bottom: calc(var(--sab) + 262px); }
+  /* The turn-sideways hint sits left of the minimap, at its natural width (centring with left: 50% squeezed it into three lines,
+     down onto the boss bar and the wave banner); the banner starts below it, and the feed moves down while it shows. */
+  .rotate-hint { left: calc(var(--sal) + 8px); transform: none; max-width: calc(100% - 116px - var(--sal) - var(--sar)); }
+  #app.touch-ui .sv-banner { top: max(24%, calc(var(--sat) + 176px)); }
+  #app.touch-ui:has(#rotate-hint:not([hidden])) .feed { top: calc(var(--sat) + 172px); }
+  #app.touch-ui.sv-boss-on.survival:has(#rotate-hint:not([hidden])) .feed { top: calc(var(--sat) + 254px); }
+}
+/* Short upright phones (iPhone SE class): no room for the boss banner below the boss bar above the health bar, so, as on a phone
+   held sideways, the bar steps aside while the banner shows. */
+@media (orientation: portrait) and (max-width: 600px) and (max-height: 700px) {
+  #app.touch-ui.sv-boss-on .sv-banner { top: max(24%, calc(var(--sat) + 176px)); }
+  #app.touch-ui.sv-boss-on:has(.sv-banner:not([hidden])) .sv-boss { visibility: hidden; }
+}

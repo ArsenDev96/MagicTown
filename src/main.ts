@@ -1068,6 +1068,16 @@ async function start(): Promise<void> {
     if (mouse.locked) document.exitPointerLock();
     menuForced = true;
   });
+  // A phone's interruptions (v0.4.0 mobile review): a call, the app switcher or a locked screen hide the page. On desktop, leaving the
+  // game frees the mouse, which opens the pause menu and pauses a solo Survival match; a touch page has no captured mouse, so the
+  // menu opens here, as with its pause button. The frame loop that asks the server to pause stops while the page is hidden, so a
+  // solo Survival match is asked to pause at once (the server decides, as for the button).
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !input.touchUi || !playing || welcome.visible || resultsShown) return;
+    menuForced = true;
+    const room = rooms.room;
+    if (!offlineExplore && net.survival && room?.round?.state === 'active' && room.members.length === 1) net.wantPause(true);
+  });
   lobby.onEditCharacter = () => {
     // Change nickname, species or look: back to the welcome screen (we are in no room here).
     net.disconnect();
@@ -1795,8 +1805,9 @@ async function start(): Promise<void> {
         nearSupply >= 0 && net.snow >= SNOWBALLS.capacity,
       );
     } else nearSnowman = -1;
-    // Portrait on a phone during the game: suggest turning it sideways (dismissable).
-    const rotate = input.touchUi && playing && !rotateHint.dismissed && !welcome.visible && innerHeight > innerWidth * 1.05;
+    // Portrait on a phone during the game: suggest turning it sideways (dismissable). Not on a tablet (wider than 600 px upright):
+    // its HUD fits upright, and there the hint covered the team tag and the wave panel (v0.4.0 mobile review).
+    const rotate = input.touchUi && playing && !rotateHint.dismissed && !welcome.visible && innerHeight > innerWidth * 1.05 && innerWidth <= 600;
     if (rotate !== rotateHint.shown) {
       rotateHint.shown = rotate;
       rotateHint.el.hidden = !rotate;
