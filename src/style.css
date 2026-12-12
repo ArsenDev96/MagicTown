@@ -1106,10 +1106,11 @@ kbd {
 .esc-room { text-align: center; font-size: 12.5px; font-weight: 700; opacity: 0.65; margin-top: -4px; }
 .esc-leave { color: #a3401f; }
 /* Solo Survival pause (Phase 3.20.1): the world and the Survival HUD dim behind the pause menu, which comes to the front; the
-   menu says whether the match is paused. Only while paused: every other menu stacks as before. */
+   menu says whether the match is paused. In any Survival match (solo or not) the open pause menu comes in front of the Survival
+   HUD and hides the wave banner and "out" card behind it; the shade is solo-only, and other modes stack as before. */
 .pause-shade { position: absolute; inset: 0; z-index: 3; background: rgba(14, 16, 36, 0.5); pointer-events: none; }
-#app.paused .esc-menu { z-index: 4; }
-#app.paused .sv-banner, #app.paused .sv-out { visibility: hidden; }
+#app.paused .esc-menu, #app.survival.esc-open .esc-menu { z-index: 4; background: #fff; } /* opaque: the wave panel and health bar do not show through */
+#app.paused .sv-banner, #app.paused .sv-out, #app.survival.esc-open .sv-banner, #app.survival.esc-open .sv-out { visibility: hidden; }
 .esc-status { text-align: center; font-size: 12.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; background: #eef2fb; color: #33427a; }
 .esc-status.paused { padding: 8px 10px; font-size: 18px; font-weight: 900; letter-spacing: 0.04em; background: #fff3d1; color: #6f4a00; }
 .esc-status.paused small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 700; letter-spacing: 0; opacity: 0.85; }

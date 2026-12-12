@@ -1639,6 +1639,7 @@ async function start(): Promise<void> {
     if (menu !== escMenu.shown) {
       escMenu.shown = menu;
       escMenu.el.hidden = !menu;
+      app.classList.toggle('esc-open', menu); // the Survival HUD steps behind the menu (style.css)
       audio.setPaused(menu); // music and ambience quieter while paused
       if (!menu) audioPanels[1].setOpen(false);
     }
