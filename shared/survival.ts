@@ -78,7 +78,26 @@ export interface SurvivalState {
   alive: number;
   total: number;
   leftMs: number;
+  /** Solo pause (Phase 3.20.1): the match is paused; `leftMs` is frozen (a page shows it without counting down). */
+  paused?: boolean;
 }
+
+/**
+ * Solo pause (Phase 3.20.1). A lone Survival player's pause menu pauses the whole match on the server: zombies, their attacks,
+ * the wave and intermission timers, pickup respawns and ability timers all stop, and continue from the same state on resume.
+ * In every other case (more than one member in the room, another mode, outside active play, the match over) the request is
+ * refused and nothing changes: Escape only opens the local menu.
+ *
+ * `game:pause` (page → server): true to pause, false to resume; answered with a PauseReply. Repeats are harmless.
+ */
+export type PauseReply = { ok: true; paused: boolean } | { ok: false; code: PauseRefusal };
+export type PauseRefusal = 'not-in-game' | 'not-survival' | 'not-solo' | 'not-playing' | 'over' | 'bad-request';
+
+/**
+ * `world:paused` (server → the paused player's page): [1 paused / 0 resumed, our power-ups' ms left (speed, jump, shield,
+ * flame), our special's cooldown ms left, our spawn protection ms left]: the page sets its own timers from these.
+ */
+export type PausedMessage = [paused: 0 | 1, abilities: number[], special: number, protect: number];
 
 /** How a Survival match ended (`ended`: the host stopped it). Part of the round's results. */
 export interface SurvivalResult {

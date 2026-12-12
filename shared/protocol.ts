@@ -140,7 +140,7 @@ import type { AbilityKind, AbilityTimes, CollectibleKind } from './powerups.ts';
 import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoice } from './rooms.ts';
 
 import type { BotsMessage } from './bots.ts';
-import type { HealthMessage, SurvivalState, ZombieHitMessage } from './survival.ts';
+import type { HealthMessage, PausedMessage, PauseReply, SurvivalState, ZombieHitMessage } from './survival.ts';
 
 export type PlayerId = number;
 
@@ -343,6 +343,8 @@ export interface ServerToClientEvents {
   'survival:state': (msg: SurvivalState) => void;
   'player:health': (msg: HealthMessage) => void;
   'zombie:hit': (msg: ZombieHitMessage) => void;
+  /** Solo Survival pause (Phase 3.20.1): to the paused player's page only. */
+  'world:paused': (msg: PausedMessage) => void;
 }
 
 export interface ClientToServerEvents {
@@ -366,6 +368,8 @@ export interface ClientToServerEvents {
   'room:team': (choice: TeamChoice, ack: RoomAck) => void;
   'room:balance': (ack: RoomAck) => void;
   'ability:special': (msg: SpecialPayload) => void;
+  /** Solo Survival pause (Phase 3.20.1): true pauses, false resumes; the server decides whether the room qualifies. */
+  'game:pause': (paused: boolean, ack: (reply: PauseReply) => void) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------

@@ -59,7 +59,7 @@ import {
 } from '../shared/rooms.ts';
 import { rankByScore, teamWinner, UNLIMITED, type RoundView, type TeamResult } from '../shared/rounds.ts';
 import { computeAwards, EMPTY_STATS, type AwardId, type PlayerStats } from '../shared/awards.ts';
-import { SURVIVAL, type SurvivalResult } from '../shared/survival.ts';
+import { SURVIVAL, type PauseReply, type SurvivalResult } from '../shared/survival.ts';
 import { Round, type RoundTiming } from './round.ts';
 import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig } from './world.ts';
 
@@ -380,6 +380,24 @@ export class Lobby {
     this.log(room, `rematch (${m.name})`);
     this.reply(conn, ack, { ok: true });
     this.beginRound(room, false);
+  }
+
+  /**
+   * Solo Survival pause (Phase 3.20.1): a player's pause menu opened (true) or closed (false). The server decides: only the
+   * room's one and only member, in its Survival world during active play (the world checks the rest). Anyone else is refused
+   * and nothing changes (in a room with others, Escape only opens the page's own menu). Rate-limited like every room request.
+   */
+  pause(conn: Conn, raw: unknown, ack: unknown): void {
+    const answer = (reply: PauseReply) => { if (typeof ack === 'function') (ack as (r: PauseReply) => void)(reply); };
+    if (!this.limit(conn)) return;
+    if (typeof raw !== 'boolean') return answer({ ok: false, code: 'bad-request' });
+    const m = conn.member;
+    const world = m?.room.world;
+    if (!m || !world || !m.player) return answer({ ok: false, code: 'not-in-game' });
+    if (!this.survivalMode(m.room)) return answer({ ok: false, code: 'not-survival' });
+    if (raw && m.room.members.length !== 1) return answer({ ok: false, code: 'not-solo' });
+    if (raw && m.room.round?.state !== 'active') return answer({ ok: false, code: 'not-playing' });
+    answer(world.setPaused(m.player, raw));
   }
 
   /** A page reports that it is ready for round `raw` (world shown): the countdown waits for everyone. */

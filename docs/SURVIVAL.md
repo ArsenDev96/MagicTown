@@ -48,6 +48,23 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
   get it. No new pickups appear once the match has ended; all disappear when the round ends or restarts.
 - Late joining is off. A dropped page returns to its place, health and state within 30 s.
 
+## Pause (solo, Phase 3.20.1)
+
+Alone in the room, the pause menu pauses the whole match on the server: Escape after playing (or any loss of the captured mouse),
+the room chip, the touch pause button, or the customization screen opened from the menu. The zombies stand still and deal no
+damage; the wave and intermission timers, Full Health respawns, power-up durations, the special's cooldown and damage immunity all
+stop. The world dims behind the menu, which says **⏸ Paused**. **Back to the game** continues from exactly the same state (health,
+positions, timers), and no zombie swipe counts for the 0.8 s immunity time after a resume, so nothing lands the instant play
+returns. The menu shown before the first click into the game does not pause.
+
+The server decides (`game:pause`, answered with a `PauseReply`; `world:paused` carries the paused player's timers): only the room's
+one member, in a Survival round in active play that is not over. Repeats are harmless. With others in the room, in another mode,
+during the countdown or on the results the request is refused and Escape only opens the local menu ("Multiplayer: the match keeps
+running"). A pause ends when the player resumes, leaves or drops, or the round ends.
+
+How: the world (`server/world.ts`) and the bots (`server/bots.ts`) keep every deadline on their own clock, which stands still while
+paused; the director (`server/survival.ts`) keeps the intermission's time left; pickup respawns are timers the pause holds.
+
 ## HUD and results
 
 Top panel: **Wave n / 5** (and "next in N s" during the intermission), **🧟 zombies remaining**, **👽 surviving teammates /
@@ -114,6 +131,7 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 | Script | Covers |
 |---|---|
 | `tools/tests/survival.mjs` | over the wire: health sync, damage, immunity and cooldown, no one-hit elimination, zombie health and single defeat/scoring, replacements under the cap, wave progression, solo and co-op, elimination, return and recovery, victory, defeat, Full Health (restore, refused at full and when eliminated, never duplicated, respawns, Survival only), reconnect, rematch cleanup. Server command in the file header. |
+| `tools/tests/survival-pause.mjs` | over the wire: solo pause and resume, zombies still and harmless while paused, no damage right after resuming, health and state kept, frozen ability, cooldown, intermission and Full Health timers, repeated and malformed requests, refusals (countdown, results, two players, Free-for-All), a dropped page and the round's end ending a pause. Server command in the file header. |
 | `tools/tests/survival-ui.mjs` | real Chrome: card, room, HUD, health bar, Full Health crosses, fighting zombies through five waves, victory screen |
 | `tools/tests/survival-nav.mjs` | slot pool, gathering beneath an out-of-reach player, jump stability, crowd spacing, cost |
 | `tools/performance/survival.mjs` | FPS, server CPU, network, memory; `--only repeat` plays eight short combat matches and checks cleanup |

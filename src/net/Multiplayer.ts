@@ -3,7 +3,7 @@ import { RESPAWN_POINTS } from '../../shared/respawn-points';
 import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import type { BotsMessage } from '../../shared/bots.ts';
-import type { HealthMessage, SurvivalState, ZombieHitMessage } from '../../shared/survival.ts';
+import type { HealthMessage, PausedMessage, SurvivalState, ZombieHitMessage } from '../../shared/survival.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -194,6 +194,16 @@ export class Multiplayer {
   hp: number | null = null;
   maxHp = 100;
   specialReadyAt = 0;
+  /**
+   * Solo Survival pause (Phase 3.20.1): the server has paused our match (its world:paused), and the local time it did (our
+   * ability and cooldown displays stand still from then). `pauseWanted`: what we last asked for; a refusal is not asked again
+   * until the wish changes.
+   */
+  paused = false;
+  private pausedAt = 0;
+  private pauseWanted = false;
+  private pauseAskedAt = -Infinity;
+  pauseRefused = false;
   /** Our special-ability use counter (the server ignores repeats). */
   private specialSeq = 0;
   /**
@@ -302,10 +312,30 @@ export class Multiplayer {
       if (msg.bots) this.hooks.onBots?.(msg.bots, true);
       else this.hooks.onBotsReset?.();
       this.setSurvival(msg.survival ?? null, true);
+      // A new world (or our page came back): never paused; the pause menu, if still open, asks again.
+      this.paused = false;
+      this.pauseWanted = false;
+      this.pauseRefused = false;
       this.hooks.onWelcome(msg.you, !this.joined);
       this.joined = true;
       this.force = true; // publish our real position right away
       this.setStatus('connected');
+    });
+    // Solo Survival pause (Phase 3.20.1): paused or resumed, with our timers as the server has them.
+    gated('world:paused', (m: PausedMessage) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 4 || !Array.isArray(m[1])) return;
+      const t = now();
+      const ab = this.abilities;
+      for (let i = 0; i < ABILITY_KINDS.length; i++) {
+        const left = Number(m[1][i]) || 0;
+        ab.until[i] = left > 0 ? t + left / 1000 : 0;
+      }
+      this.specialReadyAt = t + Math.max(0, Number(m[2]) || 0) / 1000;
+      this.game.protectUntil = m[3] > 0 ? t + m[3] / 1000 : 0;
+      this.paused = m[0] === 1;
+      this.pausedAt = t;
+      if (!this.paused) this.force = true; // our position goes out at once (moves are not taken during a pause)
     });
     gated('survival:state', (m) => {
       this.stats.received++;
@@ -694,9 +724,31 @@ export class Multiplayer {
     return kitFor(this.team, this.look.species);
   }
 
+  /**
+   * Solo Survival pause (Phase 3.20.1), called every frame with whether this page wants the match paused (its pause menu is
+   * open in a solo Survival game). A change is sent at once; a request without an answer is sent again after a second; a
+   * refusal (the server decides who may pause) is not sent again until the wish changes. The server's world:paused sets
+   * `paused`.
+   */
+  wantPause(on: boolean): void {
+    if (!this.online || !this.joined) return;
+    const t = now();
+    if (on !== this.pauseWanted) {
+      this.pauseWanted = on;
+      this.pauseRefused = false;
+    } else if (on === this.paused || this.pauseRefused || t - this.pauseAskedAt < 1) return;
+    if (on === this.paused) return;
+    this.pauseAskedAt = t;
+    this.stats.sent++;
+    this.socket.timeout(4000).emit('game:pause', on, (err, reply) => {
+      if (err || !reply || this.pauseWanted !== on) return; // no answer: asked again shortly
+      if (!reply.ok && on) this.pauseRefused = true; // not a solo Survival game in play: Escape stays a local menu
+    });
+  }
+
   /** Seconds until our special ability is ready (0 = ready), and its full cooldown (s). */
   specialLeft(t = now()): number {
-    return Math.max(0, this.specialReadyAt - t);
+    return Math.max(0, this.specialReadyAt - (this.paused ? this.pausedAt : t));
   }
 
   specialCooldown(): number {
@@ -809,7 +861,7 @@ export class Multiplayer {
   flameRange: number = POWERUPS.flame.range;
 
   abilityLeft(i: number, t = now()): number {
-    return Math.max(0, this.abilities.until[i] - t);
+    return Math.max(0, this.abilities.until[i] - (this.paused ? this.pausedAt : t));
   }
 
   /**

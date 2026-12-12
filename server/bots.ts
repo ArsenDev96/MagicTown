@@ -157,6 +157,9 @@ export class BotManager {
   private timer: ReturnType<typeof setInterval> | undefined;
   private tick = 0;
   private lastTickAt = 0;
+  /** Solo pause (Phase 3.20.1): when the current pause began (performance.now(), 0 = not paused) and the time paused so far. */
+  private pausedAt = 0;
+  private pausedFor = 0;
   private disposed = false;
   private nextPathBot = 0;
   private readonly next: Int32Array;
@@ -269,8 +272,50 @@ export class BotManager {
     this.timer = setInterval(() => this.step(), T.tickMs);
   }
 
+  /**
+   * The bots' clock (ms): performance.now() less the time spent paused, standing still during a pause. Every bot deadline
+   * (swipe impact, attack cooldown, wander and scan times, path ages) is on it, so a pause never lets one expire (Phase 3.20.1).
+   */
+  private clock(): number {
+    return (this.pausedAt || performance.now()) - this.pausedFor;
+  }
+
+  get paused(): boolean {
+    return this.pausedAt > 0;
+  }
+
+  /**
+   * Solo Survival pause (Phase 3.20.1): the simulation and the bots' clock stop; every bot keeps its state, target, swipe
+   * wind-up and cooldown. Pages are told the bots stand still (speed 0 on the wire; their real speeds return on resume).
+   * Only while running; a repeat does nothing.
+   */
+  pause(): void {
+    if (this.disposed || this.timer === undefined || this.pausedAt) return;
+    clearInterval(this.timer);
+    this.timer = undefined;
+    this.pausedAt = performance.now();
+    const speeds = this.bots.map((b) => b.speed);
+    for (const b of this.bots) b.speed = 0;
+    this.publish();
+    this.bots.forEach((b, i) => { b.speed = speeds[i]; });
+  }
+
+  /** Continues from exactly where pause() stopped (the paused time never counts, so no deadline has passed meanwhile). */
+  resume(): void {
+    if (!this.pausedAt) return;
+    this.pausedFor += performance.now() - this.pausedAt;
+    this.pausedAt = 0;
+    if (this.disposed || this.bots.length === 0) return;
+    this.lastTickAt = performance.now();
+    this.timer = setInterval(() => this.step(), T.tickMs);
+  }
+
   /** Stops it (play ended: the countdown, the results). The bots stay where they are. */
   stop(): void {
+    if (this.pausedAt) { // play ended during a pause: the clock runs again (the bots already stand still on the pages)
+      this.pausedFor += performance.now() - this.pausedAt;
+      this.pausedAt = 0;
+    }
     if (this.timer === undefined) return;
     clearInterval(this.timer);
     this.timer = undefined;
@@ -364,8 +409,8 @@ export class BotManager {
       wire: [BOT_ID_BASE + index, x, z, yaw, 0, BotState.Idle, 0],
       rng,
     };
-    b.until = performance.now() + 300 + rng() * 1500; // not all in step
-    b.scanAt = performance.now() + rng() * T.scanMs;
+    b.until = this.clock() + 300 + rng() * 1500; // not all in step
+    b.scanAt = this.clock() + rng() * T.scanMs;
     return b;
   }
 
@@ -389,6 +434,7 @@ export class BotManager {
     const t0 = performance.now();
     const dt = Math.min(0.25, Math.max(0.02, (t0 - this.lastTickAt) / 1000));
     this.lastTickAt = t0;
+    const now = this.clock(); // the bots' own clock: it stands still while paused (Phase 3.20.1)
     const targets = scratchTargets;
     const nt = this.host.targets(targets);
     let pathBudget = T.pathsPerTick;
@@ -402,16 +448,16 @@ export class BotManager {
     for (let k = 0; k < n; k++) {
       const b = bots[(this.nextPathBot + k) % n];
       if (b.state === BotState.Inactive) continue;
-      this.think(b, t0, targets, nt);
+      this.think(b, now, targets, nt);
       if (b.needsPath && pathBudget > 0) {
         pathBudget--;
-        this.plan(b, t0);
+        this.plan(b, now);
       }
     }
     this.nextPathBot = (this.nextPathBot + 1) % Math.max(1, n);
     for (let k = 0; k < n; k++) {
       const b = bots[k];
-      if (b.state !== BotState.Inactive) this.move(b, dt, t0);
+      if (b.state !== BotState.Inactive) this.move(b, dt, now);
     }
     this.unhashBots();
     this.publish();
@@ -778,9 +824,9 @@ export class BotManager {
     }
     b.speed = 0;
     b.state = BotState.Idle;
-    b.until = performance.now() + 400;
+    b.until = this.clock() + 400;
     b.target = null; b.hasGoal = false; b.pathLen = 0; b.needsPath = false;
-    b.checkAt = performance.now(); b.checkX = b.x; b.checkZ = b.z;
+    b.checkAt = this.clock(); b.checkX = b.x; b.checkZ = b.z;
   }
 
   // --- Snapshots --------------------------------------------------------------------------------------------------

@@ -91,7 +91,7 @@ are quantised to 16.7/33.3 ms; "p95 33.4" means a frame occasionally took two re
 | 24 | 45.4 | 33.4 ms | 535 |
 | 32 | 42.1 | 33.4 ms | 669 |
 
-The limit on this GPU is draw calls (about 18 per fully dressed zombie in view, about 13 without hair and jacket), not the
+The limit on this GPU is draw calls (about 18 per fully dressed zombie in view, about 13 in far detail: since Phase 3.20.1 far zombies keep their hair and jacket, merged into the body parts they sit on, instead of hiding them), not the
 server: the server never exceeded 1.7% of one core, and a bot tick stays below 1 ms.
 
 Node-level simulation (`bots-nav.mjs`): 24 bots, mean tick 0.36 ms, worst 3.3 ms; closest bot pair 1.30 m; bots never

@@ -30,6 +30,7 @@ import { HORN_ROOT, hornModel } from './species/horns';
 import type { Detail } from './species/rigKit';
 import type { RigGeometry } from './species/rigTypes';
 import { buildZombie } from './species/zombieRig';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Anything that can visualise a PlayerState. The procedural characters below are the Phase 3.12
@@ -119,6 +120,25 @@ function rigGeometry(species: SpeciesId, detail: Detail, color: string): RigGeom
     g = species === 'zombie' ? buildZombie(detail, color) : buildAlien(detail, color);
     rigs.set(key, g);
   }
+  return g;
+}
+
+/**
+ * Far-detail geometry (crowds far from the camera): a body part merged with what is worn on it, keyed by the rig and the worn
+ * parts. Built once per look and detail level, shared by every character wearing it (a crowd of bots shares one per part).
+ * The parts are copied, never changed. Null when they cannot be merged (that part then stays as it is near).
+ */
+const farGeometries = new Map<string, BufferGeometry | null>();
+
+function farGeometry(key: string, parts: BufferGeometry[]): BufferGeometry | null {
+  let g = farGeometries.get(key);
+  if (g !== undefined) return g;
+  g = mergeGeometries(parts, false) ?? null;
+  if (g) {
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+  }
+  farGeometries.set(key, g);
   return g;
 }
 
@@ -346,6 +366,18 @@ export class PlayerCharacter implements CharacterView {
   /** Appearance: what is worn now, and the meshes of each accessory slot. */
   private look: Look = { ...DEFAULT_LOOK };
   private readonly worn = new Map<AccessorySlot, Mesh[]>();
+  /** Worn meshes the look itself hides (hair under a hat, a jacket under a costume). */
+  private readonly covered = new Set<Mesh>();
+  /** The rig's body, head and upper-arm meshes, which far detail merges with what is worn on them. */
+  private main: { body: Mesh | null; head: Mesh | null; armL: Mesh | null; armR: Mesh | null } = { body: null, head: null, armL: null, armR: null };
+  /**
+   * Far detail (crowds far from the camera, Phase 3.20.1): each body part drawn merged with what is worn on it, one draw call
+   * instead of several, with the same vertex colours: the character looks the same at every distance. `far` lists the merged
+   * meshes and the meshes each one stands in for; `farKey` says what they were built from.
+   */
+  private farOn = false;
+  private far: { mesh: Mesh; hides: Mesh[] }[] = [];
+  private farKey = '';
   private shadows = true;
   /** Highest point of the worn accessories above the feet (m), with room for the animations; 0 = none. */
   accessoryTop = 0;
@@ -498,8 +530,8 @@ export class PlayerCharacter implements CharacterView {
     this.snowballPivot.position.set(0, f.handY - 0.045, 0.03);
     this.orbPivot.position.set(0, f.handY - 0.07, 0.05);
 
-    this.mesh(g.body, r.skin, this.bodyPivot, true);
-    if (g.head) this.mesh(g.head, r.skin, this.headPivot, true);
+    this.main = { body: this.mesh(g.body, r.skin, this.bodyPivot, true), head: null, armL: null, armR: null };
+    if (g.head) this.main.head = this.mesh(g.head, r.skin, this.headPivot, true);
     this.mesh(g.eyes, r.gloss, this.headPivot, false);
     this.mesh(g.glints, r.glint, this.headPivot, false);
     if (g.iris) {
@@ -521,8 +553,8 @@ export class PlayerCharacter implements CharacterView {
       this.brows.push(m);
       this.browRest.push({ y: b.pivot[1], rz: 0 });
     }
-    this.mesh(g.arms[0], r.skin, this.armL, true);
-    this.mesh(g.arms[1], r.skin, this.armR, true);
+    this.main.armL = this.mesh(g.arms[0], r.skin, this.armL, true);
+    this.main.armR = this.mesh(g.arms[1], r.skin, this.armR, true);
     this.mesh(g.legs[0], r.skin, this.legL, true);
     this.mesh(g.legs[1], r.skin, this.legR, true);
     this.builtHorns = '';
@@ -570,6 +602,7 @@ export class PlayerCharacter implements CharacterView {
     if (speciesChanged || look.body !== prev.body) this.rebuildRig();
     if (look.horns !== prev.horns || speciesChanged) this.rebuildHorns();
     this.applyAccessories(speciesChanged ? null : prev, speciesChanged);
+    this.applyDetail();
   }
 
   /** Swaps the accessory meshes of slots that differ from `prev` (all of them when `all`). */
@@ -607,14 +640,16 @@ export class PlayerCharacter implements CharacterView {
     // Hats cover the zombie's hair; antlers replace the alien's horns; costumes replace the jacket.
     const hat = accessoryModel('hat', look.hat, look.species)?.def;
     const clothing = accessoryModel('clothing', look.clothing, look.species)?.def;
-    for (const m of this.worn.get('hair') ?? []) m.visible = !hat?.coversHair;
-    for (const m of this.worn.get('jacket') ?? []) m.visible = !clothing?.hidesJacket;
+    this.covered.clear();
+    if (hat?.coversHair) for (const m of this.worn.get('hair') ?? []) this.covered.add(m);
+    if (clothing?.hidesJacket) for (const m of this.worn.get('jacket') ?? []) this.covered.add(m);
+    for (const meshes of this.worn.values()) for (const m of meshes) m.visible = !this.covered.has(m);
     this.updateHornVisibility();
     const f = FRAMES[look.species];
     let top = -Infinity;
     for (const [slot, meshes] of this.worn) {
       for (const m of meshes) {
-        if (!m.visible || m.parent === this.armL || m.parent === this.armR) continue;
+        if (this.covered.has(m) || m.parent === this.armL || m.parent === this.armR) continue;
         m.geometry.boundingBox ?? m.geometry.computeBoundingBox();
         top = Math.max(top, m.geometry.boundingBox!.max.y + (SLOT_ANCHOR[slot] === 'head' ? f.headY : 0));
       }
@@ -629,11 +664,64 @@ export class PlayerCharacter implements CharacterView {
   }
 
   /**
-   * Shows or hides what the character wears (hair, jacket, hats...): a crowd far from the camera hides it, saving a handful
-   * of draw calls per character (Phase 3.18.3A). Anything put on later is shown again.
+   * Far detail for a crowd far from the camera (Phase 3.20.1; replaces Phase 3.18.3A's hiding of hair and clothes, which made a
+   * zombie seem to change clothes as it walked away: its jacket vanished and the T-shirt painted on the torso showed). The body,
+   * head and upper arms are each drawn merged with what is worn on them: the same shapes and the same vertex colours in fewer
+   * draw calls (the default zombie: 5 fewer, as before). Only the surface finish differs (all matte), invisible at that range.
+   * See-through parts (lenses) stay as they are. Switching back restores the near meshes exactly.
    */
-  setAccessoriesVisible(visible: boolean): void {
-    for (const meshes of this.worn.values()) for (const m of meshes) m.visible = visible;
+  setFarDetail(far: boolean): void {
+    if (far === this.farOn) return;
+    this.farOn = far;
+    this.applyDetail();
+  }
+
+  /** Far or near detail as asked; rebuilds the merged meshes when the rig or what is worn changed. */
+  private applyDetail(): void {
+    if (!this.farOn && this.far.length === 0) return;
+    // Near: the rig and what is worn, as built (the look's own covering kept).
+    for (const f of this.far) f.mesh.visible = false;
+    for (const m of [this.main.body, this.main.head, this.main.armL, this.main.armR]) if (m) m.visible = true;
+    for (const meshes of this.worn.values()) for (const m of meshes) m.visible = !this.covered.has(m);
+    if (!this.farOn) return;
+    const glass = accessoryMaterials().glass;
+    const parts: [Object3D, Mesh | null][] = [[this.bodyPivot, this.main.body], [this.headPivot, this.main.head], [this.armL, this.main.armL], [this.armR, this.main.armR]];
+    const plan = parts.map(([pivot, main]) => {
+      const extras: Mesh[] = [];
+      if (main) for (const meshes of this.worn.values()) for (const m of meshes) if (m.parent === pivot && m.material !== glass && !this.covered.has(m)) extras.push(m);
+      return { pivot, main, extras };
+    });
+    const key = `${this.builtKey}|${plan.map((p, i) => `${i}:${p.extras.map((m) => `${m.name}/${(m.material as Material).uuid}`).join(',')}`).join('|')}`;
+    if (key !== this.farKey) {
+      for (const f of this.far) f.mesh.removeFromParent();
+      this.far = [];
+      this.farKey = key;
+      const skin = resources().skin;
+      plan.forEach(({ pivot, main, extras }, i) => {
+        if (!main || !extras.length) return;
+        const geo = farGeometry(`${this.builtKey}|${i}|${extras.map((m) => `${m.name}/${(m.material as Material).uuid}`).join(',')}`, [main.geometry, ...extras.map((m) => m.geometry)]);
+        if (!geo) return;
+        const mesh = new Mesh(geo, skin);
+        mesh.name = 'far-detail';
+        mesh.castShadow = this.shadows;
+        mesh.receiveShadow = false;
+        pivot.add(mesh);
+        this.far.push({ mesh, hides: [main, ...extras] });
+      });
+    }
+    for (const f of this.far) {
+      f.mesh.visible = true;
+      for (const m of f.hides) m.visible = false;
+    }
+  }
+
+  /** Far detail on, and the draw calls the character's body, head, arms and what is worn take now (tests). */
+  describeDetail(): { far: boolean; meshes: number; merged: number } {
+    let meshes = 0;
+    for (const m of [this.main.body, this.main.head, this.main.armL, this.main.armR]) if (m?.visible) meshes++;
+    for (const list of this.worn.values()) for (const m of list) if (m.visible) meshes++;
+    for (const f of this.far) if (f.mesh.visible) meshes++;
+    return { far: this.farOn, meshes, merged: this.far.filter((f) => f.mesh.visible).length };
   }
 
   /** The appearance shown now (a copy). */
@@ -646,6 +734,7 @@ export class PlayerCharacter implements CharacterView {
     for (const m of this.casters) m.castShadow = enabled;
     const glass = accessoryMaterials().glass;
     for (const meshes of this.worn.values()) for (const m of meshes) m.castShadow = enabled && m.material !== glass;
+    for (const f of this.far) f.mesh.castShadow = enabled;
   }
 
   /**
@@ -762,6 +851,7 @@ export class PlayerCharacter implements CharacterView {
     if (this.builtDetail !== detailVersion) {
       this.rebuildRig();
       this.rebuildHorns();
+      this.applyDetail(); // far detail follows the new rig (the same look in the new detail level's shapes)
     }
     const species = this.look.species;
     const P = PERSONALITY[species];

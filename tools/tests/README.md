@@ -702,6 +702,20 @@ node tools/tests/survival-ui.mjs http://localhost:3360/   # after npm run build
 
 `tools/performance/survival.mjs --only repeat` now fights its eight matches (tuned short waves) instead of collecting cells.
 
+## Phase 3.20.1 — Solo Survival pause, zombie far detail
+
+```
+PORT=3361 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 SOLO_TESTING=1 \
+SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+node server/index.ts
+node tools/tests/survival-pause.mjs http://localhost:3361/                 # the pause over the wire (solo, multiplayer, Free-for-All)
+node tools/tests/zombie-lod.mjs http://localhost:3361/ [--shots DIR]       # after npm run build: a zombie at 8, 18 and 45 m, Auto/Low/Medium/High
+```
+
+`zombie-lod.mjs` measures the zombie's own pixels (each crop against the same crop without it): its jacket's purple must be there at
+every distance and preset, the white T-shirt under the jacket must never show, and the same spot in near and in far detail must keep
+its colours (no pop at the switch). On the build before the fix the far zombie had no purple at all (jacket and hair hidden).
+
 ## Phase 3.20 — Character strengths
 
 ```

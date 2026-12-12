@@ -73,6 +73,9 @@ export class SurvivalDirector {
   private finished = false;
   private disposed = false;
   private intermissionEnds = 0;
+  /** Solo pause (Phase 3.20.1): paused, and the intermission's time left when it was (ms). */
+  private paused = false;
+  private pausedLeft = 0;
   private lastSignature = '';
   private lastSentAt = 0;
   private alive = 0;
@@ -99,10 +102,11 @@ export class SurvivalDirector {
 
   /** The match as pages should show it now (world:init, and every change). */
   state(): SurvivalState {
-    const left = this.phase === 'intermission' ? Math.max(0, this.intermissionEnds - Date.now()) : 0;
+    const left = this.phase !== 'intermission' ? 0 : this.paused ? this.pausedLeft : Math.max(0, this.intermissionEnds - Date.now());
     return {
       n: this.n, phase: this.phase, wave: this.wave, waves: this.tuning.waves, goal: this.goal, defeated: this.defeated,
       zombies: this.bots.active, alive: this.alive, total: this.total, leftMs: left,
+      ...(this.paused ? { paused: true } : {}),
     };
   }
 
@@ -119,6 +123,37 @@ export class SurvivalDirector {
   stop(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.paused = false;
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  /**
+   * Solo pause (Phase 3.20.1): the clock stops and the intermission's time left is kept; pages are told (the HUD freezes).
+   * Only while running and not over; a repeat does nothing. Returns whether the director is now paused.
+   */
+  pause(): boolean {
+    if (this.paused) return true;
+    if (this.disposed || this.finished || this.timer === undefined) return false;
+    clearInterval(this.timer);
+    this.timer = undefined;
+    this.paused = true;
+    this.pausedLeft = Math.max(0, this.intermissionEnds - Date.now());
+    this.send();
+    return true;
+  }
+
+  /** Resumes exactly where pause() stopped: the intermission ends as much later as the pause lasted. A repeat does nothing. */
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    if (this.disposed || this.finished) return;
+    this.intermissionEnds = Date.now() + this.pausedLeft;
+    this.timer = setInterval(() => this.step(), this.tuning.tickMs);
+    this.count();
+    this.send();
   }
 
   dispose(): void {
@@ -243,7 +278,7 @@ export class SurvivalDirector {
   // --- Sending ----------------------------------------------------------------------------------------------------
 
   private signature(): string {
-    return `${this.phase}|${this.wave}|${this.goal}|${this.defeated}|${this.bots.active}|${this.alive}|${this.total}`;
+    return `${this.paused ? 'paused:' : ''}${this.phase}|${this.wave}|${this.goal}|${this.defeated}|${this.bots.active}|${this.alive}|${this.total}`;
   }
 
   /** Sends the state if anything a page shows has changed (or every `refreshMs`, for a page that lost the thread). */

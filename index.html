@@ -362,10 +362,14 @@
         </div>
       </div>
 
+      <!-- Phase 3.20.1: a solo Survival match is paused on the server while this shade shows (behind the pause menu). -->
+      <div id="pause-shade" class="pause-shade" hidden></div>
       <!-- Pause menu (Phase 3.8): shown while the cursor is free during the game. -->
       <div id="esc-menu" class="hud esc-menu" hidden>
         <div class="esc-title"><span class="logo-dot" aria-hidden="true"></span> Aliens vs. Zombies</div>
         <div id="esc-room" class="esc-room" hidden></div>
+        <!-- Survival (Phase 3.20.1): whether the match is paused (alone) or keeps running (with others). -->
+        <div id="esc-status" class="esc-status" role="status" hidden></div>
         <button type="button" id="esc-resume" class="cz-btn primary">▶ Back to the game</button>
         <button type="button" id="esc-customize" class="cz-btn"><span aria-hidden="true">👕</span> Customize character</button>
         <button type="button" id="esc-winter" class="cz-btn winter-btn" aria-pressed="true"><span aria-hidden="true">❄</span> Winter Mode: <b class="toggle-state">On</b></button>

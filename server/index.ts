@@ -362,6 +362,8 @@ io.on('connection', (socket) => {
   socket.on('snowball:refill', game((w, r, p) => w.refill(r, p)));
   socket.on('snowball:throw', game((w, r, p) => w.throwSnowball(r, p)));
   socket.on('ability:special', game((w, r, p) => w.special(r, p)));
+  // Solo Survival pause (Phase 3.20.1): the room and the world decide whether this page may pause.
+  socket.on('game:pause', (paused, ack) => lobby.pause(conn, paused, ack));
 
   // Appearance changes (Phase 3.8): validated against the registry (anything unknown, malformed or
   // oversized is ignored), then shown in the room's lobby and relayed in its game (rate-limited).

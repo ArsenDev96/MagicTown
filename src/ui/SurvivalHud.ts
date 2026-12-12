@@ -144,7 +144,8 @@ export class SurvivalHud {
   update(now: number, eliminated: boolean, hp: number | null, maxHp: number, defeats: number): void {
     const s = this.state;
     if (!s || s.wave === 0) return;
-    const left = s.phase === 'intermission' ? Math.max(0, Math.ceil((s.leftMs - (now - this.receivedAt) * 1000) / 1000)) : 0;
+    // A paused match (Phase 3.20.1) shows its intermission's time left without counting down.
+    const left = s.phase !== 'intermission' ? 0 : Math.max(0, Math.ceil((s.leftMs - (s.paused ? 0 : (now - this.receivedAt) * 1000)) / 1000));
     const remaining = Math.max(0, s.goal - s.defeated);
     const key = `${s.phase}|${s.wave}|${s.waves}|${remaining}|${s.goal}|${s.alive}|${s.total}|${defeats}|${left}`;
     if (key !== this.shown) {

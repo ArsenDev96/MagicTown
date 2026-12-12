@@ -30,7 +30,11 @@ const SNAP_DISTANCE = 4;
 const STALE_AFTER = 0.5;
 /** Bots farther than this (m) from the camera are not drawn at all. */
 const DRAW_DISTANCE = 110;
-/** Beyond FAR_DETAIL (m) a bot is a small figure: its hair and clothes are hidden (five draw calls fewer); back inside NEAR_DETAIL they return. */
+/**
+ * Beyond FAR_DETAIL (m) a bot is drawn in far detail: body, head and arms each merged with what is worn on them (five draw calls
+ * fewer for the default zombie, the same look: PlayerCharacter.setFarDetail); back inside NEAR_DETAIL the near meshes return.
+ * (Before Phase 3.20.1 its hair and jacket were hidden instead, so it seemed to change clothes with the distance.)
+ */
 const FAR_DETAIL = 30;
 const NEAR_DETAIL = 26;
 /** Survival (Phase 3.19.3): a defeated zombie finishes its pop for this long (s) before it goes. */
@@ -52,9 +56,9 @@ class Bot {
   updatedAt = 0;
   /** When the latest swipe started (local seconds). */
   swingAt = -NO_SWING;
-  /** Whether it was drawn (and animated) last frame, and whether its clothes are drawn. */
+  /** Whether it was drawn (and animated) last frame, and whether it is in near detail (else far detail, the same look). */
   shown = false;
-  dressed = true;
+  near = true;
   constructor() {
     this.character.setShadowCasting(false); // the contact-shadow blob only, like remote players
     this.character.setAppearance({ ...DEFAULT_LOOKS.zombie });
@@ -270,9 +274,9 @@ export class BotCrowd {
         b.character.object.visible = true;
       }
       const d2 = dx * dx + dz * dz;
-      if (b.dressed ? d2 > FAR_DETAIL * FAR_DETAIL : d2 < NEAR_DETAIL * NEAR_DETAIL) {
-        b.dressed = !b.dressed;
-        b.character.setAccessoriesVisible(b.dressed);
+      if (b.near ? d2 > FAR_DETAIL * FAR_DETAIL : d2 < NEAR_DETAIL * NEAR_DETAIL) {
+        b.near = !b.near;
+        b.character.setFarDetail(!b.near);
       }
       s.anim = Math.hypot(s.velocity.x, s.velocity.z) > 0.15 ? 'walk' : 'idle';
       s.swingTime = Math.min(now - b.swingAt, NO_SWING);
@@ -302,10 +306,11 @@ export class BotCrowd {
   }
 
   /** Debug and test view. */
-  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: string; swing: number; anim: string; shown: boolean; targetX: number; targetZ: number }[] {
+  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: string; swing: number; anim: string; shown: boolean; targetX: number; targetZ: number; far: boolean; drawCalls: number }[] {
     return [...this.bots.values()].map((b) => ({
       id: b.id, x: b.state.position.x, z: b.state.position.z, yaw: b.state.yaw, speed: Math.hypot(b.state.velocity.x, b.state.velocity.z),
       state: BOT_STATE_NAMES[b.botState] ?? '?', swing: b.swingSeq, anim: b.state.anim, shown: b.shown, targetX: b.tx, targetZ: b.tz,
+      far: !b.near, drawCalls: b.character.describeDetail().meshes,
     }));
   }
 }

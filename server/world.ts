@@ -76,7 +76,7 @@ import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 import { BOT_TUNING } from '../shared/bots.ts';
-import { SURVIVAL, type HealthCause, type HealthMessage, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
+import { SURVIVAL, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
@@ -227,6 +227,13 @@ interface Flight {
 
 type SpawnSpot = (typeof RESPAWN_POINTS)[number];
 
+/** A world timer that a pause can hold (Phase 3.20.1): what to run, when (the world's clock), and its live timeout, if any. */
+interface PendingTimer {
+  due: number;
+  run: () => void;
+  handle: ReturnType<typeof setTimeout> | undefined;
+}
+
 const SHIELD = ABILITY_INDEX.shield;
 const FLAME = ABILITY_INDEX.flame;
 
@@ -239,14 +246,22 @@ export class GameWorld {
   private readonly tallies = new Map<string, Tally>();
   private readonly collectibles = new Map<number, Collectible>();
   private nextCollectibleId = 1;
-  /** Snowmen (Phase 3.9.5): when each one was knocked over (Date.now()); decoration only, no score. */
+  /** Snowmen (Phase 3.9.5): when each one was knocked over (the world's clock); decoration only, no score. */
   private readonly snowmanFell = new Map<number, number>();
   private readonly flights = new Map<number, Flight>();
   private nextFlightId = 1;
   private flightTimer: ReturnType<typeof setInterval> | undefined;
-  /** Pending power-up respawns, cancelled by dispose(). */
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Pending power-up respawns (due on the world's clock), cancelled by dispose(), held during a pause. */
+  private readonly timers = new Set<PendingTimer>();
   private disposed = false;
+  /**
+   * Solo Survival pause (Phase 3.20.1): when the current pause began (Date.now(), 0 = not paused), the time paused so far, and
+   * the paused player. Every time the world keeps (abilities, cooldowns, immunity, protection, snowball flights, pickup
+   * respawns) is on its own clock, now(), which stands still while paused: nothing expires during a pause.
+   */
+  private pausedAt = 0;
+  private pausedFor = 0;
+  private pausedBy: PlayerRecord | null = null;
   /** Radar (Phase 3.16.7): where and when each player last took an accepted offensive action. */
   private readonly reveals = new Map<PlayerId, { x: number; z: number; at: number }>();
   /** Play is on (the round is active): movement, actions and scoring are accepted. */
@@ -312,6 +327,94 @@ export class GameWorld {
     }
   }
 
+  /** The world's clock (ms): Date.now() less the time spent paused; it stands still during a pause (Phase 3.20.1). */
+  private now(): number {
+    return (this.pausedAt || Date.now()) - this.pausedFor;
+  }
+
+  /** Runs `run` in `ms` (the world's clock: a pause holds it). Cancelled by dispose(). */
+  private later(ms: number, run: () => void): void {
+    const t: PendingTimer = { due: this.now() + ms, run, handle: undefined };
+    this.arm(t);
+    this.timers.add(t);
+  }
+
+  private arm(t: PendingTimer): void {
+    t.handle = setTimeout(() => {
+      this.timers.delete(t);
+      t.run();
+    }, Math.max(0, t.due - this.now()));
+  }
+
+  get paused(): boolean {
+    return this.pausedAt > 0;
+  }
+
+  /**
+   * Solo Survival pause (Phase 3.20.1), asked by `rec`'s pause menu. Pausing needs a Survival match in active play, not over,
+   * with `rec` the world's only player (the room checks it is the room's only member too). A repeat answers as before. On
+   * pause the world's clock, the director, the zombies, snowball flights, pickup respawns and the player's flame stop; resuming
+   * starts them again from the same state. The player is told their timers both times (world:paused).
+   */
+  setPaused(rec: PlayerRecord, on: boolean): PauseReply {
+    if (!this.live(rec)) return { ok: false, code: 'not-in-game' };
+    if (!this.survival || !this.director || !this.bots) return { ok: false, code: 'not-survival' };
+    if (!on) {
+      if (this.pausedBy === rec) this.resume();
+      return { ok: true, paused: this.paused };
+    }
+    if (this.paused) return this.pausedBy === rec ? { ok: true, paused: true } : { ok: false, code: 'not-solo' };
+    if (this.players.size !== 1) return { ok: false, code: 'not-solo' };
+    if (!this.play) return { ok: false, code: 'not-playing' };
+    if (this.director.over) return { ok: false, code: 'over' };
+    if (!this.director.pause()) return { ok: false, code: 'not-playing' };
+    this.pausedAt = Date.now();
+    this.pausedBy = rec;
+    this.bots.pause();
+    // Held: snowballs in flight, pickup respawns, and the flame (no Flame Blaster in Survival, but nothing is left running).
+    clearInterval(this.flightTimer);
+    this.flightTimer = undefined;
+    for (const t of this.timers) { clearTimeout(t.handle); t.handle = undefined; }
+    for (const p of this.players.values()) {
+      clearTimeout(p.flameTimer);
+      p.flameTimer = undefined;
+      p.flameUntil = 0;
+      clearTimeout(p.respawnTimer); // a respawn due meanwhile waits for the resume
+    }
+    this.tellPaused(rec, 1);
+    this.log(`paused by ${rec.info.name}`);
+    return { ok: true, paused: true };
+  }
+
+  /** Ends a pause: the world's clock runs again (the paused time never counts) and everything held starts again. */
+  private resume(): void {
+    if (!this.pausedAt) return;
+    const rec = this.pausedBy;
+    this.pausedFor += Date.now() - this.pausedAt;
+    this.pausedAt = 0;
+    this.pausedBy = null;
+    if (this.disposed) return;
+    for (const t of this.timers) if (!t.handle) this.arm(t);
+    if (this.flights.size) this.flightTimer ??= setInterval(() => this.flightTick(), SNOWBALLS.tickMs);
+    for (const p of this.players.values()) if (p.respawnAt > 0) this.scheduleRespawn(p);
+    // A moment to get back into it: no zombie swipe counts for the immunity time after a resume (no sudden damage).
+    const now = this.now();
+    if (this.sv) for (const p of this.players.values()) p.hurtUntil = Math.max(p.hurtUntil, now + this.sv.hurtImmunityMs);
+    this.bots?.resume();
+    this.director?.resume();
+    if (rec && this.live(rec)) {
+      this.tellPaused(rec, 0);
+      this.log(`resumed by ${rec.info.name}`);
+    }
+  }
+
+  /** The paused player's page sets its own timers from the server's (world:paused). */
+  private tellPaused(rec: PlayerRecord, paused: 0 | 1): void {
+    const w = wire(rec, this.now());
+    const msg: PausedMessage = [paused, [...w.abilities], w.special ?? 0, w.protect];
+    rec.socket.emit('world:paused', msg);
+  }
+
   /** What the director needs from this world (Survival). */
   private survivalHost(): SurvivalHost {
     return {
@@ -372,7 +475,7 @@ export class GameWorld {
    * hears of it before the zombie leaves play, and the director counts it. A zombie already defeated is never hit again.
    */
   private hitZombie(rec: PlayerRecord, id: number, amount: number): void {
-    if (!this.play || !this.bots || !this.director) return;
+    if (!this.play || this.pausedAt || !this.bots || !this.director) return; // no damage is dealt during a pause
     const r = this.bots.damage(id, amount);
     if (!r) return;
     if (r.defeated) rec.info.ko++;
@@ -410,7 +513,7 @@ export class GameWorld {
   private botHost(): BotHost {
     return {
       targets: (out: BotTarget[]) => {
-        const now = Date.now();
+        const now = this.now();
         let n = 0;
         for (const p of this.players.values()) {
           if (n >= out.length) break;
@@ -423,7 +526,7 @@ export class GameWorld {
       tag: (bot: BotView, victim: BotTarget) => this.botTag(bot, victim as PlayerRecord),
       lure: this.survival ? (r: number) => {
         // A random player in play (any height): the wanderers drift that way, so the horde finds people instead of the empty town.
-        const now = Date.now();
+        const now = this.now();
         let k = Math.floor(r * this.players.size);
         for (const p of this.players.values()) {
           if (k-- > 0) continue;
@@ -461,7 +564,8 @@ export class GameWorld {
    * coming back within the reconnect window keeps its scores, abilities, snowballs and knockout.
    */
   add(e: Entrant): PlayerRecord {
-    const now = Date.now();
+    if (this.pausedAt) this.resume(); // someone else entering: no longer a solo match (never expected: Survival takes no one mid-game)
+    const now = this.now();
     let reserved: Reservation | undefined;
     if (e.session) {
       reserved = this.reservations.get(e.session);
@@ -550,6 +654,8 @@ export class GameWorld {
    */
   remove(rec: PlayerRecord, reserve: boolean, reason: string): void {
     if (this.players.get(rec.info.id) !== rec) return;
+    // The paused player left or their page dropped: the match goes on (a returning page finds it running, as before).
+    if (this.pausedBy === rec) this.resume();
     this.players.delete(rec.info.id);
     this.reveals.delete(rec.info.id);
     clearTimeout(rec.respawnTimer);
@@ -562,7 +668,7 @@ export class GameWorld {
     if (reserve && rec.session) {
       this.reservations.set(rec.session, {
         ko: info.ko, out: info.out, respawnAt: rec.respawnAt, abilityUntil: [...rec.abilityUntil],
-        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, hp: rec.hp, until: Date.now() + this.reservationMs,
+        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, hp: rec.hp, until: this.now() + this.reservationMs,
       });
     }
     rec.socket.leave(this.channel);
@@ -589,8 +695,10 @@ export class GameWorld {
     this.reveals.clear();
     this.reservations.clear();
     this.tallies.clear();
-    for (const t of this.timers) clearTimeout(t);
+    for (const t of this.timers) clearTimeout(t.handle);
     this.timers.clear();
+    this.pausedAt = 0;
+    this.pausedBy = null;
     clearInterval(this.flightTimer);
     this.flightTimer = undefined;
     this.flights.clear();
@@ -605,6 +713,7 @@ export class GameWorld {
   setPlay(on: boolean): void {
     if (this.disposed) return;
     if (on === this.play) return;
+    if (!on) this.resume(); // a pause never outlives play (the round ended or was ended from the pause menu)
     this.play = on;
     this.reveals.clear(); // radar pings never outlive the round's play phase
     if (on) { this.bots?.start(); this.director?.start(); return; }
@@ -629,7 +738,7 @@ export class GameWorld {
   /** Scores kept for a page that dropped (within the reconnect window), by its session. */
   reserved(session: string | null): { ko: number; out: number } | null {
     const r = session ? this.reservations.get(session) : undefined;
-    return r && r.until >= Date.now() ? { ko: r.ko, out: r.out } : null;
+    return r && r.until >= this.now() ? { ko: r.ko, out: r.out } : null;
   }
 
   /** The appearance a page has asked for (waiting for the relay's rate limit) or wears now. */
@@ -674,7 +783,7 @@ export class GameWorld {
   }
 
   move(rec: PlayerRecord, payload: unknown): void {
-    if (!this.live(rec) || !this.takeToken(rec, Date.now()) || !this.play) return; // frozen: countdown, results
+    if (!this.live(rec) || !this.takeToken(rec, this.now()) || !this.play || this.pausedAt) return; // frozen: countdown, results, a solo pause
     const info = rec.info;
     const move = parseMove(payload);
     if (!move || move[0] <= info.seq) return; // malformed or out of date
@@ -687,8 +796,8 @@ export class GameWorld {
   }
 
   swing(rec: PlayerRecord, payload: unknown): void {
-    const now = Date.now();
-    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play) return;
+    const now = this.now();
+    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play || this.pausedAt) return;
     const info = rec.info;
     const parsed = parseSwing(payload);
     if (parsed === null) return;
@@ -737,7 +846,7 @@ export class GameWorld {
    * back (ability:ready). Malformed payloads and repeats are ignored silently.
    */
   special(rec: PlayerRecord, payload: unknown): void {
-    const now = Date.now();
+    const now = this.now();
     if (!this.live(rec) || !this.takeToken(rec, now)) return;
     const parsed = parseSpecial(payload);
     if (!parsed || parsed[0] <= rec.specialSeq) return;
@@ -747,7 +856,7 @@ export class GameWorld {
     const refuse = (): void => {
       rec.socket.emit('ability:ready', Math.max(0, rec.specialReadyAt - now));
     };
-    if (!kind || !this.play || rec.respawnAt > 0 || info.seq < 0 || now < rec.specialReadyAt) return refuse();
+    if (!kind || !this.play || this.pausedAt || rec.respawnAt > 0 || info.seq < 0 || now < rec.specialReadyAt) return refuse();
     const [, x, y, z] = parsed;
     const ox = info.x, oy = info.y, oz = info.z;
     if (kind === 'teleport') {
@@ -769,8 +878,8 @@ export class GameWorld {
   /** Zombie Stomp impact: every opponent in play within the ring's reach, at about the same height, is tagged. */
   private resolveStomp(rec: PlayerRecord): void {
     rec.stompTimer = undefined;
-    if (!this.live(rec) || rec.respawnAt > 0 || !this.play) return;
-    const now = Date.now();
+    if (!this.live(rec) || rec.respawnAt > 0 || !this.play || this.pausedAt) return;
+    const now = this.now();
     const a = rec.info;
     const hits: PlayerRecord[] = [];
     for (const p of this.players.values()) {
@@ -790,8 +899,8 @@ export class GameWorld {
    * placed, and players too far away by their last reported position.
    */
   collect(rec: PlayerRecord, payload: unknown): void {
-    const now = Date.now();
-    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play) return;
+    const now = this.now();
+    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play || this.pausedAt) return;
     const info = rec.info;
     const cid = parseCollect(payload);
     if (cid === null || rec.respawnAt > 0 || info.seq < 0) return;
@@ -831,7 +940,7 @@ export class GameWorld {
    * and nothing piles up. Returns false if rate-limited (the change is then ignored).
    */
   look(rec: PlayerRecord, look: LookWire): boolean {
-    const now = Date.now();
+    const now = this.now();
     if (!this.live(rec) || !this.takeToken(rec, now)) return false;
     rec.lookPending = look;
     if (rec.lookTimer) return true; // already waiting: it will relay this newer one
@@ -848,8 +957,8 @@ export class GameWorld {
    * reported position, with some slack for the time since). No score, no effect on the game.
    */
   snowmanHit(rec: PlayerRecord, payload: unknown): void {
-    const now = Date.now();
-    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play) return;
+    const now = this.now();
+    if (!this.live(rec) || !this.takeToken(rec, now) || !this.play || this.pausedAt) return;
     const info = rec.info;
     const sid = parseSnowmanId(payload);
     if (sid === null || rec.respawnAt > 0 || info.seq < 0) return;
@@ -868,7 +977,7 @@ export class GameWorld {
    * payloads and unknown ids are ignored silently; any other refusal is answered with the real count.
    */
   refill(rec: PlayerRecord, payload: unknown): void {
-    const now = Date.now();
+    const now = this.now();
     if (!this.live(rec) || !this.takeToken(rec, now)) return;
     const info = rec.info;
     const sid = parseSupplyId(payload, SNOWBALL_POINTS.length);
@@ -877,7 +986,7 @@ export class GameWorld {
     const near = Math.hypot(info.x - spot.x, info.z - spot.z) <= SNOWBALLS.supplyReach + SNOWBALLS.supplySlack
       && Math.abs(info.y - spot.y) <= SNOWBALLS.supplyRise + 0.3;
     const snow = info.snow ?? 0;
-    if (!this.play || rec.respawnAt > 0 || !near || snow >= SNOWBALLS.capacity || now - rec.refillAt < SNOWBALLS.refillMinIntervalMs) {
+    if (!this.play || this.pausedAt || rec.respawnAt > 0 || !near || snow >= SNOWBALLS.capacity || now - rec.refillAt < SNOWBALLS.refillMinIntervalMs) {
       rec.socket.emit('snowball:count', snow);
       return;
     }
@@ -889,7 +998,7 @@ export class GameWorld {
 
   /** Throw: a new throw counter, in play, at least one snowball, not faster than throwMinIntervalMs. */
   throwSnowball(rec: PlayerRecord, payload: unknown): void {
-    const now = Date.now();
+    const now = this.now();
     if (!this.live(rec) || !this.takeToken(rec, now)) return;
     const info = rec.info;
     const parsed = parseThrow(payload);
@@ -898,7 +1007,7 @@ export class GameWorld {
     if (seq <= rec.throwSeq) return; // duplicate or out of date
     rec.throwSeq = seq;
     const snow = info.snow ?? 0;
-    if (!this.play || rec.respawnAt > 0 || snow <= 0 || now - rec.throwAt < SNOWBALLS.throwMinIntervalMs) {
+    if (!this.play || this.pausedAt || rec.respawnAt > 0 || snow <= 0 || now - rec.throwAt < SNOWBALLS.throwMinIntervalMs) {
       rec.socket.emit('snowball:count', snow);
       return;
     }
@@ -960,7 +1069,7 @@ export class GameWorld {
       rec.primary = kit.primary;
       rec.special = kit.special;
     }
-    rec.lookAt = Date.now();
+    rec.lookAt = this.now();
     const msg: LookMessage = [rec.info.id, look];
     this.others(rec).emit('player:look', msg);
   }
@@ -986,7 +1095,7 @@ export class GameWorld {
     const s = this.pickRespawn(rec);
     const info = rec.info;
     rec.respawnAt = 0;
-    rec.protectUntil = Date.now() + SPAWN_PROTECTION_MS;
+    rec.protectUntil = this.now() + SPAWN_PROTECTION_MS;
     rec.abilityUntil.fill(0); // already cleared by the tag; abilities never carry over a respawn
     info.x = s.x; info.y = s.y; info.z = s.z; info.yaw = s.yaw; info.vx = 0; info.vz = 0; info.vy = 0;
     const msg: RespawnMessage = [info.id, s.x, s.y, s.z, s.yaw, SPAWN_PROTECTION_MS];
@@ -997,7 +1106,7 @@ export class GameWorld {
 
   private scheduleRespawn(rec: PlayerRecord): void {
     clearTimeout(rec.respawnTimer);
-    rec.respawnTimer = setTimeout(() => this.respawn(rec), Math.max(0, rec.respawnAt - Date.now()));
+    rec.respawnTimer = setTimeout(() => this.respawn(rec), Math.max(0, rec.respawnAt - this.now()));
   }
 
   /**
@@ -1006,8 +1115,8 @@ export class GameWorld {
    * positions). One tag per swing.
    */
   private resolveSwing(rec: PlayerRecord): void {
-    if (!this.live(rec) || rec.respawnAt > 0) return;
-    const now = Date.now();
+    if (!this.live(rec) || rec.respawnAt > 0 || this.pausedAt) return; // a swing still in the air when the game paused lands on nothing
+    const now = this.now();
     const a = rec.info;
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
     // The axe as in Phase 3.1; a species primary with its own reach and cone (Phase 3.16).
@@ -1063,7 +1172,7 @@ export class GameWorld {
   /** Checks a burning flame for a tag; reschedules itself until the flame goes out. */
   private flameTick(rec: PlayerRecord): void {
     rec.flameTimer = undefined;
-    const now = Date.now();
+    const now = this.now();
     // Gone, knocked out, out of Flame Blaster time, or the flame went out: stop checking.
     if (!this.live(rec) || rec.respawnAt > 0 || rec.abilityUntil[FLAME] <= now || now > rec.flameUntil) return;
     if (!rec.flameTagged) {
@@ -1121,7 +1230,7 @@ export class GameWorld {
    * jump (the server's own respawns and teleports, lag spikes), and adding the map cell to the areas visited.
    */
   private measure(rec: PlayerRecord, x: number, z: number): void {
-    const now = Date.now();
+    const now = this.now();
     const t = rec.tally;
     const info = rec.info;
     if (info.seq >= 0 && t.lastAt > 0) {
@@ -1167,8 +1276,8 @@ export class GameWorld {
 
   /** A bot's swipe landed on `best` (Phase 3.18.3A): the same knockout as any tag, credited to the bot (and, in a team mode, to the zombies); in Survival, damage. */
   private botTag(bot: BotView, best: PlayerRecord): void {
-    const now = Date.now();
-    if (!this.play || this.disposed || !this.live(best) || !taggable(best, now)) return;
+    const now = this.now();
+    if (!this.play || this.pausedAt || this.disposed || !this.live(best) || !taggable(best, now)) return;
     if (this.survival) return this.hurt(best, bot, now);
     if (this.teamMode) this.teamScores.zombies++;
     this.takeOut(best, bot.id, bot.tags, now);
@@ -1267,21 +1376,13 @@ export class GameWorld {
   /** A taken Full Health pickup is replaced after a random delay (healthRespawnMinMs–healthRespawnMaxMs). */
   private scheduleHealth(emptied: number): void {
     const sv = this.sv!;
-    const t = setTimeout(() => {
-      this.timers.delete(t);
-      this.spawnHealth(emptied);
-    }, sv.healthRespawnMinMs + Math.random() * Math.max(0, sv.healthRespawnMaxMs - sv.healthRespawnMinMs));
-    this.timers.add(t);
+    this.later(sv.healthRespawnMinMs + Math.random() * Math.max(0, sv.healthRespawnMaxMs - sv.healthRespawnMinMs), () => this.spawnHealth(emptied));
   }
 
   /** A replacement appears after a random delay (COLLECTIBLES.respawnMinMs–respawnMaxMs). */
   private scheduleCollectible(emptied: number): void {
     const { respawnMinMs: min, respawnMaxMs: max } = COLLECTIBLES;
-    const t = setTimeout(() => {
-      this.timers.delete(t);
-      this.spawnCollectible(emptied);
-    }, min + Math.random() * (max - min));
-    this.timers.add(t);
+    this.later(min + Math.random() * (max - min), () => this.spawnCollectible(emptied));
   }
 
   // --- Snowmen ----------------------------------------------------------------------------
@@ -1332,7 +1433,7 @@ export class GameWorld {
 
   /** Advances every snowball to now: hits end it (one knockout per snowball), the end of its path removes it. */
   private flightTick(): void {
-    const now = Date.now();
+    const now = this.now();
     for (const f of this.flights.values()) {
       if (!this.live(f.owner)) { this.flights.delete(f.id); continue; } // thrower left: no one to score
       if (now < f.releaseAt) continue;
@@ -1389,13 +1490,13 @@ export class GameWorld {
   }
 
   /** Test and log aid: what this world holds right now. */
-  describe(): { players: number; powerups: number; health: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null; bots: number } {
+  describe(): { players: number; powerups: number; health: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null; bots: number; paused: boolean } {
     let stomps = 0;
     for (const p of this.players.values()) if (p.stompTimer) stomps++;
     return {
-      players: this.players.size, powerups: this.countOf(false), health: this.countOf(true), flights: this.flights.size, snowmenDown: this.activeSnowmen(Date.now()).length,
+      players: this.players.size, powerups: this.countOf(false), health: this.countOf(true), flights: this.flights.size, snowmenDown: this.activeSnowmen(this.now()).length,
       play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0) + stomps + (this.bots?.running ? 1 : 0), teams: this.teamMode ? { ...this.teamScores } : null,
-      bots: this.bots?.active ?? 0,
+      bots: this.bots?.active ?? 0, paused: this.paused,
     };
   }
 }

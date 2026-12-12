@@ -383,6 +383,8 @@ async function start(): Promise<void> {
   let nickname = '';
   /** The pause menu opened from the HUD's room button (touch screens have no Esc). */
   let menuForced = false;
+  /** The mouse has been captured during this game (so a free cursor now means the player left it: Escape). */
+  let hadLock = false;
   /** Rounds (Phase 3.15): before GO and after the end, the player waits (the camera still turns). */
   const frozen = () => !offlineExplore && roundUi.frozen;
   /** In-game customization (Phase 3.8): frees the cursor; gameplay input is off while it is open. */
@@ -1410,6 +1412,9 @@ async function start(): Promise<void> {
 
 
   const escMenu = { el: document.getElementById('esc-menu')!, shown: false };
+  /** Solo Survival pause (Phase 3.20.1): the dimmed world behind the pause menu, and the menu's line about the match. */
+  const pauseShade = { el: document.getElementById('pause-shade')!, shown: false };
+  const escStatus = { el: document.getElementById('esc-status')!, key: '' };
   /** Everyone's knockouts in the game (refreshed with the roster), for the live place. */
   let roundScores: number[] = [];
   let resultsShown = false;
@@ -1476,7 +1481,8 @@ async function start(): Promise<void> {
     const game = net.game;
     const customizing = welcome.editing;
     const waiting = frozen();
-    controller.enabled = playing && !game.down && !customizing && !waiting && !minimap.expanded;
+    // A solo Survival pause (Phase 3.20.1) freezes us too: the server takes no moves or actions until the resume.
+    controller.enabled = playing && !game.down && !customizing && !waiting && !minimap.expanded && !net.paused;
     state.down = game.down;
     state.protectTime = Math.max(0, game.protectUntil - now);
     // Power-ups (server-timed): the controller eases into and out of the speed boost itself.
@@ -1503,7 +1509,7 @@ async function start(): Promise<void> {
     controller.update(dt, input.moveIntent(), follow.yaw); // keys and the touch joystick
     net.update();
     // Touching a collectible asks the server for it (it decides; the effect plays on its answer).
-    if (playing && !game.down && !waiting) {
+    if (playing && !game.down && !waiting && !net.paused) {
       const p = state.position;
       const r2 = COLLECTIBLES.pickupRadius * COLLECTIBLES.pickupRadius;
       // Survival's Full Health (Phase 3.19.3) is left lying while our health is full (the server would refuse it anyway).
@@ -1635,6 +1641,36 @@ async function start(): Promise<void> {
       escMenu.el.hidden = !menu;
       audio.setPaused(menu); // music and ambience quieter while paused
       if (!menu) audioPanels[1].setOpen(false);
+    }
+    // Solo Survival pause (Phase 3.20.1): alone in the room, the pause menu (or the customization screen opened from it) pauses
+    // the match on the server, which decides whether it may; with others in the room it stays a local menu and the match runs on.
+    const roomNow = rooms.room;
+    const survivalGame = playing && !offlineExplore && !!net.survival && roomNow?.round?.state === 'active';
+    const soloSurvival = survivalGame && roomNow?.members.length === 1;
+    // The player left the game for the menu: Escape (or another loss of the captured mouse) after playing, or the room chip / touch
+    // pause button. The menu shown before the first click into the game does not pause (nothing has been played yet).
+    if (!playing) hadLock = false;
+    else if (mouse.locked) hadLock = true;
+    const pauseWish = soloSurvival && (menu || welcome.visible) && (menuForced || hadLock);
+    net.wantPause(pauseWish);
+    const shade = playing && net.paused;
+    if (shade !== pauseShade.shown) {
+      pauseShade.shown = shade;
+      pauseShade.el.hidden = !shade;
+      app.classList.toggle('paused', shade);
+    }
+    const status = !menu || !survivalGame ? '' : net.paused ? 'paused' : soloSurvival ? (pauseWish && !net.pauseRefused ? 'pausing' : '') : 'running';
+    if (status !== escStatus.key) {
+      escStatus.key = status;
+      escStatus.el.hidden = !status;
+      escStatus.el.classList.toggle('paused', status === 'paused');
+      escStatus.el.textContent = status === 'pausing' ? 'Pausing…' : status === 'running' ? 'Multiplayer: the match keeps running' : '';
+      if (status === 'paused') {
+        escStatus.el.textContent = '⏸ Paused';
+        const sub = document.createElement('small');
+        sub.textContent = 'The horde waits for you';
+        escStatus.el.append(sub);
+      }
     }
     const canCustomize = playing && !welcome.visible;
     if (canCustomize !== customizeBtn.shown) {
@@ -1932,7 +1968,7 @@ async function start(): Promise<void> {
     /** Lobby and rooms (Phases 3.13–3.14): screen, connection, the room as the server describes it, buttons. */
     lobby: () => ({ ...lobby.describe(), playing, offline: offlineExplore, menu: !escMenu.el.hidden, hudRoom: $('room-chip').hidden ? null : $('room-chip-code').textContent }),
     /** Rounds (Phase 3.15): the round as shown (bar, countdown, alerts, results, cues) and whether the player waits. */
-    round: () => ({ ...roundUi.describe(), controller: controller.enabled, menu: !escMenu.el.hidden, lockHint: !document.getElementById('lock-hint')!.hidden }),
+    round: () => ({ ...roundUi.describe(), controller: controller.enabled, menu: !escMenu.el.hidden, paused: net.paused, pauseShade: !pauseShade.el.hidden, escStatus: escStatus.el.hidden ? null : escStatus.el.textContent, lockHint: !document.getElementById('lock-hint')!.hidden }),
     /** Appearance (Phase 3.8): applied, selected on the customization screen, and its preview. */
     look: () => ({ applied: character.appearance, selected: welcome.selected, accessoryTop: character.accessoryTop, preview: welcome.preview.describe() }),
     selectLook: (l: Look) => welcome.setLook(l),
