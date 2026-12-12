@@ -37,6 +37,12 @@ There are three modes: **Free-for-All**, **Aliens vs. Zombies** and **Survival**
     - No "turn sideways" notice on tablets.
     - The lobby's touch buttons are at least 44 px. The mode cards are no longer cut off on small phones, and Apply stays on screen on tablets.
     - A solo Survival match pauses when a call or the app switcher interrupts the game on a phone.
+    - Phones held sideways:
+      - Survival keeps the middle of the screen clear. The wave panel is one line, the health bar is a small strip at the bottom, and the boss bar sits top left instead of over the King.
+      - The "Wave 1" banner waits until "GO!" has gone.
+    - With the browser's bars showing, the mode cards keep their Create room buttons.
+    - The pause menu covers the round bar and the minimap.
+    - The results fit without scrolling.
 - **Public site:** the browser console's `window.koreez` helper only offers read-only diagnostics. The full set of debugging tools is available only on a local or development server.
 
 ### Known limits

@@ -460,6 +460,10 @@ head('8 camera drag, simultaneous touches, buttons');
   await F.up(3);
   await sleep(120);
   check('a drag starting on a button does not turn the camera', Math.abs(wrap((await yaw()) - y0)) < 0.01);
+  // That drag pressed Jump: land first, or the jump below cannot start (a jump in the air does nothing; the check then saw the
+  // landing, y 0.75 → 0.05, as "no jump").
+  await waitL(M, () => !window.koreez.player().airborne, null, 3000);
+  await sleep(150);
   // Three fingers at once: move + look + jump.
   const SX = 120, SY = H - 110;
   const jumps0 = (await IN(M)).presses.jump;

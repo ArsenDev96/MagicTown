@@ -8,8 +8,41 @@ fingers. The checks that need real devices are listed at the end.
 ## Verdict
 
 **Ready for physical-device testing; no blocking defect left in emulation.** Ten layout and usability defects were found and fixed
-(below). A solo Survival match now pauses when a phone call or the app switcher hides the page. One pre-existing results-screen
-issue remains (see "Known, not fixed"). Do not call mobile support done until the physical-device checklist has been run.
+in the first pass. A solo Survival match now pauses when a phone call or the app switcher hides the page. A second pass (below,
+"Landscape pass") played all three modes on phones held sideways, the way most players hold them. It covered browser bars, a notch
+and the smallest phones, and fixed seven more defects, including the results screen that the first pass had left open. Do not call
+mobile support done until the physical-device checklist has been run.
+
+## Landscape pass
+
+Phones are played sideways. `tools/tests/mobile-landscape.mjs` plays Free-for-All, Aliens vs. Zombies and Survival by touch at eight
+landscape sizes:
+- **Full screen:** 667×375, 740×360, 915×412.
+- **The browser's bars showing:** an iPhone SE in Safari (667×320), an iPhone in Safari (844×340) and Android Chrome before
+  fullscreen (915×360).
+- **Notch and home indicator:** 844×390, 844×340 and 932×430, with the safe-area insets Safari reports sideways (47–59 px left and
+  right, 21 px at the bottom).
+
+Besides the first pass's checks (44 px buttons, no scroll or zoom, HUD pieces apart and clear of the notch), it checks that **the
+middle of the screen stays clear of the HUD that is up during play**. That middle is the 30–70 % band across and 36–74 % band down,
+where your character and the zombies in front of it are.
+
+| # | Where | Defect | Fix |
+|---|---|---|---|
+| 11 | Survival, every landscape size | A wide health bar (246–306 px) sat right under your character, and the wave panel took two lines under the round bar | The health bar is a compact strip at the bottom, above the snowball count. The wave panel is one line under the round bar |
+| 12 | Survival boss fight, every landscape size | The boss bar, centred under the panel, covered the King himself when you fought him up close. On a notched iPhone it also ran into the Interact button | The boss bar is a slim strip top left, under Pause and the scoreboard. Power-ups shown there move down while it is up |
+| 13 | Survival wave 1, phones held sideways | The "Wave 1" banner was drawn through the round's GO! (0.9 s) | On touch screens the banner waits for GO! to go |
+| 14 | Game modes with the browser's bars (667×320, 740×360, 844×340) | The mode cards were squeezed and cut off their **Create room** buttons; the list did not scroll | The card picture gives way first: it shrinks, and below 345 px tall it is hidden. Text and buttons keep their size |
+| 15 | Pause menu, Free-for-All and Aliens vs. Zombies, phones held sideways | The round bar and the minimap were drawn over the menu's title | On touch screens the menu covers them, as it already did in Survival |
+| 16 | Aliens vs. Zombies scoreboard, phones held sideways | The team tag showed through the top right of the open scoreboard | The tag gives way while the scoreboard is open |
+| 17 | Results, phones held sideways (`display.mjs` section 8, open since `b78f17e`) | Your round's seven stat chips (three rows) pushed the left column past the screen, so it scrolled. At 568×270 it also hid your stats | The chips are one row that scrolls sideways (Knockouts, Times out, Power-ups first). With the browser's bars the "ended early" note gives way (the heading already says so). On the smallest screens the line under the title does too |
+
+On a 667×320 screen the HUD that stays up during Survival (minimap aside) now covers 8.7 % of the screen, and nothing of it is in
+the middle. During a boss fight it covers 12.6 %; before, a boss fight there placed the bar, the panel and the health bar across
+the middle. Desktop and portrait are unchanged: the new rules apply to the touch HUD held sideways (`orientation: landscape`,
+height ≤ 560 px), the compact landscape results, and the touch pause menu.
+
+Before and after: `docs/screenshots/v0.4.0-mobile/11-…` to `17-…`.
 
 ## What was checked
 
@@ -29,7 +62,7 @@ covered by `mobile.mjs` (144 checks). Fullscreen, safe areas, viewport sizing an
 
 | # | Where | Defect | Fix |
 |---|---|---|---|
-| 1 | Phones held sideways (all four sizes) | The wave banner ("Wave 1", "Boss wave 3") covered the Survival wave panel, so neither could be read. At 667×375 the boss banner also covered the health bar | The panel moves up under the round bar (in the team tag's place, as on narrow screens); the banner goes below it, a little smaller; the boss bar sits under the panel and steps aside while a banner shows; the health bar sits between the joystick and the buttons |
+| 1 | Phones held sideways (all four sizes) | The wave banner ("Wave 1", "Boss wave 3") covered the Survival wave panel, so neither could be read. At 667×375 the boss banner also covered the health bar | The panel moves up under the round bar (in the team tag's place, as on narrow screens); the banner goes below it, a little smaller; the boss bar sits under the panel and steps aside while a banner shows; the health bar sits between the joystick and the buttons. Revised in the landscape pass (Defects 11–12) |
 | 2 | Phones held upright (all four sizes) | The health bar ran into the snowball count and into the Jump and Sprint buttons | The health bar goes above the action buttons |
 | 3 | Phones held upright | The turn-sideways notice was squeezed into three lines (centred with `left: 50%`) and reached down onto the boss bar; at 375×667 it also overlapped the wave banner | The notice sits left of the minimap at its natural width (two lines); the wave banner starts below it; the feed moves down while it shows; on short phones the boss bar steps aside while the boss banner shows |
 | 4 | Tablet held upright (768×1024) | The turn-sideways notice covered the team tag and the wave panel | No notice on tablets (wider than 600 px upright): the HUD fits upright there |
@@ -50,21 +83,27 @@ Before and after: `docs/screenshots/v0.4.0-mobile/` (ten side-by-side sheets, CS
 
 | Suite | Result | Before the fixes |
 |---|---|---|
+| `tools/tests/mobile-landscape.mjs` (new), eight landscape sizes × three modes | **688/688** | 36 failures (Defects 11–14); the first version of the script also could not start Free-for-All and Aliens vs. Zombies alone, and one Survival run went down in wave 1 |
 | `tools/tests/mobile-review.mjs` (new), ten sizes | **725/725** | 76 failures (Defects 1–8, plus ignored scrolling-panel buttons) |
-| `tools/tests/mobile.mjs` | **144/144** | 144/144 |
+| `tools/tests/mobile.mjs` | **144/144** | 143/144 on `43a5a3f` too: a timing flaw in the test (see below) |
 | `tools/tests/release-layout.mjs` | **48/48** | 48/48 |
-| `tools/tests/display.mjs` | **128/133** | 128/133: the same five failures on `1ecd5d0` (see below) |
+| `tools/tests/display.mjs` | **133/133** | 128/133: the five compact-results failures, open since `b78f17e` (Defect 17) |
 | `tsc` (client and server), `vite build` | clean | — |
+
+`mobile.mjs`, "moving, turning and jumping at once": the step before it drags from the Jump button, which jumps. The three-finger
+jump then came while the player was still in the air, where a jump does nothing. The check saw the landing (height 0.75 → 0.05) and
+failed. It failed identically on the committed `43a5a3f` build. The test now waits for the landing first.
+
+Running four suites at once on one PC made two start-up steps of `mobile-review.mjs` time out. Re-run alone, those three sizes pass.
 
 Not run again: the unrelated regression suites (rounds, lobby, bots, Survival rules, audio and others).
 
 ## Known, not fixed
 
-- **Results after a host ends an Aliens vs. Zombies round early, on phones held sideways** (`display.mjs` section 8, five checks,
-  unchanged since `b78f17e`). The extra "the host ended this round early" note makes the left column scroll by a few lines. The
-  title, the team scores, your line and the three buttons stay in view. Survival's results fit at every size tested.
-- **"GO!" over the wave 1 banner** for 0.9 s as a match starts. This happens on desktop too and is transient; the script logs it
-  as INFO.
+- **"GO!" over the wave 1 banner** for 0.9 s as a match starts, on desktop and on phones held upright. On phones held sideways the
+  banner now waits (Defect 13).
+- **Create a room on a wide phone with the address bar (915×360):** the form is a column beside the town preview, so Room name and
+  Max players are one scroll down. Create room is in view and 44 px tall, and the defaults work.
 - **375×667 upright:** the health bar now sits above the action buttons, which on this short screen covers the lower half of your
   own character. Lower positions collide with the contextual Interact button.
 
@@ -115,8 +154,10 @@ shorter far-detail distance. Both cost visual detail, so measure on a device fir
 Run the checklist in `tools/tests/README.md` ("Physical-device checklist") on at least one Android phone (Chrome) and one iPhone
 (Safari), with these additions for v0.4.0:
 
-- **Survival in landscape, both directions:** the wave panel, the banner, the boss bar and the health bar with the notch and
-  Safari's bars; readable at arm's length.
+- **Survival in landscape, both directions:** the one-line wave panel, the banner, the boss bar (top left) and the health strip
+  (bottom) with the notch and Safari's bars. Check that they are readable at arm's length and that your thumbs on the joystick and
+  the buttons do not cover them.
+- **The game modes in Safari sideways (bars showing):** the cards without pictures, and Create room tappable.
 - **Survival upright:** the health bar above the buttons and the turn-sideways notice beside the minimap, on a short phone (iPhone
   SE) and a tall one.
 - **Interruptions in a solo match:** a phone call, the app switcher and locking the screen pause the match; Resume continues it.

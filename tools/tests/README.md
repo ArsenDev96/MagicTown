@@ -868,3 +868,17 @@ Findings and results: `docs/MOBILE-REVIEW.md`. Without the review's fixes it fai
 
 `tools/performance/mobile.mjs` measures the same match with 24 zombies and with the King, on an emulated phone and a desktop page
 (server command in the file header).
+
+`mobile-landscape.mjs` (the landscape pass) plays Free-for-All, Aliens vs. Zombies and Survival by touch on phones held sideways,
+against the same server with `SOLO_TESTING=1` added (Free-for-All and Aliens vs. Zombies start alone through "Start solo"):
+
+```
+node tools/tests/mobile-landscape.mjs http://localhost:3370/ [--shots DIR] [--only 667x320,844x340n] [--modes survival]
+```
+
+It covers eight sizes: full screen; the browser's bars showing (an iPhone SE and an iPhone in Safari, Android Chrome before
+fullscreen); and a notch (`n`: the safe-area insets Safari reports sideways, set on the page). Each size takes about 90 seconds,
+and three processes can run in parallel. The checks are the review's checks plus one more. The HUD that stays up during play (wave
+panel, health, boss bar, round bar, team tag, power-ups, snowballs, minimap) must keep out of the middle of the screen, where your
+character and the zombies in front of it are. That middle is the 30–70 % band across and 36–74 % band down. Without the landscape
+pass's fixes it fails 36 checks.
