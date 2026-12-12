@@ -3,8 +3,8 @@ import { BOT_STATE_NAMES, BotState, type BotsMessage, type BotWire } from '../..
 import { DEFAULT_LOOKS } from '../../shared/cosmetics.ts';
 import { kitFor } from '../../shared/abilities.ts';
 import { wrapAngle } from '../../shared/protocol';
-import { kindAt, type ZombieKind } from '../../shared/survival.ts';
-import { ZOMBIE_LOOKS } from '../character/zombieTypes';
+import { bossAt, kindAt } from '../../shared/survival.ts';
+import { ZOMBIE_LOOKS, type CrowdKind } from '../character/zombieTypes';
 import { PlayerCharacter } from '../character/PlayerCharacter';
 import { createPlayerState, NO_SWING, type PlayerState } from '../character/PlayerState';
 import type { Heightfield } from '../world/Heightfield';
@@ -61,8 +61,8 @@ class Bot {
   /** Whether it was drawn (and animated) last frame, and whether it is in near detail (else far detail, the same look). */
   shown = false;
   near = true;
-  /** Survival's zombie type (Phase 3.19.7): what it wears, its size and its gait. Development bots are Normal. */
-  kind: ZombieKind = 'normal';
+  /** Survival's zombie type (Phase 3.19.7; a boss: Phase 3.19.9): what it wears, its size and its gait. Development bots are Normal. */
+  kind: CrowdKind = 'normal';
   constructor() {
     this.character.setShadowCasting(false); // the contact-shadow blob only, like remote players
     this.character.setAppearance({ ...DEFAULT_LOOKS.zombie });
@@ -70,7 +70,7 @@ class Bot {
   }
 
   /** Dresses a (possibly pooled) character as `kind`: only the slots that differ are swapped; geometry is shared and cached. */
-  setKind(kind: ZombieKind): void {
+  setKind(kind: CrowdKind): void {
     if (kind === this.kind) return;
     this.kind = kind;
     const z = ZOMBIE_LOOKS[kind];
@@ -94,8 +94,13 @@ export class BotCrowd {
   private readonly primary = kitFor(null, 'zombie').primary;
   /** A bot began a swipe (the swing counter went up): the page plays the zombie swipe's sound and effect. */
   onSwipe: ((id: number, state: PlayerState) => void) | null = null;
-  /** How many zombies are drawn at once (the nearest; shared/survival.ts says 16). */
+  /** How many zombies are drawn at once (the nearest; shared/survival.ts says 16). A boss is always drawn, on top of these. */
   maxVisible = 16;
+  /**
+   * Phase 3.19.9: how high above the ground a boss is drawn now (rising from the ground, the jump of his slam), or 0. Asked every
+   * frame for each boss shown, with his id and `now` (s).
+   */
+  liftOf: ((id: number, now: number) => number) | null = null;
   private readonly distances: number[] = [];
   /** Counters for the benchmark: bots animated and bots skipped (outside the view) in the latest update. */
   readonly stats = { animated: 0, culled: 0, snapshots: 0, ignored: 0 };
@@ -137,6 +142,11 @@ export class BotCrowd {
       this.dying.push({ bot, until: now + DEFEAT_SHOW });
     }
     return at;
+  }
+
+  /** The ground's height at (x, z) (the boss's effects lie on it: Phase 3.19.9). */
+  groundAt(x: number, z: number): number {
+    return this.ground.sample(x, z);
   }
 
   /** Where a zombie is drawn now (feet), or null. */
@@ -207,7 +217,7 @@ export class BotCrowd {
       bot.swingAt = -NO_SWING;
       bot.shown = false;
     }
-    bot.setKind(kindAt(w[7])); // a slot reused for another type (Survival replacements) is dressed anew; the same type: nothing to do
+    bot.setKind(bossAt(w[7]) ?? kindAt(w[7])); // a slot reused for another type (Survival replacements) is dressed anew; the same type: nothing to do
     bot.tx = x;
     bot.tz = z;
     bot.tyaw = yaw;
@@ -241,11 +251,14 @@ export class BotCrowd {
     this.frustum.setFromProjectionMatrix(this.viewProjection);
     const cam = camera.position;
     // At most `maxVisible` zombies are drawn and animated: the nearest ones (the rest keep walking, unseen). Survival's crowd can be 24.
+    // A boss (Phase 3.19.9) is always drawn and does not take one of those places.
     let cutoff = Infinity;
-    if (this.bots.size > this.maxVisible) {
+    let bosses = 0;
+    for (const b of this.bots.values()) if (b.kind === 'king') bosses++;
+    if (this.bots.size - bosses > this.maxVisible) {
       const d = this.distances;
       d.length = 0;
-      for (const b of this.bots.values()) d.push((b.tx - cam.x) ** 2 + (b.tz - cam.z) ** 2);
+      for (const b of this.bots.values()) if (b.kind !== 'king') d.push((b.tx - cam.x) ** 2 + (b.tz - cam.z) ** 2);
       d.sort((p, q) => p - q);
       cutoff = d[this.maxVisible - 1];
     }
@@ -269,6 +282,8 @@ export class BotCrowd {
       }
       s.position.y = this.ground.sample(s.position.x, s.position.z);
       s.ground = s.position.y;
+      const boss = b.kind === 'king';
+      if (boss && this.liftOf) s.position.y += this.liftOf(b.id, now);
       s.yaw = wrapAngle(s.yaw + wrapAngle(b.tyaw - s.yaw) * (1 - Math.exp(-YAW_RATE * dt)));
       s.velocity.x = damp(s.velocity.x, Math.sin(b.tyaw) * speed, VEL_RATE, dt);
       s.velocity.z = damp(s.velocity.z, Math.cos(b.tyaw) * speed, VEL_RATE, dt);
@@ -277,7 +292,7 @@ export class BotCrowd {
       this.sphere.center.set(s.position.x, s.position.y + 0.9 * b.character.object.scale.y, s.position.z);
       this.sphere.radius = 1.6 * b.character.object.scale.y;
       const dx = s.position.x - cam.x, dz = s.position.z - cam.z;
-      const visible = dx * dx + dz * dz < DRAW_DISTANCE * DRAW_DISTANCE && (b.tx - cam.x) ** 2 + (b.tz - cam.z) ** 2 <= cutoff && this.frustum.intersectsSphere(this.sphere);
+      const visible = dx * dx + dz * dz < DRAW_DISTANCE * DRAW_DISTANCE && (boss || (b.tx - cam.x) ** 2 + (b.tz - cam.z) ** 2 <= cutoff) && this.frustum.intersectsSphere(this.sphere);
       if (!visible) {
         if (b.shown) {
           b.shown = false;
@@ -323,9 +338,10 @@ export class BotCrowd {
   }
 
   /** Debug and test view. */
-  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: string; swing: number; anim: string; shown: boolean; targetX: number; targetZ: number; far: boolean; drawCalls: number; kind: ZombieKind; scale: number; jacket: string; hair: string; steps: number }[] {
+  describe(): { id: number; x: number; z: number; y: number; yaw: number; speed: number; state: string; swing: number; anim: string; shown: boolean; targetX: number; targetZ: number; far: boolean; drawCalls: number; kind: CrowdKind; scale: number; jacket: string; hair: string; hat: string; clothing: string; steps: number }[] {
     return [...this.bots.values()].map((b) => ({
       kind: b.kind, scale: b.character.object.scale.x, jacket: b.character.appearance.jacket, hair: b.character.appearance.hair, steps: b.character.steps,
+      hat: b.character.appearance.hat, clothing: b.character.appearance.clothing, y: b.state.position.y,
       id: b.id, x: b.state.position.x, z: b.state.position.z, yaw: b.state.yaw, speed: Math.hypot(b.state.velocity.x, b.state.velocity.z),
       state: BOT_STATE_NAMES[b.botState] ?? '?', swing: b.swingSeq, anim: b.state.anim, shown: b.shown, targetX: b.tx, targetZ: b.tz,
       far: !b.near, drawCalls: b.character.describeDetail().meshes,

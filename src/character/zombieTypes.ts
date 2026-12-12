@@ -1,6 +1,9 @@
 import { DEFAULT_LOOKS, type Look } from '../../shared/cosmetics.ts';
-import { SURVIVAL, type ZombieKind } from '../../shared/survival.ts';
+import { SURVIVAL, type BossKind, type ZombieKind } from '../../shared/survival.ts';
 import type { Gait } from './PlayerCharacter';
+
+/** What the crowd can show: a zombie type, or a boss (Phase 3.19.9). */
+export type CrowdKind = ZombieKind | BossKind;
 
 /**
  * How Survival's zombie types look and move (Phase 3.19.7). The same zombie model, rig, materials and animations as every
@@ -12,6 +15,8 @@ import type { Gait } from './PlayerCharacter';
  *   Runner: smaller, a bright orange hoodie (its hood bunched behind the neck) and a mohawk; leans in, quick short steps,
  *           arms pumping, hardly any wobble.
  *   Tank:   much bigger, bald, a closed quilted dark-red coat; slow heavy strides, a deep bob and side roll, arms hanging.
+ *   King:   Survival's boss (Phase 3.19.9), twice the size: dark purple plate armour with glowing green seams, a dark gold crown with
+ *           green stones, a purple cape edged in green; a slow, swaggering stride, a big roll and swinging arms.
  */
 export interface ZombieLook {
   look: Look;
@@ -25,7 +30,7 @@ const base = DEFAULT_LOOKS.zombie;
 /** A jacket made for a zombie type (src/character/cosmetics/jackets.ts): a model with no player item, shown with setAppearance(look, true). */
 const crowdJacket = (id: 'runner-hoodie' | 'tank-coat') => id as string as Look['jacket'];
 
-export const ZOMBIE_LOOKS: Record<ZombieKind, ZombieLook> = {
+export const ZOMBIE_LOOKS: Record<CrowdKind, ZombieLook> = {
   normal: { look: { ...base }, scale: SURVIVAL.zombieTypes.normal.scale, gait: null, walkSpeedRef: 4.2 },
   runner: {
     look: { ...base, jacket: crowdJacket('runner-hoodie'), hair: 'mohawk' },
@@ -38,5 +43,11 @@ export const ZOMBIE_LOOKS: Record<ZombieKind, ZombieLook> = {
     scale: SURVIVAL.zombieTypes.tank.scale,
     gait: { stride: SURVIVAL.zombieTypes.tank.scale, leg: 0.85, arm: 0.5, bob: 1.9, lean: 0.06, waddle: 1.6 },
     walkSpeedRef: SURVIVAL.zombieTypes.tank.speed,
+  },
+  king: {
+    look: { ...base, jacket: 'king-armor' as string as Look['jacket'], hat: 'king-crown' as string as Look['hat'], clothing: 'king-cape' as string as Look['clothing'], hair: 'none' },
+    scale: SURVIVAL.boss.king.scale,
+    gait: { stride: SURVIVAL.boss.king.scale, leg: 0.8, arm: 0.8, bob: 1.5, lean: 0.12, waddle: 1.3 },
+    walkSpeedRef: SURVIVAL.boss.king.speed,
   },
 };

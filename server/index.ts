@@ -40,7 +40,7 @@ import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import { COLLECTIBLES, FLAME_RANGE_MAX, POWERUPS, isCollectibleKind } from '../shared/powerups.ts';
 import { parseResume, parseSession, type ClientToServerEvents, type ServerToClientEvents } from '../shared/protocol.ts';
 import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
-import { SURVIVAL, ZOMBIE_KINDS, type SurvivalOverrides } from '../shared/survival.ts';
+import { BOSS_GROUPS, SURVIVAL, ZOMBIE_KINDS, type BossGroup, type SurvivalOverrides } from '../shared/survival.ts';
 import type { PickReply } from '../shared/upgrades.ts';
 import { Lobby, type Conn } from './rooms.ts';
 import type { GameWorld, PlayerRecord, WorldConfig } from './world.ts';
@@ -108,6 +108,20 @@ function survivalTuning(): SurvivalOverrides & { upgradeCards?: number } {
         const e: Record<string, number> = {};
         for (const [f, n] of Object.entries(v)) if (f in SURVIVAL.endless && num(n)) e[f] = n;
         out[k] = e;
+      } else if (k === 'boss') { // Phase 3.19.9: {"every":2,"slam":{"cooldownMs":3000}}: known numeric fields, per group
+        if (!v || typeof v !== 'object') continue;
+        const b: Record<string, unknown> = {};
+        for (const [f, n] of Object.entries(v)) {
+          if (!(f in SURVIVAL.boss)) continue;
+          if ((BOSS_GROUPS as readonly string[]).includes(f)) {
+            if (!n || typeof n !== 'object') continue;
+            const group = SURVIVAL.boss[f as BossGroup] as Record<string, unknown>;
+            const g: Record<string, number> = {};
+            for (const [gf, gn] of Object.entries(n)) if (gf in group && typeof group[gf] === 'number' && num(gn)) g[gf] = gn;
+            b[f] = g;
+          } else if (num(n)) b[f] = n;
+        }
+        out[k] = b;
       } else if (k === 'waveMix') { // [[normal, runner, tank], ...] per wave
         if (Array.isArray(v) && v.length > 0 && v.every((m) => Array.isArray(m) && m.length <= 3 && m.every(num))) out[k] = v;
       } else if (num(v)) out[k] = v;

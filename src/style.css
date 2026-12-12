@@ -2187,12 +2187,14 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 .rs-badges i { font-style: normal; font-size: 13px; }
 /* Endless Survival's results (Phase 3.19.8): the match, the upgrades taken and this device's personal bests. */
 .rs-survival { width: 100%; margin: 0 0 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.rs-sv-stats { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 520px; display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
+.rs-sv-stats { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 520px; display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 6px; }
 .rs-sv-stat { position: relative; display: grid; justify-items: center; align-content: start; min-width: 0; padding: 5px 6px 4px; text-align: center; border-radius: 14px; background: linear-gradient(180deg, #eafbf0, #d8f5e3); color: #1d5a3a; }
 .rs-sv-icon { font-size: 17px; line-height: 1; }
 .rs-sv-stat b { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .rs-sv-stat small { font-size: 10.5px; font-weight: 800; opacity: 0.75; line-height: 1.1; }
 .rs-sv-stat.record { background: linear-gradient(180deg, #fff4c8, #ffe58a); color: #6b4a00; box-shadow: 0 0 0 2px #ffc93c; }
+.rs-sv-stat.boss:not(.record) { background: linear-gradient(180deg, #efe4ff, #ddccff); color: #3a1d63; } /* Phase 3.19.9: the Kings tile */
+.rs-sv-fast { font-size: 9.5px; font-weight: 700; opacity: 0.7; }
 .rs-sv-new { position: absolute; top: -8px; right: -6px; padding: 1px 6px; border-radius: 999px; background: #ff7a3c; color: #fff; font: 900 9.5px/1.4 system-ui, sans-serif; font-style: normal; letter-spacing: 0.02em; transform: rotate(6deg); }
 .rs-sv-upgrades { width: 100%; }
 .rs-sv-head { font-size: 12px; font-weight: 800; opacity: 0.75; margin-bottom: 4px; }
@@ -2327,6 +2329,80 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   .sv-health-bar { width: 120px; }
 }
 @media (prefers-reduced-motion: reduce) { .sv-banner.pop, .sv-health.hit, .sv-health.healed, .sv-hurt.on { animation: none; } .sv-bar i, .sv-health-bar i { transition: none; } }
+
+/* --- Survival boss waves (Phase 3.19.9): the boss bar under the wave panel, and the boss's banners --------------------- */
+.sv-boss {
+  top: 178px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 24px));
+  padding: 7px 12px 8px;
+  background: linear-gradient(180deg, rgba(38, 18, 66, 0.92), rgba(24, 10, 44, 0.92));
+  border: 1px solid rgba(125, 255, 74, 0.45);
+  box-shadow: 0 2px 14px rgba(20, 6, 40, 0.45), 0 0 16px rgba(125, 255, 74, 0.18);
+  color: #f1e9ff;
+  pointer-events: auto; /* the ability chips explain themselves on hover */
+  user-select: none;
+}
+.sv-boss-head { display: flex; align-items: center; justify-content: center; gap: 8px; font: 900 16px/1.15 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
+.sv-boss-crown { font-size: 18px; filter: drop-shadow(0 0 6px rgba(125, 255, 74, 0.7)); }
+.sv-boss-name { color: #c9ff9a; text-shadow: 0 0 10px rgba(125, 255, 74, 0.55); }
+.sv-boss-tag { padding: 1px 8px; border-radius: 999px; background: #e0402e; color: #fff; font-size: 11px; letter-spacing: 0.06em; }
+.sv-boss.down .sv-boss-tag { background: #e8b52c; color: #3a2400; }
+.sv-boss-bar { position: relative; height: 16px; margin-top: 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.45); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); overflow: hidden; }
+.sv-boss-fill { position: absolute; inset: 0 auto 0 0; width: 100%; border-radius: 999px; background: linear-gradient(90deg, #4bd12f, #a8ff6a); box-shadow: 0 0 10px rgba(125, 255, 74, 0.6); transition: width 0.25s ease; }
+.sv-boss.rage .sv-boss-fill { background: linear-gradient(90deg, #d6261b, #ff8a3a); box-shadow: 0 0 12px rgba(255, 74, 46, 0.8); animation: sv-boss-rage 0.6s ease-in-out infinite alternate; }
+.sv-boss.down .sv-boss-fill { width: 0 !important; }
+.sv-boss-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(255, 200, 80, 0.9); }
+.sv-boss-hp { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 800 11.5px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+.sv-boss-abilities { display: flex; justify-content: center; gap: 6px; margin-top: 6px; }
+.sv-ab { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); font-size: 12px; white-space: nowrap; }
+.sv-ab-ico { font-size: 13px; line-height: 1; }
+.sv-ab-name { opacity: 0.85; }
+.sv-ab b { font-variant-numeric: tabular-nums; font-weight: 800; color: #fff; }
+.sv-ab.ready { border-color: rgba(255, 200, 80, 0.7); }
+.sv-ab.ready b { color: #ffd65a; }
+.sv-ab.slam.active { background: #e0402e; border-color: #ffb43a; animation: sv-boss-warn 0.35s ease-in-out infinite alternate; }
+.sv-ab.slam.active b { color: #fff; }
+.sv-ab.rage.active { background: rgba(224, 64, 46, 0.85); border-color: #ffb43a; }
+.sv-boss.down .sv-ab { opacity: 0.45; }
+@keyframes sv-boss-rage { from { filter: brightness(1); } to { filter: brightness(1.35); } }
+@keyframes sv-boss-warn { from { transform: scale(1); } to { transform: scale(1.08); } }
+/* While the boss bar is up, the banner and the feed make room under it. */
+#app.sv-boss-on .sv-banner { top: max(30%, 284px); }
+#app.sv-boss-on.survival .feed { top: 272px; }
+.sv-banner.boss .sv-banner-title { color: #c9ff9a; text-shadow: 0 0 18px rgba(125, 255, 74, 0.85), 0 2px 10px rgba(30, 6, 50, 0.8); }
+.sv-banner.boss .sv-banner-note { background: linear-gradient(90deg, rgba(58, 29, 99, 0.9), rgba(40, 16, 70, 0.9)); border: 1px solid rgba(125, 255, 74, 0.6); }
+.sv-banner.rage .sv-banner-title { color: #ffb43a; text-shadow: 0 0 18px rgba(255, 74, 46, 0.9), 0 2px 10px rgba(60, 10, 0, 0.8); }
+#app.paused .sv-boss, #app.survival.esc-open .sv-boss { visibility: hidden; }
+#app.touch-ui .sv-boss { pointer-events: none; } /* no hover hints on a touch screen; a drag across it still turns the camera */
+@media (max-width: 720px) {
+  .sv-boss { top: 118px; padding: 5px 8px 6px; }
+  .sv-boss-head { font-size: 13px; }
+  .sv-boss-bar { height: 13px; margin-top: 4px; }
+  .sv-boss-abilities { gap: 4px; margin-top: 4px; }
+  .sv-ab { padding: 1px 6px; font-size: 11px; }
+  .sv-ab-name { display: none; }
+  #app.sv-boss-on.survival .feed { top: 196px; }
+  #app.sv-boss-on .sv-banner { top: max(30%, 206px); }
+}
+/* A phone held upright: the minimap sits top right under the round bar (72–164 px), so the bar goes below it. */
+@media (orientation: portrait) {
+  #app.touch-ui .sv-boss { top: calc(var(--sat) + 172px); }
+  #app.touch-ui.sv-boss-on.survival .feed { top: calc(var(--sat) + 254px); }
+  #app.touch-ui.sv-boss-on .sv-banner { top: max(30%, calc(var(--sat) + 262px)); }
+}
+@media (max-height: 520px) {
+  /* A short screen (a phone turned sideways): a slimmer bar, out of the way of the action buttons and the King himself. */
+  .sv-boss { width: min(340px, calc(100vw - 24px)); padding: 4px 10px 5px; }
+  .sv-boss-head { font-size: 13px; }
+  .sv-boss-bar { height: 12px; margin-top: 3px; }
+  .sv-boss-abilities { display: none; }
+  /* No room under the bar on a short screen: the banner keeps its usual place and the bar steps aside while it shows. */
+  #app.sv-boss-on .sv-banner { top: 24%; }
+  #app.sv-boss-on:has(.sv-banner:not([hidden])) .sv-boss { visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) { .sv-boss.rage .sv-boss-fill, .sv-ab.slam.active { animation: none; } .sv-boss-fill { transition: none; } }
 
 /* --- Survival between-wave upgrades (Phase 3.19.6): three cards, a timer, the choice; an "chosen for you" note ---------- */
 .up-picker {

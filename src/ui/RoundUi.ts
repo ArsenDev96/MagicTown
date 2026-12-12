@@ -627,7 +627,7 @@ export class RoundUi {
     const key = `${room.code}:${r.id}:${r.endedAt}`;
     let rec = this.records.get(key) ?? null;
     if (!rec && me) {
-      rec = recordRun({ wave: sv.wave, cleared: sv.cleared ?? 0, defeats: me.score, activeMs: sv.activeMs ?? 0 }, key);
+      rec = recordRun({ wave: sv.wave, cleared: sv.cleared ?? 0, defeats: me.score, activeMs: sv.activeMs ?? 0, bosses: sv.bosses?.defeated ?? 0 }, key);
       this.records.set(key, rec);
     }
     const isNew = (f: RecordField) => !!rec && rec.hadBest && rec.improved.includes(f);
@@ -650,6 +650,17 @@ export class RoundUi {
       ...(me ? [tile('💥', 'Your zombies', String(me.score), 'defeats')] : []),
       tile('⏱', 'Time in play', playedClock(sv.activeMs ?? 0), 'activeMs'),
     ];
+    // Boss waves (Phase 3.19.9): once a boss was met, how many fell (of those met) and the quickest.
+    const bosses = sv.bosses;
+    if (bosses && bosses.met > 0) {
+      const t = tile('👑', 'Kings defeated', `${bosses.defeated}/${bosses.met}`, 'bosses');
+      t.classList.add('boss');
+      if (bosses.defeated > 0 && bosses.fastestMs > 0) {
+        const fast = Object.assign(document.createElement('small'), { className: 'rs-sv-fast', textContent: `fastest ${playedClock(bosses.fastestMs)}` });
+        t.querySelector('small')!.after(fast);
+      }
+      tiles.push(t);
+    }
     $('rs-sv-stats').replaceChildren(...tiles);
 
     // The upgrades taken: each once, at the level it reached, in the order first taken.
@@ -693,7 +704,8 @@ export class RoundUi {
     best.hidden = !rec;
     if (rec) {
       const b = rec.best;
-      const line = `Wave ${b.wave} · ${b.cleared} wave${b.cleared === 1 ? '' : 's'} completed · ${b.defeats} zombie${b.defeats === 1 ? '' : 's'} · ${playedClock(b.activeMs)}`;
+      const kings = b.bosses ? ` · ${b.bosses} King${b.bosses === 1 ? '' : 's'}` : '';
+      const line = `Wave ${b.wave} · ${b.cleared} wave${b.cleared === 1 ? '' : 's'} completed · ${b.defeats} zombie${b.defeats === 1 ? '' : 's'}${kings} · ${playedClock(b.activeMs)}`;
       best.classList.toggle('record', rec.hadBest && rec.improved.length > 0);
       best.textContent = !rec.hadBest
         ? `🏅 Your first Survival match on this device: ${line}. Beat it next time!`

@@ -1,4 +1,7 @@
-import { isMilestone, SURVIVAL, type SurvivalResult, type SurvivalState } from '../../shared/survival.ts';
+import { BOSS_NAMES, isMilestone, SURVIVAL, type SurvivalResult, type SurvivalState } from '../../shared/survival.ts';
+
+/** A banner's look: plain, the golden milestone (Phase 3.19.8), or the boss's (Phase 3.19.9: his wave, his rage, his fall). */
+export type BannerStyle = '' | 'milestone' | 'boss' | 'rage';
 
 /** "+15% health · +9% damage · +5% speed" for an endless wave's zombie factors (Phase 3.19.8); '' when they are all 1. */
 export function powerText(power: readonly number[] | undefined): string {
@@ -125,11 +128,17 @@ export class SurvivalHud {
       const extra = [runners ? `${runners} Runner${runners === 1 ? '' : 's'}` : '', tanks ? `${tanks} Tank${tanks === 1 ? '' : 's'}` : ''].filter(Boolean);
       // Phase 3.19.8: an endless wave's stronger zombies ("Stronger horde: +15% health · +9% damage · +5% speed").
       const power = powerText(s.power);
-      this.say(`Wave ${s.wave}`, `Defeat ${s.goal} zombie${s.goal === 1 ? '' : 's'}!${extra.length ? ' · ' + extra.join(' · ') : ''}`, now + 3.2, power ? `Stronger horde: ${power}` : '');
+      if (s.boss) {
+        // A boss wave (Phase 3.19.9): the boss is the news; his horde is smaller.
+        const name = BOSS_NAMES[s.boss.kind] ?? 'boss';
+        const escorts = Math.max(0, s.goal - 1);
+        this.say(`👑 Boss wave ${s.wave}`, `The ${name} ${s.boss.appearance > 1 ? 'returns, stronger' : 'rises'}! · ${escorts} zombie${escorts === 1 ? '' : 's'} with him`, now + 4.5,
+          'Ground Slam: leave the red ring, or jump as it lands', 'boss');
+      } else this.say(`Wave ${s.wave}`, `Defeat ${s.goal} zombie${s.goal === 1 ? '' : 's'}!${extra.length ? ' · ' + extra.join(' · ') : ''}`, now + 3.2, power ? `Stronger horde: ${power}` : '');
     } else if (s.phase === 'intermission' && this.lastPhase !== 'intermission') {
       // A milestone every five waves cleared (Phase 3.19.8): a golden banner.
       const until = now + SURVIVAL.intermissionMs / 1000 + 5;
-      if (isMilestone(s.wave)) this.say(`🏆 ${s.wave} waves survived!`, '', until, 'Milestone reached. The horde keeps growing…', true);
+      if (isMilestone(s.wave)) this.say(`🏆 ${s.wave} waves survived!`, '', until, 'Milestone reached. The horde keeps growing…', 'milestone');
       else this.say(`Wave ${s.wave} cleared!`, '', until);
     } else if (s.phase === 'defeat' && this.lastPhase !== 'defeat') {
       this.say('Game over', `The horde stopped you in wave ${s.wave}.`, now + 8);
@@ -138,12 +147,17 @@ export class SurvivalHud {
     this.lastPhase = s.phase;
   }
 
-  private say(title: string, sub: string, until: number, note = '', milestone = false): void {
+  /** A banner of its own (Phase 3.19.9: the boss's rage and fall) for `seconds`, from `now` (s). */
+  announce(title: string, sub: string, now: number, seconds: number, note = '', style: BannerStyle = ''): void {
+    this.say(title, sub, now + seconds, note, style);
+  }
+
+  private say(title: string, sub: string, until: number, note = '', style: BannerStyle = ''): void {
     this.bannerTitle.textContent = title;
     this.bannerSub.textContent = sub;
     this.bannerNote.textContent = note;
     this.bannerNote.hidden = !note;
-    this.banner.classList.toggle('milestone', milestone);
+    for (const c of ['milestone', 'boss', 'rage'] as const) this.banner.classList.toggle(c, style === c);
     this.bannerUntil = until;
     this.bannerKey = '';
     this.banner.classList.remove('pop');
@@ -231,7 +245,9 @@ export class SurvivalHud {
     const c = r.cleared ?? 0;
     const zombies = `${n} zombie${n === 1 ? '' : 's'} defeated`;
     const waves = `${c} wave${c === 1 ? '' : 's'} survived`;
-    if (r.result === 'defeat') return { title: `Wave ${r.wave} reached`, sub: `The horde stopped you · ${waves} · ${zombies}` };
-    return { title: `Wave ${r.wave} reached`, sub: `The host ended the match · ${waves} · ${zombies}` };
+    const k = r.bosses?.defeated ?? 0;
+    const kings = k > 0 ? ` · ${k} King${k === 1 ? '' : 's'} defeated` : ''; // boss waves (Phase 3.19.9)
+    if (r.result === 'defeat') return { title: `Wave ${r.wave} reached`, sub: `The horde stopped you · ${waves} · ${zombies}${kings}` };
+    return { title: `Wave ${r.wave} reached`, sub: `The host ended the match · ${waves} · ${zombies}${kings}` };
   }
 }

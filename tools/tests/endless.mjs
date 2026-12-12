@@ -20,7 +20,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { io } from 'socket.io-client';
 import {
-  SURVIVAL, ZOMBIE_KINDS, endlessStep, isMilestone, kindIndex, waveKinds, wavePower, withTuning, zombieHealthFor, zombieTypeAt, zombiesForWave,
+  SURVIVAL, ZOMBIE_KINDS, bossEscorts, endlessStep, isBossWave, isMilestone, kindIndex, waveKinds, wavePower, withTuning, zombieHealthFor, zombieTypeAt, zombiesForWave,
 } from '../../shared/survival.ts';
 import { BOT_TUNING, BotState } from '../../shared/bots.ts';
 import { botSpeedFactor } from '../../shared/abilities.ts';
@@ -184,9 +184,9 @@ function director(players, tuning = {}, seed = 5) {
   const d = new SurvivalDirector(host, m, seed * 31, tuning);
   const spawned = [];
   const activate = m.activate.bind(m);
-  m.activate = (n, avoid, clear, specs) => {
+  m.activate = (n, avoid, clear, specs, ids) => {
     const before = new Set(m.bots.filter((b) => b.state !== BotState.Inactive).map((b) => b.id));
-    const r = activate(n, avoid, clear, specs);
+    const r = activate(n, avoid, clear, specs, ids);
     for (const b of m.describe()) if (b.state !== BotState.Inactive && !before.has(b.id)) spawned.push(b);
     return r;
   };
@@ -201,7 +201,7 @@ function clearWave(m, d) {
     const b = m.bots.find((x) => x.state !== BotState.Inactive);
     if (!b) break;
     m.deactivate(b.id);
-    d.zombieDefeated();
+    d.zombieDefeated(b.id);
   }
   return { maxActive, maxQueued };
 }
@@ -216,9 +216,11 @@ function directorRuns() {
     for (let wave = 1; wave <= 60; wave++) {
       if (wave > 1) { spawned.length = 0; d.beginWave(wave); } // wave 1 came with start()
       const st = d.state();
-      const goal = zombiesForWave(wave, players);
-      if (st.goal !== goal || goal > SURVIVAL.maxWaveZombies) sizes = false;
-      if (st.mix.join() !== waveKinds(wave, goal).join()) kinds = false;
+      // Phase 3.19.9: every 10th wave is a boss wave (the King and fewer zombies: tools/tests/boss.mjs checks it in full).
+      const boss = isBossWave(wave);
+      const goal = boss ? bossEscorts(wave, players) + 1 : zombiesForWave(wave, players);
+      if (st.goal !== goal || goal > SURVIVAL.maxWaveZombies || boss !== !!st.boss) sizes = false;
+      if (st.mix.join() !== waveKinds(wave, boss ? goal - 1 : goal).join()) kinds = false;
       const p = wavePower(wave);
       if (wave <= 5 ? st.power !== undefined : st.power?.join() !== [p.health, p.damage, p.speed].join()) power = false;
       const { maxActive, maxQueued } = clearWave(m, d);
@@ -226,13 +228,14 @@ function directorRuns() {
       if (maxQueued > 0 && goal > SURVIVAL.maxActive) queued = true;
       if (d.phase !== 'intermission' || d.cleared !== wave || ends.length) phases = false;
       for (const b of spawned) {
+        if (b.kind >= 3) continue; // the boss (his own numbers)
         const k = ZOMBIE_KINDS[b.kind], t = zombieTypeAt(k, wave);
         if (b.maxHp !== zombieHealthFor(players, SURVIVAL, k, p.health) || !near(b.pursue, t.speed) || b.damage !== t.damage || b.cooldownMs !== Z[k].attackCooldownMs || b.scale !== Z[k].scale) stats = false;
       }
       if (spawned.length !== goal) sizes = false;
       if ([1, 5, 6, 10, 25, 45, 60].includes(wave)) line.push(`w${wave}:${goal}=${st.mix.join('/')}`);
     }
-    check(`${players} player(s): every wave has its size and kinds (scaled for ${players}, at most 80)`, sizes && kinds, line.join(' '));
+    check(`${players} player(s): every wave has its size and kinds (scaled for ${players}, at most 80; a boss wave: the King and fewer)`, sizes && kinds, line.join(' '));
     check(`${players} player(s): each zombie comes with its type's health, damage and speed for that wave; cooldown and size unchanged`, stats);
     check(`${players} player(s): never more than 24 in play; the rest wait in the queue and come as zombies fall`, cap && (players === 1 ? true : queued));
     check(`${players} player(s): every wave cleared leads to an intermission (no victory), counted as completed`, phases);
@@ -246,7 +249,7 @@ function directorRuns() {
     d.start(); d.stop();
     const rows = [];
     let ok = true;
-    for (const wave of [100, 1000, 1e6, 2 ** 31, Number.MAX_SAFE_INTEGER]) {
+    for (const wave of [101, 1001, 1e6 + 1, 2 ** 31, Number.MAX_SAFE_INTEGER]) { // ordinary waves (huge boss waves: boss.mjs)
       spawned.length = 0;
       const t0 = realNow();
       d.beginWave(wave);
@@ -258,7 +261,7 @@ function directorRuns() {
       if (st.goal !== 80 || spawned.length !== 80 || maxActive > 24 || !fin || json.length > 300 || ms > 250 || d.cleared < 1) ok = false;
       rows.push(`${wave}: ${st.goal} zombies, ${json.length} B state, ${ms.toFixed(1)} ms`);
     }
-    check('waves 100 to 2^53−1 with 16 players: 80 zombies (24 in play at most), finite capped stats, a small state, quick to set up', ok, rows.join(' | '));
+    check('waves 101 to 2^53−1 with 16 players: 80 zombies (24 in play at most), finite capped stats, a small state, quick to set up', ok, rows.join(' | '));
     m.dispose();
   }
   {
@@ -449,12 +452,17 @@ async function longRun() {
   const total = UPGRADE_IDS.reduce((a, id) => a + UPGRADE_DEFS[id].maxLevel, 0);
   let sizes = true, powers = true, offersOk = true, picksOk = true, noVictory = true, hpOk = true, queuedOk = false, autoOk = false, noOfferOk = false, refusals = '';
   const cardCounts = [];
+  let bossesMet = 0;
   const lastWave = total + 2; // 23 picks, then waves with nothing left to offer
   for (let w = 1; w <= lastWave; w++) {
     if (!(await inWave(A, w))) { check(`wave ${w} begins`, false, JSON.stringify(A.st)); break; }
     const st = A.st;
     const p = wavePower(w, T);
-    if (st.goal !== zombiesForWave(w, 1, T)) sizes = false;
+    // Waves 10 and 20 are boss waves (Phase 3.19.9): the King and fewer escorts.
+    const bossWave = isBossWave(w, T);
+    if (st.goal !== (bossWave ? bossEscorts(w, 1, T) + 1 : zombiesForWave(w, 1, T)) || bossWave !== !!st.boss) sizes = false;
+    const kingId = st.boss?.id;
+    if (bossWave) bossesMet++;
     if (w <= T.endless.after ? st.power !== undefined : st.power?.join() !== [p.health, p.damage, p.speed].join()) powers = false;
     if (w === 8) queuedOk = st.goal === 4 && st.goal - st.defeated === 4 && st.zombies <= T.maxActive; // 4 to defeat, 2 in play, 2 waiting
     if (w === 2 || w === 5) { // let them come at us for a moment: their chase speed
@@ -471,7 +479,7 @@ async function longRun() {
       check(`wave 7: a swipe takes ${want} (base 1 × ${p.damage}, then Resistance ${upgradeMods(A.up.levels).resistance})`, !!hit && hit[0] - hit[1] === Math.min(hit[0], want), JSON.stringify(hit));
     }
     await fight(A, waveOver(A, w));
-    const maxes = [...new Set(A.zhits.filter((h) => h.wave === w && h.m[3] === A.id()).map((h) => h.m[2]))];
+    const maxes = [...new Set(A.zhits.filter((h) => h.wave === w && h.m[3] === A.id() && h.m[0] !== kingId).map((h) => h.m[2]))];
     const wantHp = zombieHealthFor(1, T, 'normal', p.health);
     if (maxes.length !== 1 || maxes[0] !== wantHp) { hpOk = false; info(`wave ${w}: zombie maximum health ${maxes} (expected ${wantHp})`); }
     if (!(await inBreak(A, w))) { noVictory = false; check(`wave ${w}: an intermission follows`, false, JSON.stringify({ st: A.st, result: A.room.round?.survival })); break; }
@@ -506,9 +514,9 @@ async function longRun() {
     }
   }
   info(`cards per offer: ${cardCounts.join('')}`);
-  check('every wave has its size: 1 zombie in waves 1–2, then +0.5 a wave (2, 2, 3, 3, 4 … 12 in wave 24)', sizes);
+  check('every wave has its size: 1 zombie in waves 1–2, then +0.5 a wave (2, 2, 3, 3, 4 … 12 in wave 24); waves 10 and 20: the King and fewer', sizes && bossesMet === 2, `${bossesMet} boss waves`);
   check('the state names the strength factors from wave 3 (the test\'s endless start) on, capped at ×2 / ×3 / ×1.1', powers);
-  check('each wave\'s zombies have its health: 10, then 15 in wave 3, then 20 (the cap) — measured from the hits', hpOk);
+  check('each wave\'s zombies have its health: 10, then 15 in wave 3, then 20 (the cap) — measured from the hits (the King aside)', hpOk);
   check('wave 8: the zombies left count those still queued (4 left, at most 2 in play)', queuedOk);
   check(`never a victory: wave after wave until wave ${lastWave}`, noVictory && A.st.wave >= lastWave);
   check('every offer had min(3, upgrades left) different cards, none of them maxed; offers shrank to 2 and 1 near the end', offersOk && cardCounts.length === total && cardCounts.includes(2) && cardCounts.includes(1), cardCounts.join(''));

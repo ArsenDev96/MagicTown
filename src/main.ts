@@ -42,10 +42,12 @@ import { PULSE_HEIGHT, SpeciesFx } from './fx/SpeciesFx';
 import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
 import { Multiplayer } from './net/Multiplayer';
 import { BotCrowd } from './net/BotCrowd';
-import { SurvivalHud } from './ui/SurvivalHud';
+import { playedClock, SurvivalHud } from './ui/SurvivalHud';
+import { BossHud } from './ui/BossHud';
+import { BossFx, type BossEvents } from './fx/BossFx';
 import { UpgradePicker } from './ui/UpgradePicker';
 import { NO_MODS, upgradedCooldownMs, upgradedRange, type UpgradeMods } from '../shared/upgrades.ts';
-import { isMilestone } from '../shared/survival.ts';
+import { BOSS_NAMES, isMilestone, SURVIVAL, type BossState, type SurvivalState } from '../shared/survival.ts';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
@@ -558,6 +560,40 @@ async function start(): Promise<void> {
   const bots = new BotCrowd(scene, stubGround);
   // Survival (Phase 3.19.1): the match HUD (Phase 3.19.3: health, zombies left); empty outside a Survival game.
   const survivalHud = new SurvivalHud(app);
+  // Survival's boss waves (Phase 3.19.9): the boss bar, and his slam warning, aura, rise and slam jump in the world.
+  const bossHud = new BossHud(app);
+  const bossFx = new BossFx(scene);
+  bots.liftOf = (id, now) => bossFx.lift(id, now);
+  /** What the boss just did (Phase 3.19.9), played once: bursts where it happened, a sound, and a banner for his rage and his fall. */
+  const bossMoment = (ev: BossEvents, b: BossState, s: SurvivalState, t: number): void => {
+    const name = BOSS_NAMES[b.kind] ?? 'boss';
+    const at = bots.positionOf(b.id);
+    const feet = at ? { x: at.x, y: bots.groundAt(at.x, at.z), z: at.z } : null;
+    if (ev.rise && feet) {
+      speciesFx.bossRise(feet.x, feet.y, feet.z);
+      audio.special('zombie-stomp', false, feet, feet);
+    }
+    if (ev.windup) audio.round('tick'); // the ring is marked: a warning beep
+    if (ev.slam) {
+      const p = { x: ev.slam.x, y: bots.groundAt(ev.slam.x, ev.slam.z), z: ev.slam.z };
+      speciesFx.bossSlam(p.x, p.y, p.z, ev.slam.r);
+      audio.special('zombie-stomp', false, p, p);
+    }
+    if (ev.summon && feet) {
+      speciesFx.bossSummon(feet.x, feet.y, feet.z, SURVIVAL.boss.summon.maxDistance);
+      audio.convert(false, { x: feet.x, y: feet.y + 1, z: feet.z });
+    }
+    if (ev.rage) {
+      if (feet) speciesFx.bossRage(feet.x, feet.y, feet.z);
+      survivalHud.announce(`🔥 The ${name} is enraged!`, 'He is faster, and his slams and summons come sooner', t, 3, '', 'rage');
+      audio.round('warning-10');
+    }
+    if (ev.down) {
+      const left = Math.max(0, s.goal - s.defeated);
+      survivalHud.announce(`👑 The ${name} has fallen!`, `Defeated in ${playedClock(b.ms ?? 0)}`, t, 4.5, left > 0 ? `Finish the wave: ${left} zombie${left === 1 ? '' : 's'} left` : '', 'boss');
+      audio.round('award');
+    }
+  };
   // Survival's between-wave upgrade cards (Phase 3.19.6): the server offers them and decides every pick.
   const upgradePicker = new UpgradePicker(app, (wave, id) => net.pickUpgrade(wave, id));
   /**
@@ -782,6 +818,11 @@ async function start(): Promise<void> {
     onSurvival: (s, prev, init) => {
       const t = performance.now() / 1000;
       survivalHud.set(s, t);
+      // The boss (Phase 3.19.9): his bar, and what he just did (nothing is replayed for a page that arrives mid-fight).
+      const boss = s?.phase === 'wave' ? s.boss ?? null : null;
+      bossHud.set(boss, !!s?.paused, t);
+      const ev = bossFx.set(boss, !!s?.paused, t, init);
+      if (boss && s) bossMoment(ev, boss, s, t);
       if (!s || init) return;
       if (s.phase === 'wave' && s.wave > 0 && s.wave !== prev?.wave) audio.round('go');
       else if (s.phase === 'intermission' && prev?.phase === 'wave') audio.round('victory', isMilestone(s.wave) ? undefined : 'alien'); // a milestone (Phase 3.19.8): the full fanfare
@@ -802,11 +843,14 @@ async function start(): Promise<void> {
       if (mine) survivalHud.pulse('healed'); // the bar glows (the banner already says the wave is cleared)
     },
     // Survival (Phase 3.19.3): a player's attack hit a zombie. It flinches; a defeated one pops in a green burst with stars.
-    onZombieHit: ([id, , , by, , defeated, frost]) => {
+    onZombieHit: ([id, hp, max, by, , defeated, frost]) => {
       const t = performance.now() / 1000;
+      const boss = id === bossHud.id;
+      if (boss) bossHud.hit(id, hp, max); // the boss bar follows every hit (Phase 3.19.9)
       const at = bots.hit(id, defeated === 1, t);
       const mine = by === net.you?.id;
       if (!at) return;
+      if (boss && defeated) speciesFx.bossFall(at.x, at.y, at.z); // his fall: gold and green (the banner comes with the state)
       if (frost === 1) speciesFx.frost(at.x, at.y, at.z); // Frost Touch (Phase 3.19.6): an icy ring where the zombie was slowed
       if (defeated) {
         stars.play(at.x, at.y, at.z, t);
@@ -1555,8 +1599,10 @@ async function start(): Promise<void> {
     flames.follow(localFlame, character, state, dt, true);
     remotes.update(dt, now);
     bots.update(dt, now, camera);
-    // Survival: the match panel and our health bar.
+    // Survival: the match panel and our health bar; a boss wave's boss bar, slam warning and aura (Phase 3.19.9).
     if (net.survival) survivalHud.update(now, game.down, net.hp, net.maxHp, myDefeats());
+    bossHud.update(now);
+    bossFx.update(dt, now, bossHud.id ? bots.positionOf(bossHud.id) : null, (x, z) => bots.groundAt(x, z));
     // Sounds (Phase 3.11): footsteps, jumps, landings, power-ups running out, moving sources,
     // ambience one-shots. Heard from the character, panned as the camera looks.
     if (!audioBroken) {
@@ -1930,6 +1976,8 @@ async function start(): Promise<void> {
       healthPickups: [...collectibles.list.values()].filter((c) => c.kind === 'health').length,
       hud: Array.from(document.querySelectorAll('.sv-panel, .sv-banner, .sv-out, .sv-health')).map((e) => ({ cls: (e as HTMLElement).className.split(' ').find((c) => c.startsWith('sv-')) ?? '', hidden: (e as HTMLElement).hidden, text: (e as HTMLElement).innerText })),
     }),
+    /** Phase 3.19.9: the boss as the page shows him (his bar, the slam warning and aura, the effects played). */
+    boss: () => ({ state: net.survival?.boss ?? null, hud: bossHud.describe(), fx: bossFx.describe(), bursts: speciesFx.describe().played }),
     /** Development and benchmarks: shows a made-up snapshot (a crowd in view) or forgets every bot; the server is not involved. */
     botsApply: (msg: Parameters<typeof bots.apply>[0]) => bots.apply(msg, performance.now() / 1000),
     botsClear: () => bots.clear(),

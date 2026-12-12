@@ -7,6 +7,8 @@
  *   countdown → wave 1 → (every zombie of the wave defeated) → intermission → wave 2 → … endless (Phase 3.19.8)
  *   every player eliminated (health 0) → the match is over.  An eliminated player is out until the next intermission, if a
  *   mate survives. Waves 1–5 are scripted (`waveMix`); every later wave is bigger and its zombies stronger (`endless`).
+ *   Every 10th wave (Phase 3.19.9) is a boss wave: the Zombie King and a smaller horde (`boss`); it is cleared when the King and
+ *   every other zombie of the wave (those he summoned included) are defeated.
  */
 
 /**
@@ -72,6 +74,52 @@ export const SURVIVAL = {
   },
   /** A milestone banner after every this many waves cleared (5, 10, 15, …). */
   milestoneEvery: 5,
+  /**
+   * Boss waves (Phase 3.19.9): every `every`th wave (10, 20, 30, …) brings the Zombie King, with `escortShare` of the zombies the
+   * wave would otherwise have (at least `minEscorts`; their kinds and endless strength as usual). Waves 1–9 are untouched.
+   */
+  boss: {
+    every: 10,
+    escortShare: 0.4,
+    minEscorts: 4,
+    /**
+     * The Zombie King. `health` before any scaling; `speed` his chase speed (m/s, final: no species strength or endless factor on
+     * top); `damage` one landed swipe; `reach` his swipe's reach (centre to centre, m; a zombie's is 1.35); `hitRadius` how much
+     * farther the players' attacks reach him (his big body, m); `introMs` he rises and stands still this long after appearing.
+     */
+    king: { health: 1000, speed: 3.0, damage: 35, attackCooldownMs: 2200, scale: 2, reach: 2.3, hitRadius: 0.75, introMs: 1800 },
+    /**
+     * Each later King (the nth: n - 1 steps) is stronger: health, damage (swipe and slam) and speed × (1 + perAppearance × steps),
+     * never above the max…Factor. Each player beyond the first adds `healthPerExtraPlayer` of his health, at most ×`maxPlayerFactor`.
+     */
+    scaling: {
+      healthPerAppearance: 0.25,
+      maxHealthFactor: 3,
+      damagePerAppearance: 0.1,
+      maxDamageFactor: 2,
+      speedPerAppearance: 0.03,
+      maxSpeedFactor: 1.15,
+      healthPerExtraPlayer: 0.35,
+      maxPlayerFactor: 2,
+    },
+    /**
+     * Ground Slam: when a player in play is within `triggerRange` (m) and the slam is ready, he stops and a ring of `radius` m round
+     * him is marked on the ground; `windupMs` later it lands: every player in play inside it, on the ground (feet at most `jumpClear`
+     * m up: a jump clears it) and not shielded takes `damage` (less Resistance). He stands for `recoverMs` more, then hunts again.
+     * The first slam is ready `firstMs` after he appears, the next `cooldownMs` after the last one landed.
+     */
+    slam: { firstMs: 6000, cooldownMs: 9000, windupMs: 1800, recoverMs: 700, radius: 6, damage: 30, triggerRange: 7, jumpClear: 0.6 },
+    /**
+     * Zombie Summon: every `cooldownMs` (the first `firstMs` after he appears) up to `count` Normal zombies of the wave rise
+     * `minDistance`–`maxDistance` m from him and at least `clearOfPlayers` m from every player; never more than `maxAlive` of his
+     * at once, `maxPerBoss` in all, or more zombies in play than `maxActive`. They belong to the wave: it waits for them too.
+     */
+    summon: { firstMs: 9000, cooldownMs: 15_000, count: 3, maxAlive: 6, maxPerBoss: 24, minDistance: 2.5, maxDistance: 5.5, clearOfPlayers: 4 },
+    /** Rage Mode, once, when his health falls below `threshold` of its maximum: speed × `speedFactor`, ability cooldowns × `cooldownFactor`. */
+    rage: { threshold: 0.3, speedFactor: 1.3, cooldownFactor: 0.7 },
+    /** Frost Touch on the King: this share of the slow is shrugged off (0.5: half as strong, half as long). */
+    frostResist: 0.5,
+  },
   /** The most zombies in play at once (a bigger wave sends replacements as zombies fall), and how many a page draws at once. */
   maxActive: 24,
   targetVisible: 16,
@@ -115,11 +163,58 @@ export const SURVIVAL = {
 
 export type SurvivalTuning = typeof SURVIVAL;
 export type EndlessTuning = SurvivalTuning['endless'];
-/** Overrides of the tuning (development and tests): any key; zombie types per kind and field; `endless` per field. */
-export type SurvivalOverrides = Partial<Omit<SurvivalTuning, 'zombieTypes' | 'endless'>> & {
+export type BossTuning = SurvivalTuning['boss'];
+/** The groups of the boss tuning (each overridden per field). */
+export const BOSS_GROUPS = ['king', 'scaling', 'slam', 'summon', 'rage'] as const;
+export type BossGroup = (typeof BOSS_GROUPS)[number];
+/** Boss overrides: the plain numbers, and each group per field. */
+export type BossOverrides = Partial<Omit<BossTuning, BossGroup>> & { [G in BossGroup]?: Partial<BossTuning[G]> };
+/** Overrides of the tuning (development and tests): any key; zombie types per kind and field; `endless` per field; `boss` per group and field. */
+export type SurvivalOverrides = Partial<Omit<SurvivalTuning, 'zombieTypes' | 'endless' | 'boss'>> & {
   zombieTypes?: Partial<Record<ZombieKind, Partial<ZombieType>>>;
   endless?: Partial<EndlessTuning>;
+  boss?: BossOverrides;
 };
+
+/**
+ * The bosses (Phase 3.19.9). The Zombie King is the first. On the wire a boss is a zombie bot whose kind (BotWire's 8th entry) is
+ * BOSS_WIRE + its index here (3: the King), above the ordinary kinds.
+ */
+export type BossKind = 'king';
+export const BOSS_KINDS: readonly BossKind[] = ['king'];
+export const BOSS_WIRE = 3;
+export const BOSS_NAMES: Record<BossKind, string> = { king: 'Zombie King' };
+/** A bot kind number that is a boss's, and which. */
+export const bossAt = (n: unknown): BossKind | null => (typeof n === 'number' && n >= BOSS_WIRE ? BOSS_KINDS[n - BOSS_WIRE] ?? null : null);
+
+/**
+ * A boss in the match (SurvivalState.boss). Times are what was left when the state was sent (a page counts down from its arrival;
+ * frozen while the match is paused). His health also arrives with every hit (zombie:hit, his id).
+ */
+export interface BossState {
+  /** His bot id, which boss, and which appearance this is (1: the first King, at wave 10). */
+  id: number;
+  kind: BossKind;
+  appearance: number;
+  hp: number;
+  max: number;
+  /** Rage Mode is on (from below 30% health to the end). */
+  rage?: 1;
+  /** A Ground Slam on its way: where it lands, its radius (m), and ms until it lands (the marked ring fills up meanwhile). */
+  slam?: [x: number, z: number, radius: number, leftMs: number];
+  /** ms until his next Ground Slam / Zombie Summon may come (0: ready, waiting for a moment). */
+  slamIn: number;
+  summonIn: number;
+  /** His summoned zombies in play now, and the most at once. */
+  minions: number;
+  maxMinions: number;
+  /** Ground Slams landed and summons made so far (a page plays an effect when one goes up). */
+  slams: number;
+  summons: number;
+  /** He is down (the wave goes on until the rest of it is defeated); `ms`: how long he lasted, from appearing to falling. */
+  down?: 1;
+  ms?: number;
+}
 
 /** Survival is endless (Phase 3.19.8): there is no victory; the match ends in `defeat` when every player is down. */
 export type SurvivalPhase = 'wave' | 'intermission' | 'defeat';
@@ -148,6 +243,8 @@ export interface SurvivalState {
   leftMs: number;
   /** Solo pause (Phase 3.20.1): the match is paused; `leftMs` is frozen (a page shows it without counting down). */
   paused?: boolean;
+  /** A boss wave's boss (Phase 3.19.9), from his appearance to the end of the wave. */
+  boss?: BossState;
 }
 
 /**
@@ -178,6 +275,14 @@ export interface SurvivalResult {
   defeated: number;
   /** Time the match was in play (ms): from wave 1 to the end, a solo pause left out. */
   activeMs: number;
+  /** Bosses (Phase 3.19.9): how many appeared and were defeated, and the quickest defeat (ms from appearing; 0: none yet). */
+  bosses?: BossRecord;
+}
+
+export interface BossRecord {
+  met: number;
+  defeated: number;
+  fastestMs: number;
 }
 
 /**
@@ -202,7 +307,10 @@ export type ZombieHitMessage = [id: number, hp: number, max: number, by: number,
 export function withTuning(over: SurvivalOverrides = {}): SurvivalTuning {
   const types = {} as Record<ZombieKind, ZombieType>;
   for (const k of ZOMBIE_KINDS) types[k] = { ...SURVIVAL.zombieTypes[k], ...(over.zombieTypes?.[k] ?? {}) };
-  const out: SurvivalTuning = { ...SURVIVAL, ...over, zombieTypes: types, endless: { ...SURVIVAL.endless, ...(over.endless ?? {}) } };
+  const ob = over.boss ?? {};
+  const boss = { ...SURVIVAL.boss, ...ob } as BossTuning;
+  for (const g of BOSS_GROUPS) (boss as Record<BossGroup, unknown>)[g] = { ...SURVIVAL.boss[g], ...(ob[g] ?? {}) };
+  const out: SurvivalTuning = { ...SURVIVAL, ...over, zombieTypes: types, endless: { ...SURVIVAL.endless, ...(over.endless ?? {}) }, boss };
   if (over.waveMix && !over.soloZombies) out.soloZombies = over.waveMix.map((m) => m.reduce((a, b) => a + b, 0));
   return out;
 }
@@ -292,4 +400,51 @@ export function zombieTypeAt(kind: ZombieKind, wave: number, t: { zombieTypes: R
 export function isMilestone(wave: number, t: { milestoneEvery: number } = SURVIVAL): boolean {
   const every = Math.floor(num(t.milestoneEvery, 0));
   return every > 0 && wave > 0 && wave % every === 0;
+}
+
+// --- Boss waves (Phase 3.19.9) ------------------------------------------------------------------------------------------
+
+/** Is `wave` a boss wave (every `boss.every`th)? */
+export function isBossWave(wave: number, t: { boss?: BossTuning } = SURVIVAL): boolean {
+  const every = Math.floor(num(t.boss?.every, 0));
+  const w = Math.floor(num(wave, 0));
+  return every > 0 && w > 0 && w % every === 0;
+}
+
+/** Which appearance of the boss a boss wave brings (1 at the first boss wave, 2 at the second, …; 0 for any other wave). */
+export function bossAppearance(wave: number, t: { boss?: BossTuning } = SURVIVAL): number {
+  if (!isBossWave(wave, t)) return 0;
+  return Math.min(1e6, Math.floor(num(wave, 0) / Math.floor(num(t.boss!.every, 1))));
+}
+
+/** The ordinary zombies of a boss wave: `escortShare` of the wave's usual size, at least `minEscorts`, room left for the boss. */
+export function bossEscorts(wave: number, players = 1, t: PopulationTuning & { boss: BossTuning } = SURVIVAL as PopulationTuning & { boss: BossTuning }): number {
+  const full = zombiesForWave(wave, players, t);
+  const share = Math.max(0, Math.min(1, num(t.boss.escortShare, 0)));
+  const n = Math.max(Math.floor(Math.max(0, num(t.boss.minEscorts, 0))), Math.round(full * share));
+  return Math.max(0, Math.min(Math.max(1, t.maxWaveZombies) - 1, n));
+}
+
+/** A boss as he plays: his health (scaled for the appearance and the players), swipe and slam damage, and chase speed. */
+export interface BossStats {
+  health: number;
+  damage: number;
+  slamDamage: number;
+  speed: number;
+}
+
+/** The King of the `appearance`th boss wave, for `players` players (every factor bounded; any input gives sane numbers). */
+export function bossStats(appearance: number, players = 1, t: { boss: BossTuning } = SURVIVAL): BossStats {
+  const b = t.boss, s = b.scaling;
+  const steps = Math.max(0, Math.min(1e6, Math.floor(num(appearance, 1)) - 1));
+  const f = (per: number, max: number) => Math.max(1, Math.min(Math.max(1, num(max, 1)), 1 + Math.max(0, num(per, 0)) * steps));
+  const extra = Math.max(0, Math.min(64, Math.floor(num(players, 1)) - 1));
+  const crowd = Math.max(1, Math.min(Math.max(1, num(s.maxPlayerFactor, 1)), 1 + Math.max(0, num(s.healthPerExtraPlayer, 0)) * extra));
+  const dmg = f(s.damagePerAppearance, s.maxDamageFactor);
+  return {
+    health: Math.max(1, Math.round(Math.max(1, num(b.king.health, 1)) * f(s.healthPerAppearance, s.maxHealthFactor) * crowd)),
+    damage: Math.max(1, Math.round(Math.max(0, num(b.king.damage, 1)) * dmg)),
+    slamDamage: Math.max(1, Math.round(Math.max(0, num(b.slam.damage, 1)) * dmg)),
+    speed: Math.max(0.5, num(b.king.speed, 3) * f(s.speedPerAppearance, s.maxSpeedFactor)),
+  };
 }

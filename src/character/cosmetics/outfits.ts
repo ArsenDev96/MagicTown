@@ -165,9 +165,18 @@ const scarf: AccessoryDef = {
   },
 };
 
-const cape: AccessoryDef = {
+/** A cape's colours: outside, lining, the edging, and its collar's fur and the fur's tips. */
+interface CapeColors {
+  outer: string;
+  lining: string;
+  edge: string;
+  fur: string;
+  tips: string;
+}
+
+const capeOf = (c: CapeColors): AccessoryDef => ({
   build(species) {
-    const RED = '#b01e3c', LINING = '#7d1430', GOLD = '#e9b53a';
+    const RED = c.outer, LINING = c.lining, GOLD = c.edge;
     // Hangs from the shoulders to just above the ground, round the back and sides, open at the front.
     const A = 1.95, TOP = 0.335, BOTTOM = Math.max(-0.215, clothingFit(species).groundRef);
     const at = (u: number, v: number, inset: number, p: Vector3) => {
@@ -187,10 +196,18 @@ const cape: AccessoryDef = {
     collar.rotateY(Math.PI / 2 + arc / 2);
     collar.translate(0, 0.335, 0);
     fluffy(collar, 0.01, 50, 3.1);
-    parts.push(paint(collar, (x, y, z) => (noise3(x * 60, y * 40, z * 60) > 0.72 && y > 0.345 ? '#141218' : '#fbfaf5')));
+    parts.push(paint(collar, (x, y, z) => (noise3(x * 60, y * 40, z * 60) > 0.72 && y > 0.345 ? c.tips : c.fur)));
     return { cloth: merge(parts) };
   },
-};
+});
+
+const cape = capeOf({ outer: '#b01e3c', lining: '#7d1430', edge: '#e9b53a', fur: '#fbfaf5', tips: '#141218' });
+
+/**
+ * The Zombie King's cape (Phase 3.19.9), worn only by Survival's boss (not a player item): dark purple with a glowing green edge
+ * and a collar of grey-violet fur with green tips.
+ */
+const kingCape = capeOf({ outer: '#2e1450', lining: '#170a26', edge: '#7dff4a', fur: '#5a4a6e', tips: '#8dff5a' });
 
 const bandana: AccessoryDef = {
   build() {
@@ -374,6 +391,7 @@ export const CLOTHING = {
   'elf-suit': elfSuit,
   scarf,
   cape,
+  'king-cape': kingCape,
   bandana,
   'bow-tie': bowTie,
 };

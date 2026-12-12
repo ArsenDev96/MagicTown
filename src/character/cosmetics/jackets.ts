@@ -200,6 +200,15 @@ const STYLES: Record<string, JacketStyle> = {
     body: '#7c1420', trim: '#4a0a12', sleeve: '#7c1420', cuff: '#4a0a12', open: [0, 0], metal: '#4a0a12', pockets: 'patch',
     pattern: stitched('#561019', 0.055),
   },
+  // The Zombie King's armour (Phase 3.19.9; Survival's boss only): dark purple plates with glowing green seams, trim and rune.
+  'king-armor': {
+    body: '#3a1d63', trim: '#7dff4a', sleeve: '#2c1450', cuff: '#7dff4a', open: [0, 0], metal: '#9dff6a', shiny: true,
+    pattern: (base) => (x, y, z) => {
+      if (z > 0 && Math.abs(x) < 0.014 && y > 0.05) return '#8dff5a'; // a glowing seam down the front
+      if (z > 0 && Math.abs(Math.abs(x) - (0.29 - y) * 0.55) < 0.011 && y > 0.12 && y < 0.29) return '#8dff5a'; // a V of light on the chest
+      return Math.abs(((y / 0.06) % 1) - 0.5) < 0.07 ? '#1f0d38' : base; // the plates' dark joins
+    },
+  },
 };
 
 const jacket = (id: string): AccessoryDef => ({ build: () => build(STYLES[id]) });
@@ -213,4 +222,5 @@ export const JACKETS = {
   'leather-jacket': jacket('leather-jacket'),
   'runner-hoodie': jacket('runner-hoodie'),
   'tank-coat': jacket('tank-coat'),
+  'king-armor': jacket('king-armor'),
 };

@@ -75,7 +75,9 @@ export class SpeciesFx {
   private time = 0;
   /** The reach (m) the last Energy Pulse was drawn to (tests). */
   lastPulseReach = 0;
-  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost', number> = { pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0 };
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall', number> = {
+    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0,
+  };
 
   constructor(private readonly scene: Object3D) {
     const geos = ringGeometries();
@@ -206,6 +208,75 @@ export class SpeciesFx {
       const speed = 0.8 + Math.random() * 1.6;
       const c = i % 3 === 0 ? WHITE : i % 3 === 1 ? FX_COLORS.stomp : FX_COLORS.stompEdge;
       this.particle(x + Math.cos(a) * 0.3, y + 0.2 + Math.random() * 0.5, z + Math.sin(a) * 0.3, Math.cos(a) * speed, 1.6 + Math.random() * 1.8, Math.sin(a) * speed, 0.5 + Math.random() * 0.3, c, 0.6);
+    }
+  }
+
+  // --- Survival's boss (Phase 3.19.9): the same rings and sparkles, bigger ----------------------
+
+  /** The Zombie King rises at (x, y, z): green rings spread from where he climbs out, columns of light climb, sparks float up. */
+  bossRise(x: number, y: number, z: number): void {
+    this.played.bossRise++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.5, 4.2, 1.1, FX_COLORS.king, 1, 0);
+    this.ring('ground', x, y + 0.08, z, 0, 0.3, 2.6, 0.9, FX_COLORS.kingPurple, 0.9, 0);
+    for (let k = 0; k < 3; k++) this.ring('column', x, y + 0.4 + k * 1.1, z, 0, 0.6, 1.6 - k * 0.3, 0.9 + k * 0.15, k % 2 ? FX_COLORS.kingPurple : FX_COLORS.king, 0.75, 0);
+    for (let i = 0; i < 60; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.4 + Math.random() * 1.6;
+      const c = i % 3 === 0 ? FX_COLORS.kingEdge : i % 3 === 1 ? FX_COLORS.king : FX_COLORS.kingPurple;
+      this.particle(x + Math.cos(a) * r, y + 0.1 + Math.random() * 0.6, z + Math.sin(a) * r, Math.cos(a) * 0.4, 2 + Math.random() * 3, Math.sin(a) * 0.4, 1 + Math.random() * 0.6, c, -0.05);
+    }
+  }
+
+  /** His Ground Slam lands at (x, y, z) with `radius` m: shock rings race out to the edge, clods of light bounce up and fall. */
+  bossSlam(x: number, y: number, z: number, radius: number): void {
+    this.played.bossSlam++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.6, radius, 0.55, FX_COLORS.rageEdge, 1, 0);
+    this.ring('ground', x, y + 0.09, z, 0, 0.4, radius * 0.8, 0.5, FX_COLORS.king, 0.9, 0);
+    this.ring('ground', x, y + 0.12, z, 0, 0.3, radius * 1.05, 0.75, FX_COLORS.kingEdge, 0.55, 0);
+    this.ring('column', x, y + 0.3, z, 0, 0.8, 2.4, 0.35, FX_COLORS.rageEdge, 0.7, 0);
+    for (let i = 0; i < 70; i++) {
+      const a = (i / 70) * Math.PI * 2 + Math.random() * 0.15;
+      const speed = 4 + Math.random() * 5;
+      const c = i % 3 === 0 ? FX_COLORS.rageEdge : i % 3 === 1 ? FX_COLORS.king : FX_COLORS.kingEdge;
+      this.particle(x + Math.cos(a) * 0.8, y + 0.15, z + Math.sin(a) * 0.8, Math.cos(a) * speed, 2.5 + Math.random() * 3.5, Math.sin(a) * speed, 0.6 + Math.random() * 0.35, c, 1);
+    }
+  }
+
+  /** He summons: a purple and green ring round him and sparks swirling up (the risen zombies appear within it). */
+  bossSummon(x: number, y: number, z: number, radius: number): void {
+    this.played.bossSummon++;
+    this.ring('ground', x, y + 0.06, z, 0, radius * 0.4, radius, 0.9, FX_COLORS.kingPurple, 0.95, 0);
+    this.ring('ground', x, y + 0.08, z, 0, radius * 0.3, radius * 0.8, 0.8, FX_COLORS.king, 0.8, 0);
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2, r = radius * (0.45 + Math.random() * 0.55);
+      const c = i % 2 ? FX_COLORS.kingPurple : FX_COLORS.king;
+      this.particle(x + Math.cos(a) * r, y + 0.1, z + Math.sin(a) * r, -Math.sin(a) * 1.2, 1.5 + Math.random() * 2, Math.cos(a) * 1.2, 0.8 + Math.random() * 0.4, c, 0.1);
+    }
+  }
+
+  /** He flies into a rage: red and amber rings burst from him, embers rise. */
+  bossRage(x: number, y: number, z: number): void {
+    this.played.bossRage++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.6, 3.6, 0.7, FX_COLORS.rage, 1, 0);
+    this.ring('column', x, y + 1.2, z, 0, 0.6, 1.8, 0.6, FX_COLORS.rageEdge, 0.8, 0);
+    this.ring('column', x, y + 2.6, z, 0, 0.4, 1.4, 0.7, FX_COLORS.rage, 0.7, 0);
+    for (let i = 0; i < 50; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.3 + Math.random() * 1.2;
+      const c = i % 2 ? FX_COLORS.rage : FX_COLORS.rageEdge;
+      this.particle(x + Math.cos(a) * r, y + 0.5 + Math.random() * 2.5, z + Math.sin(a) * r, Math.cos(a) * 1.5, 1 + Math.random() * 2.5, Math.sin(a) * 1.5, 0.7 + Math.random() * 0.4, c, -0.1);
+    }
+  }
+
+  /** He falls: a wide gold and green ring, columns of light and a shower of gold sparks (playful, nothing graphic). */
+  bossFall(x: number, y: number, z: number): void {
+    this.played.bossFall++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.5, 6, 1.2, FX_COLORS.gold, 1, 0);
+    this.ring('ground', x, y + 0.09, z, 0, 0.4, 4, 1, FX_COLORS.king, 0.9, 0);
+    for (let k = 0; k < 4; k++) this.ring('column', x, y + 0.4 + k * 1.2, z, 0, 0.5, 1.8 - k * 0.25, 1 + k * 0.2, k % 2 ? FX_COLORS.gold : FX_COLORS.kingEdge, 0.8, 0);
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const speed = 1.5 + Math.random() * 3.5;
+      const c = i % 3 === 0 ? WHITE : i % 3 === 1 ? FX_COLORS.gold : FX_COLORS.king;
+      this.particle(x + Math.cos(a) * 0.5, y + 0.8 + Math.random() * 2, z + Math.sin(a) * 0.5, Math.cos(a) * speed, 3 + Math.random() * 4, Math.sin(a) * speed, 0.9 + Math.random() * 0.6, c, 0.7);
     }
   }
 

@@ -67,6 +67,8 @@ export interface BotSpec {
   damage: number;
   cooldownMs: number;
   scale: number;
+  /** Its swipe's reach (centre to centre, m; Phase 3.19.9's boss). Default BOT_TUNING.tagRange. */
+  reach?: number;
 }
 
 interface Bot extends BotView {
@@ -82,6 +84,10 @@ interface Bot extends BotView {
   pursue: number;
   wander: number;
   cooldownMs: number;
+  /** Its swipe's reach (m, centre to centre; 0: BOT_TUNING.tagRange). */
+  reach: number;
+  /** Standing still, no swipes, until then (the bots' clock, ms): a boss rising or slamming (Phase 3.19.9). */
+  holdUntil: number;
   /** Frost Touch (Phase 3.19.6): moves at `slowFactor` of its speed until `slowUntil` (the bots' clock, ms). */
   slowUntil: number;
   slowFactor: number;
@@ -165,6 +171,8 @@ function mulberry32(seed: number): () => number {
 const WANDER_HALF = 85;
 const WAYPOINT = 0.4;
 const TARGETS_MAX = 64;
+/** A bot this big (scale) keeps off the walls (Phase 3.19.9's boss) and appears only where there is plenty of room. */
+const BIG_BODY = 1.6;
 
 /** Scratch shared by every manager (all ticks run to completion on the one thread). */
 const scratchTargets: BotTarget[] = new Array(TARGETS_MAX);
@@ -200,6 +208,11 @@ export class BotManager {
   health = 0;
   /** Time between a bot's landed swipe and its next one (Survival sets its own). */
   attackCooldownMs: number = T.tagCooldownMs;
+  /**
+   * Called at the end of every tick with the bots' clock (Phase 3.19.9: the boss's abilities), never while paused or stopped. An
+   * error in it stops the bots like any other fault in the tick.
+   */
+  afterTick: ((now: number) => void) | null = null;
 
   /**
    * `count` bots, placed away from `avoid`. With `pool`, they are only slots: all Inactive until setPopulation() brings some
@@ -252,16 +265,91 @@ export class BotManager {
    * `avoid` (a replacement for a defeated zombie, or a wave's first ones). The `k`th one to come is like `specs[k]` (Phase 3.19.7
    * zombie types; without one, a bot of the manager's own `health`, speeds and cooldown). Returns how many came.
    */
-  activate(n: number, avoid: { x: number; z: number }[], clear: number, specs?: readonly BotSpec[]): number {
+  activate(n: number, avoid: { x: number; z: number }[], clear: number, specs?: readonly BotSpec[], ids?: number[]): number {
     if (this.disposed) return 0;
     let added = 0;
     for (let k = 0; k < this.bots.length && added < n; k++) {
       if (this.bots[k].state !== BotState.Inactive) continue;
       this.bots[k] = this.spawn(k, avoid, clear, specs?.[added]);
+      ids?.push(this.bots[k].id);
       added++;
     }
     if (added) this.publish(); // the new ones' first position, at once
     return added;
+  }
+
+  /**
+   * A boss's Zombie Summon (Phase 3.19.9): up to `n` slots out of play come into play like `specs`, each on roomy walkable ground
+   * `rMin`–`rMax` m from (x, z), in a clear line from it, and at least `clear` m from every spot in `avoid`. Only where such a spot
+   * is found (so possibly fewer). Their ids go to `ids`. Returns how many came.
+   */
+  activateNear(n: number, x: number, z: number, rMin: number, rMax: number, avoid: { x: number; z: number }[], clear: number, specs: readonly BotSpec[], ids?: number[]): number {
+    if (this.disposed) return 0;
+    let added = 0;
+    for (let k = 0; k < this.bots.length && added < n; k++) {
+      if (this.bots[k].state !== BotState.Inactive) continue;
+      let px = NaN, pz = NaN;
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const a = this.rng() * Math.PI * 2, r = rMin + this.rng() * Math.max(0, rMax - rMin);
+        const cx = x + Math.sin(a) * r, cz = z + Math.cos(a) * r;
+        if (!walkable(cx, cz) || room(cx, cz) < 2 || !lineClear(x, z, cx, cz)) continue;
+        let ok = true;
+        for (const p of avoid) if (Math.hypot(p.x - cx, p.z - cz) < clear) { ok = false; break; }
+        for (let o = 0; ok && o < this.bots.length; o++) if (this.bots[o].state !== BotState.Inactive && Math.hypot(this.bots[o].x - cx, this.bots[o].z - cz) < 1.2) ok = false;
+        if (ok) { px = cx; pz = cz; break; }
+      }
+      if (px !== px) break; // no room round it now: the rest wait for the next summon
+      const b = this.spawn(k, avoid, 0, specs[added] ?? specs[specs.length - 1]);
+      b.x = px; b.z = pz;
+      b.checkX = px; b.checkZ = pz;
+      b.yaw = Math.atan2(px - x, pz - z); // facing away from the boss, as if just risen
+      this.bots[k] = b;
+      ids?.push(b.id);
+      added++;
+    }
+    if (added) this.publish();
+    return added;
+  }
+
+  /** The bots' clock now (ms; it stands still while paused): the boss's ability timers run on it (Phase 3.19.9). */
+  now(): number {
+    return this.clock();
+  }
+
+  /** A bot in play: where it is, its health, kind and speed (null: unknown or out of play). */
+  info(id: number): { x: number; z: number; hp: number; maxHp: number; kind: number; pursue: number; held: boolean } | null {
+    const b = this.bots[id - BOT_ID_BASE];
+    if (!b || b.state === BotState.Inactive) return null;
+    return { x: b.x, z: b.z, hp: b.hp, maxHp: b.maxHp, kind: b.kind, pursue: b.pursue, held: this.clock() < b.holdUntil };
+  }
+
+  /**
+   * Phase 3.19.9: a bot in play stands still for `ms` (rising, winding up a slam): no movement, no swipe (one being wound up is
+   * dropped), facing kept. A longer hold already running is kept. Returns whether the bot is held.
+   */
+  hold(id: number, ms: number): boolean {
+    const b = this.bots[id - BOT_ID_BASE];
+    if (!b || b.state === BotState.Inactive || !(ms > 0)) return false;
+    b.holdUntil = Math.max(b.holdUntil, this.clock() + ms);
+    if (b.state === BotState.Tag) b.state = BotState.Pursue;
+    b.speed = 0;
+    return true;
+  }
+
+  /** Phase 3.19.9: a bot's swipe animation plays on the pages (the swing counter goes up), without a swipe. */
+  gesture(id: number): void {
+    const b = this.bots[id - BOT_ID_BASE];
+    if (b && b.state !== BotState.Inactive) b.swing++;
+  }
+
+  /** Phase 3.19.9 (Rage Mode): a bot's chase and wander speeds × `factor`, and its swipe cooldown × `cooldown`. */
+  boost(id: number, factor: number, cooldown = 1): boolean {
+    const b = this.bots[id - BOT_ID_BASE];
+    if (!b || b.state === BotState.Inactive || !(factor > 0) || !(cooldown > 0)) return false;
+    b.pursue *= factor;
+    b.wander *= factor;
+    if (b.cooldownMs > 0) b.cooldownMs = Math.max(200, b.cooldownMs * cooldown);
+    return true;
   }
 
   /**
@@ -368,6 +456,7 @@ export class BotManager {
     this.disposed = true;
     clearInterval(this.timer);
     this.timer = undefined;
+    this.afterTick = null;
     this.bots.length = 0;
   }
 
@@ -406,10 +495,12 @@ export class BotManager {
   }
 
   /** The bots' positions, states and types (tests). */
-  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: number; swing: number; tags: number; stuck: number; kind: number; hp: number; maxHp: number; pursue: number; wander: number; cooldownMs: number; damage: number; scale: number }[] {
+  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: number; swing: number; tags: number; stuck: number; kind: number; hp: number; maxHp: number; pursue: number; wander: number; cooldownMs: number; damage: number; scale: number; reach: number; held: boolean }[] {
+    const now = this.clock();
     return this.bots.map((b) => ({
       id: b.id, x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, state: b.state, swing: b.swing, tags: b.tags, stuck: b.stuck,
       kind: b.kind, hp: b.hp, maxHp: b.maxHp, pursue: b.pursue, wander: b.wander, cooldownMs: b.cooldownMs, damage: b.damage, scale: b.scale,
+      reach: b.reach || T.tagRange, held: now < b.holdUntil,
     }));
   }
 
@@ -428,7 +519,7 @@ export class BotManager {
         x = r.x + (rng() - 0.5) * 3;
         z = r.z + (rng() - 0.5) * 3;
       }
-      if (!walkable(x, z) || room(x, z) < 2) continue;
+      if (!walkable(x, z) || room(x, z) < (spec && spec.scale >= BIG_BODY && attempt < 160 ? 4 : 2)) continue;
       ok = true;
       for (const a of avoid) if (Math.hypot(a.x - x, a.z - z) < clear) { ok = false; break; }
       if (ok) for (let k = 0; k < this.bots.length; k++) if (k !== index && this.bots[k].state !== BotState.Inactive && Math.hypot(this.bots[k].x - x, this.bots[k].z - z) < 3) { ok = false; break; }
@@ -445,6 +536,7 @@ export class BotManager {
       id: BOT_ID_BASE + index, index, x, z, tags: 0, hp, maxHp: hp,
       kind: spec ? spec.kind : -1, damage: spec ? spec.damage : 0, scale: spec ? spec.scale : 1,
       pursue, wander: spec ? (T.wanderSpeed * pursue) / T.pursueSpeed : this.wanderSpeed, cooldownMs: spec ? spec.cooldownMs : 0,
+      reach: spec?.reach && spec.reach > 0 ? spec.reach : 0, holdUntil: 0,
       state: BotState.Idle, yaw, speed: 0, slowUntil: 0, slowFactor: 1, swing: 0,
       target: null, impactAt: 0, tagReadyAt: 0,
       path: new Float32Array(128), pathLen: 0, pathAt: 0,
@@ -506,8 +598,10 @@ export class BotManager {
       if (b.state !== BotState.Inactive) this.move(b, dt, now);
     }
     this.unhashBots();
-    this.publish();
     targets.fill(undefined as unknown as BotTarget, 0, nt); // the scratch list never keeps a player of a finished world alive
+    this.afterTick?.(now); // the boss's abilities (Phase 3.19.9): what they change goes out in this tick's snapshot
+    if (this.disposed) return;
+    this.publish();
 
     const ms = performance.now() - t0;
     this.stats.ticks++;
@@ -519,6 +613,7 @@ export class BotManager {
   private think(b: Bot, now: number, targets: BotTarget[], nt: number): void {
     // A bot that finds itself somewhere not walkable (never expected) is put back first.
     if (!walkable(b.x, b.z)) { this.relocate(b); return; }
+    if (now < b.holdUntil) return; // held (Phase 3.19.9): it decides nothing until the hold ends
 
     switch (b.state) {
       case BotState.Idle:
@@ -540,7 +635,7 @@ export class BotManager {
         const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
         let live = false;
         for (let k = 0; k < nt; k++) if (targets[k] === v) { live = true; break; }
-        if (live && d <= T.tagSlack && v.info.y <= T.tagHeight) {
+        if (live && d <= (b.reach > 0 ? b.reach + T.tagSlack - T.tagRange : T.tagSlack) && v.info.y <= T.tagHeight) {
           b.tags++;
           this.stats.tags++;
           this.host.tag(b, v);
@@ -567,7 +662,7 @@ export class BotManager {
       const v = this.keepTarget(b, targets, nt);
       if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, b.wander); return; }
       const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
-      if (d <= T.tagRange && now >= b.tagReadyAt && v.info.y <= T.tagHeight) {
+      if (d <= (b.reach || T.tagRange) && now >= b.tagReadyAt && v.info.y <= T.tagHeight) {
         b.state = BotState.Tag;
         b.swing++;
         b.speed = 0;
@@ -737,6 +832,22 @@ export class BotManager {
     }
   }
 
+  /**
+   * A big body (the boss, scale 2: Phase 3.19.9) is wider than the grid's 0.45 m: near a wall it is eased towards open ground (the
+   * way the room around it grows), so it walks the middle of a street instead of brushing the houses. Added to `push`.
+   */
+  private wallPush(b: Bot): void {
+    const here = room(b.x, b.z);
+    if (here >= 3) return;
+    const s = 0.75;
+    const gx = room(b.x + s, b.z) - room(b.x - s, b.z), gz = room(b.x, b.z + s) - room(b.x, b.z - s);
+    const g = Math.hypot(gx, gz);
+    if (g < 0.01) return;
+    const w = (3 - here) / 3;
+    this.push.x += (gx / g) * w;
+    this.push.z += (gz / g) * w;
+  }
+
   private hashBots(): void {
     const bots = this.bots;
     for (let k = 0; k < bots.length; k++) {
@@ -776,7 +887,7 @@ export class BotManager {
         } else if (b.state === BotState.Wander && b.needsPath) { want = 0; break; } // wandering: wait for the path
         heading = Math.atan2(tx - b.x, tz - b.z);
         want = b.state === BotState.Wander ? b.wander : b.pursue;
-        if (b.state === BotState.Pursue && Math.hypot(tx - b.x, tz - b.z) < 0.9) want = 0; // close enough: wait for the swipe
+        if (b.state === BotState.Pursue && Math.hypot(tx - b.x, tz - b.z) < (b.reach > 0 ? Math.max(0.9, b.reach - 0.45) : 0.9)) want = 0; // close enough: wait for the swipe
         break;
       }
       case BotState.Recover:
@@ -787,6 +898,7 @@ export class BotManager {
         want = 0; // idle, tagging
         break;
     }
+    if (now < b.holdUntil) want = 0; // held (Phase 3.19.9)
     if (want > 0 && now < b.slowUntil) want *= b.slowFactor; // Frost Touch (Phase 3.19.6)
 
     // Turn (the swipe's facing is set in think), slow down for sharp turns, ease the speed.
@@ -800,11 +912,12 @@ export class BotManager {
     b.speed += Math.max(-dv * 1.6, Math.min(dv, want - b.speed));
     if (b.speed < 0.02) b.speed = 0;
 
-    // Step, then keep apart from the neighbours.
+    // Step, then keep apart from the neighbours (and a big body, from the walls: Phase 3.19.9).
     this.separation(b);
+    if (b.scale >= BIG_BODY && b.speed > 0) this.wallPush(b);
     let mx = Math.sin(b.yaw) * b.speed * dt, mz = Math.cos(b.yaw) * b.speed * dt;
     const pushLen = Math.hypot(this.push.x, this.push.z);
-    if (pushLen > 0.001 && b.state !== BotState.Tag) {
+    if (pushLen > 0.001 && b.state !== BotState.Tag && now >= b.holdUntil) { // a held boss stands his ground (Phase 3.19.9)
       const k = Math.min(1, pushLen) * T.separationSpeed * dt / pushLen;
       mx += this.push.x * k;
       mz += this.push.z * k;

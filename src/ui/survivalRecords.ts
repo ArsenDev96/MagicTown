@@ -1,7 +1,7 @@
 /**
  * Survival personal bests (Phase 3.19.8), kept on this device only (localStorage): no account, no server, no leaderboard. Each
  * field is its own best over every match this browser saw: the highest wave reached, the most waves completed, the most zombies
- * this player defeated in one match, and the longest time in play. Recording a match only ever raises them, and a match is
+ * this player defeated in one match, the longest time in play, and (Phase 3.19.9) the most bosses defeated in one match. Recording a match only ever raises them, and a match is
  * counted once (its key is kept: a page reloaded into the same results records nothing new).
  */
 
@@ -14,6 +14,8 @@ export interface SurvivalRun {
   defeats: number;
   /** Time in play (ms, a solo pause left out). */
   activeMs: number;
+  /** Bosses defeated (Phase 3.19.9; missing from older records: 0). */
+  bosses?: number;
 }
 
 export interface SurvivalBest extends SurvivalRun {
@@ -24,7 +26,7 @@ export interface SurvivalBest extends SurvivalRun {
 }
 
 export type RecordField = keyof SurvivalRun;
-export const RECORD_FIELDS: readonly RecordField[] = ['wave', 'cleared', 'defeats', 'activeMs'];
+export const RECORD_FIELDS: readonly RecordField[] = ['wave', 'cleared', 'defeats', 'activeMs', 'bosses'];
 
 export interface RecordUpdate {
   /** The bests after this match. */
@@ -56,7 +58,7 @@ export function loadBest(store: Storage | null = storage()): SurvivalBest | null
     if (!raw) return null;
     const o = JSON.parse(raw) as Record<string, unknown>;
     if (!o || typeof o !== 'object') return null;
-    const best: SurvivalBest = { wave: clean(o.wave), cleared: clean(o.cleared), defeats: clean(o.defeats), activeMs: clean(o.activeMs), matches: clean(o.matches) };
+    const best: SurvivalBest = { wave: clean(o.wave), cleared: clean(o.cleared), defeats: clean(o.defeats), activeMs: clean(o.activeMs), bosses: clean(o.bosses), matches: clean(o.matches) };
     if (typeof o.last === 'string' && o.last.length <= 80) best.last = o.last;
     return best.matches > 0 || best.wave > 0 ? best : null;
   } catch {
@@ -68,11 +70,12 @@ export function loadBest(store: Storage | null = storage()): SurvivalBest | null
 export function recordRun(run: SurvivalRun, key: string, store: Storage | null = storage()): RecordUpdate {
   const before = loadBest(store);
   if (before && key && before.last === key) return { best: before, improved: [], hadBest: true }; // already counted
-  const r: SurvivalRun = { wave: clean(run.wave), cleared: clean(run.cleared), defeats: clean(run.defeats), activeMs: clean(run.activeMs) };
+  const r: Required<SurvivalRun> = { wave: clean(run.wave), cleared: clean(run.cleared), defeats: clean(run.defeats), activeMs: clean(run.activeMs), bosses: clean(run.bosses) };
   const best: SurvivalBest = { ...(before ?? { wave: 0, cleared: 0, defeats: 0, activeMs: 0 }), matches: Math.min(MAX, (before?.matches ?? 0) + 1), last: key.slice(0, 80) };
+  best.bosses = clean(best.bosses);
   const improved: RecordField[] = [];
   for (const f of RECORD_FIELDS) {
-    if (r[f] > best[f]) {
+    if (r[f] > (best[f] ?? 0)) {
       best[f] = r[f];
       if (r[f] > 0) improved.push(f);
     }

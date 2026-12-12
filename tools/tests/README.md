@@ -783,3 +783,30 @@ rematch, two players in step with a reconnect. Its endless tuning starts after w
 Survival has no victory any more: `survival.mjs`, `upgrades.mjs`, `zombie-types.mjs` and `survival-ui.mjs` now check that wave 6
 (or 5) follows and end the match themselves (the host's `round:end`, or by going down). The `waves` tuning key is gone (ignored).
 `survival-ui.mjs` also shows the HUD banner behind headless Chrome's always-open pause menu (hidden there since 763963e).
+
+## Phase 3.19.9 — Boss waves
+
+```
+node --disable-warning=ExperimentalWarning tools/tests/boss.mjs --no-server    # rules and headless simulations only (about 1 min)
+PORT=3368 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
+SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":2,"king":{"health":300,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":3500,"cooldownMs":4000,"count":2,"maxAlive":3,"maxPerBoss":5}},"upgradeCards":9}' \
+node server/index.ts
+node --disable-warning=ExperimentalWarning tools/tests/boss.mjs http://localhost:3368/      # plus over the wire
+PORT=3369 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":2}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":4,"introMs":1500},"slam":{"firstMs":3000,"cooldownMs":5000,"windupMs":1800,"damage":4},"summon":{"firstMs":4000,"cooldownMs":6000,"count":1,"maxAlive":2,"maxPerBoss":3}}}' \
+node server/index.ts
+node tools/tests/boss-ui.mjs http://localhost:3369/ [--shots DIR] [--qualities auto,low] [--looks-only | --phone-only | --skip-looks]   # after npm run build
+```
+
+`boss.mjs`: the King's numbers, caps and boss waves at any wave number, the bar's texts and the bests; headless (the bots on a
+simulated clock, as in `zombie-types.mjs`): wave 10's King and escorts, his rise, the slam's warning (1.8 s standing still), ring and a
+jump, the solo pause freezing his timers, his summons (placement, the 6-alive and 24-per-King limits, one and four players
+with 24 in play), rage, later Kings and huge waves, the slam of a fallen King, and his and a Tank's routes across the town. Over the
+wire (his tuning makes every second wave a boss wave): a solo boss wave, slam, pause, summons, Frost, rage, his fall, the next King,
+the results, the rematch, and two players in step. `boss-ui.mjs`: his look at 10, 22 and 50 m for each preset (crown, cape, armour;
+no change at the near/far switch; ×2 a zombie's height); a real fight (banner, bar, chips, the slam's red ring, rage, fall,
+"Zombie King II", results tile); a resized desktop page and a touch phone (portrait and landscape) checked for overlaps with the
+panel, minimap, health and controls.
+
+`endless.mjs` expects the King in waves 10 and 20 of its long match (fewer zombies, his own health); its rules part already knew.
+`survival-nav.mjs`'s "traffic stays small" (under 8 kB/s) is borderline on this machine: 7.9–8.1 kB/s at 386b6b7 too.

@@ -71,7 +71,18 @@ const cowboyHat: AccessoryDef = {
   },
 };
 
-const crown: AccessoryDef = {
+/** A crown's colours: the ring outside and inside, its rim, the balls on the points, and the six jewels (the first at the front). */
+interface CrownColors {
+  outer: string;
+  inner: string;
+  rim: string;
+  balls: string;
+  jewels: readonly string[];
+}
+
+const GOLD_CROWN: CrownColors = { outer: '#f7c232', inner: '#d9a11f', rim: '#e8ae1f', balls: '#ffe27a', jewels: ['#e0233b', '#2f6fe0', '#25a55a', '#e0233b', '#25a55a', '#2f6fe0'] };
+
+const crownOf = (c: CrownColors): AccessoryDef => ({
   build() {
     // A gold ring with six points; the leaf grows up through the middle.
     const R = 0.208, base = 0.638, low = 0.07, peak = 0.19;
@@ -99,16 +110,16 @@ const crown: AccessoryDef = {
     const rim = new TorusGeometry(R + 0.002, 0.016, 6, 28);
     rim.rotateX(Math.PI / 2);
     rim.translate(0, base + 0.01, 0);
-    const parts = [paint(outer, '#f7c232'), paint(inner, '#d9a11f'), paint(rim, '#e8ae1f')];
+    const parts = [paint(outer, c.outer), paint(inner, c.inner), paint(rim, c.rim)];
     // Balls on the six points.
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * Math.PI * 2;
       const b = new SphereGeometry(0.019, 8, 6);
       b.translate(Math.sin(a) * R * 0.99, base + peak + 0.012, Math.cos(a) * R * 0.99);
-      parts.push(paint(b, '#ffe27a'));
+      parts.push(paint(b, c.balls));
     }
     // Jewels on the band: ruby at the front, sapphires and emeralds around.
-    const jewels = ['#e0233b', '#2f6fe0', '#25a55a', '#e0233b', '#25a55a', '#2f6fe0'];
+    const jewels = c.jewels;
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * Math.PI * 2;
       const j = new SphereGeometry(k === 0 ? 0.03 : 0.022, 10, 8);
@@ -119,7 +130,15 @@ const crown: AccessoryDef = {
     }
     return { shiny: merge(parts) };
   },
-};
+});
+
+const crown = crownOf(GOLD_CROWN);
+
+/**
+ * The Zombie King's crown (Phase 3.19.9), worn only by Survival's boss: not in the shared cosmetics registry, so never offered to (or
+ * accepted from) a player. Old dark gold, with glowing green stones on its points and band.
+ */
+const kingCrown = crownOf({ outer: '#b8861c', inner: '#5a3a0c', rim: '#8a6414', balls: '#a8ff6a', jewels: ['#6dff3a', '#4fe02c', '#6dff3a', '#4fe02c', '#6dff3a', '#4fe02c'] });
 
 const beanie: AccessoryDef = {
   coversHair: true,
@@ -275,6 +294,7 @@ export const HATS = {
   cap,
   'cowboy-hat': cowboyHat,
   crown,
+  'king-crown': kingCrown,
   beanie,
   'top-hat': topHat,
   'santa-hat': santaHat,

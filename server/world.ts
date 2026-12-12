@@ -76,7 +76,7 @@ import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 import { BOT_TUNING } from '../shared/bots.ts';
-import { withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
+import { BOSS_WIRE, withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import {
   NO_MODS, damageTaken, levelOf, parsePick, rollOffer, upgradeMods, upgradedDamage, upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
   UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradePick, type UpgradeState,
@@ -458,7 +458,29 @@ export class GameWorld {
       tick: () => this.regenerate(),
       send: (state) => { if (!this.disposed) this.emit('survival:state', state); },
       end: (result) => { if (!this.disposed) this.survivalEnd?.(result); },
+      slam: (x, z, radius, damage, bossId) => this.bossSlam(x, z, radius, damage, bossId),
     };
+  }
+
+  /**
+   * A boss's Ground Slam lands (Phase 3.19.9): every player in play within `radius` m of (x, z), with their feet on the ground (at
+   * most `jumpClear` m up: a jump, a bench or a roof clears it) and not shielded or protected, takes `damage` less Resistance. It
+   * comes on top of any swipe (a slam is not stopped by a swipe's moment of immunity), then gives that moment itself. Returns how
+   * many were hit.
+   */
+  private bossSlam(x: number, z: number, radius: number, damage: number, bossId: number): number {
+    if (!this.sv || !this.play || this.pausedAt) return 0;
+    const now = this.now();
+    const clear = this.sv.boss.slam.jumpClear;
+    let hits = 0;
+    for (const rec of [...this.players.values()]) {
+      const i = rec.info;
+      if (rec.hp <= 0 || !taggable(rec, now) || i.y > clear || Math.hypot(i.x - x, i.z - z) > radius) continue;
+      hits++;
+      this.injure(rec, damage, bossId, 0, now);
+    }
+    if (hits) this.log(`boss #${bossId}'s slam hit ${hits}`);
+    return hits;
   }
 
   /**
@@ -616,12 +638,17 @@ export class GameWorld {
   private hurt(rec: PlayerRecord, bot: BotView, now: number): void {
     const sv = this.sv!;
     if (now < rec.hurtUntil || rec.hp <= 0) return;
+    this.injure(rec, bot.damage > 0 ? bot.damage : sv.zombieTypes.normal.damage, bot.id, bot.tags, now);
+  }
+
+  /** Survival: `rec` takes `dmg` (less Resistance) from bot `by`, then a moment of immunity; at 0 they are out until the intermission. */
+  private injure(rec: PlayerRecord, dmg: number, by: number, byTags: number, now: number): void {
+    const sv = this.sv!;
     rec.hurtUntil = now + sv.hurtImmunityMs;
-    const dmg = bot.damage > 0 ? bot.damage : sv.zombieTypes.normal.damage;
-    this.setHealth(rec, Math.max(0, rec.hp - damageTaken(dmg, rec.build.mods)), 'hit', bot.id);
+    this.setHealth(rec, Math.max(0, rec.hp - damageTaken(dmg, rec.build.mods)), 'hit', by);
     if (rec.hp > 0) return;
-    this.takeOut(rec, bot.id, bot.tags, now, sv.eliminatedHoldMs, 0);
-    this.log(`bot #${bot.id} eliminated ${rec.info.name}`);
+    this.takeOut(rec, by, byTags, now, sv.eliminatedHoldMs, 0);
+    this.log(`bot #${by} eliminated ${rec.info.name}`);
     this.director?.changed();
   }
 
@@ -635,8 +662,9 @@ export class GameWorld {
     const r = this.bots.damage(id, upgradedDamage(base, mods)); // Power Surge (Phase 3.19.6)
     if (!r) return;
     if (r.defeated) rec.info.ko++;
-    // Frost Touch (Phase 3.19.6): a zombie that survives the hit is slowed for a moment.
-    const frost = !r.defeated && mods.frostMs > 0 && this.bots.slow(id, mods.frostFactor, mods.frostMs);
+    // Frost Touch (Phase 3.19.6): a zombie that survives the hit is slowed for a moment; a boss shrugs part of it off (Phase 3.19.9).
+    const resist = (this.bots.info(id)?.kind ?? 0) >= BOSS_WIRE ? Math.max(0, Math.min(0.95, this.sv!.boss.frostResist)) : 0;
+    const frost = !r.defeated && mods.frostMs > 0 && this.bots.slow(id, 1 - (1 - mods.frostFactor) * (1 - resist), mods.frostMs * (1 - resist));
     const msg: ZombieHitMessage = [id, r.hp, r.max, rec.info.id, rec.info.ko, r.defeated ? 1 : 0];
     if (frost) msg.push(1);
     this.emit('zombie:hit', msg);
@@ -647,7 +675,7 @@ export class GameWorld {
     if (mods.healPerDefeat > 0 && this.live(rec) && rec.respawnAt === 0 && rec.hp > 0 && rec.hp < max) {
       this.setHealth(rec, Math.min(max, rec.hp + mods.healPerDefeat), 'regen', 0);
     }
-    this.director.zombieDefeated();
+    this.director.zombieDefeated(id);
   }
 
   /**
@@ -662,11 +690,13 @@ export class GameWorld {
     const minDot = Math.cos(halfAngle);
     let best: number | null = null;
     let bestD = range;
+    const bossPad = this.sv?.boss.king.hitRadius ?? 0;
     this.bots.forEachActive((b) => {
       const dx = b.x - a.x, dz = b.z - a.z;
-      const d = Math.hypot(dx, dz);
+      const centre = Math.hypot(dx, dz);
+      const d = b.kind >= BOSS_WIRE ? Math.max(0, centre - bossPad) : centre; // a boss's big body is reached sooner (Phase 3.19.9)
       if (d > bestD) return;
-      if (d > 0.3 && (dx * fx + dz * fz) / d < minDot) return; // behind or beside
+      if (centre > 0.3 && d > 0.3 && (dx * fx + dz * fz) / centre < minDot) return; // behind or beside
       best = b.id;
       bestD = d;
     });

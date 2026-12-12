@@ -35,6 +35,13 @@ export const FX_COLORS = {
   /** Survival's Frost Touch upgrade (Phase 3.19.6): icy blue. */
   frost: new Color('#8fd8ff'),
   frostEdge: new Color('#e6f7ff'),
+  /** Survival's Zombie King (Phase 3.19.9): his glowing green, his purple, his rage, and the gold of his fall. */
+  king: new Color('#7dff4a'),
+  kingEdge: new Color('#d4ffb0'),
+  kingPurple: new Color('#9a5cff'),
+  rage: new Color('#ff4a2e'),
+  rageEdge: new Color('#ffb43a'),
+  gold: new Color('#ffd65a'),
 } as const;
 
 let orbParts: { core: SphereGeometry; halo: SphereGeometry; coreMat: MeshBasicMaterial; haloMat: MeshBasicMaterial } | null = null;
