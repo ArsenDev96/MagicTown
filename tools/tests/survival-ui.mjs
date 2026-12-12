@@ -64,17 +64,20 @@ try {
   await page.click('.lb-card[data-mode="survival"] .lb-card-btn');
   await page.waitForSelector('#lb-create-go', { state: 'visible' });
   const form = await page.evaluate(() => ({ duration: document.getElementById('lb-create-duration')?.checkVisibility(), desc: document.querySelector('#lb-create-mode .lb-card-desc')?.textContent ?? '' }));
-  check('the create form describes zombie combat and offers no round length', /Defeat every zombie/.test(form.desc) && !/energy cell/i.test(form.desc) && form.duration === false, JSON.stringify(form));
+  check('the create form describes the endless horde and offers no round length', /endless horde/.test(form.desc) && !/energy cell/i.test(form.desc) && form.duration === false, JSON.stringify(form));
   await page.click('#lb-create-go');
   check('a Survival room opens', await waitL(page, () => window.koreez.lobby().screen === 'room' && window.koreez.lobby().room.mode === 'survival'));
   await page.click('#lb-ready');
   await waitL(page, () => window.koreez.lobby().start.enabled, null, 8000);
   await page.click('#lb-start');
   check('the page enters the round', await waitL(page, () => window.koreez.lobby().playing, null, 40000));
+  // Headless Chrome has no pointer lock, so the pause menu stays open, and since 763963e the HUD's banner steps behind it:
+  // shown here as a playing player sees it.
+  await page.addStyleTag({ content: '#app.survival.esc-open .sv-banner { visibility: visible !important; }' });
   check('wave 1: three zombies to defeat, two in play (the test cap)', await waitL(page, () => { const s = window.koreez.survival(); return s.state?.wave === 1 && s.state.goal === 3 && s.zombiesTotal === 2; }, null, 40000), JSON.stringify(await SV().then((s) => ({ w: s.state?.wave, g: s.state?.goal, z: s.zombiesTotal }))));
   await page.waitForTimeout(600);
   const panel = await hudOf('sv-panel');
-  check('the panel shows the wave, zombies left, players standing and our defeats', !!panel && !panel.hidden && /Wave 1 \/ 5/.test(panel.text) && /🧟\s*3/.test(panel.text) && /1\/1/.test(panel.text) && /💥\s*0/.test(panel.text), JSON.stringify(panel));
+  check('the panel shows the wave, zombies left, players standing and our defeats', !!panel && !panel.hidden && /Wave 1\b/.test(panel.text) && !/\//.test(panel.text.split('\n')[0]) && /🧟\s*3/.test(panel.text) && /1\/1/.test(panel.text) && /💥\s*0/.test(panel.text), JSON.stringify(panel));
   const health = await hudOf('sv-health');
   check('the health bar shows full health', !!health && !health.hidden && /100 \/ 100/.test(health.text), JSON.stringify(health));
   check('the wave banner names the goal', (await SV()).hud.some((h) => h.cls === 'sv-banner' && !h.hidden && /Wave 1/.test(h.text) && /Defeat 3 zombies/.test(h.text)));
@@ -105,11 +108,18 @@ try {
     }
   }
   console.log(`INFO  ${swings} attacks over the match; health ${(await SV()).hp}`);
-  check('the match ends in victory', await waitL(page, () => document.getElementById('rs-title')?.textContent === 'Victory!', null, 20000));
+  // Endless (Phase 3.19.8): wave 6 follows; standing among its zombies ends the match.
+  check('no victory: wave 6 begins (endless)', await waitL(page, () => window.koreez.survival().state?.wave === 6 && window.koreez.survival().state.phase === 'wave', null, 20000));
+  const until = Date.now() + 60000;
+  while (Date.now() < until && !(await page.evaluate(() => window.koreez.round().results))) {
+    const z = (await page.evaluate(() => window.koreez.bots()))[0];
+    if (z) await page.evaluate(([x, zz]) => window.koreez.teleport(x + 0.6, zz, 0), [z.targetX, z.targetZ]);
+    await page.waitForTimeout(250);
+  }
   await page.waitForTimeout(800);
   const res = await page.evaluate(() => ({ title: document.getElementById('rs-title')?.textContent, sub: document.getElementById('rs-sub')?.textContent, you: document.getElementById('rs-you')?.textContent, meta: document.getElementById('rs-meta')?.textContent }));
-  check('the results say Victory with the waves and the zombies defeated', res.title === 'Victory!' && /5 waves/.test(res.sub ?? '') && /12 zombies defeated/.test(res.sub ?? '') && /wave 5 of 5/.test(res.meta ?? '') && /You defeated 12 zombies/.test(res.you ?? ''), JSON.stringify(res));
-  await shot(page, 'survival-victory');
+  check('the results: wave 6 reached, 5 waves survived, the zombies defeated', res.title === 'Wave 6 reached' && /5 waves survived/.test(res.sub ?? '') && /12 zombies defeated/.test(res.sub ?? '') && /wave 6 reached/.test(res.meta ?? '') && /You defeated 12 zombies/.test(res.you ?? ''), JSON.stringify(res));
+  await shot(page, 'survival-results');
   check('no page or console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (err) {
   failed++;

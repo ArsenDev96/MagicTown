@@ -45,6 +45,7 @@ import { BotCrowd } from './net/BotCrowd';
 import { SurvivalHud } from './ui/SurvivalHud';
 import { UpgradePicker } from './ui/UpgradePicker';
 import { NO_MODS, upgradedCooldownMs, upgradedRange, type UpgradeMods } from '../shared/upgrades.ts';
+import { isMilestone } from '../shared/survival.ts';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
@@ -783,7 +784,7 @@ async function start(): Promise<void> {
       survivalHud.set(s, t);
       if (!s || init) return;
       if (s.phase === 'wave' && s.wave > 0 && s.wave !== prev?.wave) audio.round('go');
-      else if (s.phase === 'intermission' && prev?.phase === 'wave') audio.round('victory', 'alien');
+      else if (s.phase === 'intermission' && prev?.phase === 'wave') audio.round('victory', isMilestone(s.wave) ? undefined : 'alien'); // a milestone (Phase 3.19.8): the full fanfare
       else if (s.phase === 'defeat' && prev?.phase !== 'defeat') audio.round('end');
     },
     // Survival (Phase 3.19.3): health. A hit flashes red and thumps; a recovery (intermission, Full Health, returning) glows green.
@@ -2023,6 +2024,8 @@ async function start(): Promise<void> {
       pulseRange: upgradedRange(primaryRange('energy-pulse', teamNow()), net.mods), lastPulseReach: speciesFx.lastPulseReach, frostFx: speciesFx.played.frost,
       hp: net.hp, maxHp: net.maxHp,
     }),
+    /** Tests (Phase 3.19.8): shows an upgrade state as if the server sent it (a short offer late in an endless match); the server is not involved. */
+    upgradesShow: (u: Parameters<typeof upgradePicker.set>[0]) => upgradePicker.set(u, null),
     /** Appearance (Phase 3.8): applied, selected on the customization screen, and its preview. */
     look: () => ({ applied: character.appearance, selected: welcome.selected, accessoryTop: character.accessoryTop, preview: welcome.preview.describe() }),
     selectLook: (l: Look) => welcome.setLook(l),

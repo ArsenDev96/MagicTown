@@ -12,7 +12,8 @@
 //
 // Covers: health synchronisation, zombie damage (amount, immunity, per-zombie cooldown, no one-hit elimination), zombie health
 // and defeat (once each, scored once), replacements under the active cap, wave progression, solo and cooperative play,
-// elimination, the return at the intermission (and the survivors' recovery), victory, defeat, the Full Health pickup (restores,
+// elimination, the return at the intermission (and the survivors' recovery), endless waves (Phase 3.19.8: no victory after wave
+// 5; tools/tests/endless.mjs covers the endless rules), defeat, the Full Health pickup (restores,
 // refused at full health and when eliminated, never duplicated, respawns, Survival only), reconnecting, rematch cleanup.
 import { io } from 'socket.io-client';
 import { SURVIVAL, withTuning, zombieHealthFor, zombiesForWave } from '../../shared/survival.ts';
@@ -142,7 +143,7 @@ try {
   check('Survival is a selectable mode and a lone player starts it without development settings', m1.made.ok && m1.started.ok && m1.active, JSON.stringify({ made: m1.made.code, started: m1.started.code }));
   check('three modes only, Survival among them', solo.room?.mode === 'survival');
   check('balance: 100 HP, 15 damage, 1.5 s zombie cooldown, 0.8 s immunity, 60 HP zombies, 25 per attack, +30 between waves', SURVIVAL.playerHealth === 100 && SURVIVAL.zombieTypes.normal.damage === 15 && SURVIVAL.zombieTypes.normal.attackCooldownMs === 1500 && SURVIVAL.hurtImmunityMs === 800 && SURVIVAL.zombieTypes.normal.health === 60 && SURVIVAL.primaryDamage === 25 && SURVIVAL.intermissionHeal === 30);
-  check('solo waves 6, 9, 12, 15, 18; five waves; 10 s intermission; at most 24 zombies at once', [1, 2, 3, 4, 5].map((w) => zombiesForWave(w, 1)).join() === '6,9,12,15,18' && SURVIVAL.waves === 5 && SURVIVAL.intermissionMs === 10_000 && SURVIVAL.maxActive === 24);
+  check('solo waves 6, 9, 12, 15, 18, then endless (21, …); 10 s intermission; at most 24 zombies at once', [1, 2, 3, 4, 5, 6].map((w) => zombiesForWave(w, 1)).join() === '6,9,12,15,18,21' && !('waves' in SURVIVAL) && SURVIVAL.intermissionMs === 10_000 && SURVIVAL.maxActive === 24);
   check('more players, more zombies (two players face 1.5×) and tougher ones', zombiesForWave(1, 2) === 9 && zombiesForWave(5, 4) === 45 && zombieHealthFor(4) === 78 && zombieHealthFor(1) === 60);
   check('Full Health: at most two, back after 25–40 s', SURVIVAL.healthPickups === 2 && SURVIVAL.healthRespawnMinMs === 25_000 && SURVIVAL.healthRespawnMaxMs === 40_000);
   check('world:init carries the match state and our full health', !!solo.init?.survival && solo.init.you.hp === T.playerHealth, String(solo.init?.you.hp));
@@ -159,10 +160,10 @@ try {
     check('the development bot endpoint is still absent', dev !== 200, `HTTP ${dev}`);
   } else {
     // --- a whole solo match ---------------------------------------------------------------------------------------
-    head('solo match: zombie combat through all five waves');
+    head('solo match: zombie combat through the first five waves, then on (endless)');
     solo.at(0, 0.12, 0);
     const seen = [];
-    for (let w = 1; w <= T.waves; w++) {
+    for (let w = 1; w <= 5; w++) {
       const okWave = await waitFor(() => solo.st.wave === w && solo.st.phase === 'wave', 9000);
       seen.push({ w, goal: solo.st.goal });
       if (!okWave) break;
@@ -170,7 +171,7 @@ try {
       if (solo.st.phase === 'defeat') break;
     }
     const sum = [1, 2, 3, 4, 5].reduce((a, w) => a + zombiesForWave(w, 1, T), 0);
-    check('five waves were played in order, each with its zombie count', seen.length === T.waves && seen.every((s, i) => s.w === i + 1 && s.goal === zombiesForWave(s.w, 1, T)), JSON.stringify(seen));
+    check('five waves were played in order, each with its zombie count', seen.length === 5 && seen.every((s, i) => s.w === i + 1 && s.goal === zombiesForWave(s.w, 1, T)), JSON.stringify(seen));
     const first = solo.zhits.find((h) => h[5] === 0);
     check('a hit takes the attack\'s damage from the zombie\'s health', !!first && first[2] === T.zombieTypes.normal.health && first[1] === T.zombieTypes.normal.health - T.primaryDamage, JSON.stringify(first));
     const kills = solo.zhits.filter((h) => h[5] === 1);
@@ -178,10 +179,13 @@ try {
     check('a defeated zombie had no health left, and the defeats were credited in order', kills.every((h) => h[1] === 0) && kills.every((h, i) => h[4] === i + 1), JSON.stringify(kills.slice(0, 3)));
     check('a wave never counted more defeats than it had zombies', solo.states.every((s) => s.defeated <= s.goal));
     check('never more zombies in play than the cap (replacements came as zombies fell)', solo.maxActiveSeen <= T.maxActive && solo.states.some((s) => s.phase === 'wave' && s.goal > T.maxActive && s.defeated >= 1 && s.zombies >= 1), `max ${solo.maxActiveSeen}`);
-    check('the match ends in victory', await waitFor(() => solo.st.phase === 'victory' || solo.room.round?.survival?.result === 'victory', 8000), solo.st.phase);
-    check('results: victory, all waves, the zombies defeated', (await solo.state('results', 6000)) && solo.room.round?.survival?.result === 'victory' && solo.room.round.survival.wave === T.waves && solo.room.round.survival.defeated === sum, JSON.stringify(solo.room.round?.survival));
+    check('no victory after wave 5: wave 6 begins, bigger (endless)', await waitFor(() => solo.st.wave === 6 && solo.st.phase === 'wave', 9000) && solo.st.goal === zombiesForWave(6, 1, T) && !solo.room.round?.survival, JSON.stringify(solo.st));
+    await solo.req('round:end');
+    check('results (the host ended it): wave 6 reached, 5 completed, the zombies defeated', (await solo.state('results', 6000)) && solo.room.round?.survival?.result === 'ended' && solo.room.round.survival.wave === 6 && solo.room.round.survival.cleared === 5 && solo.room.round.survival.defeated === sum, JSON.stringify(solo.room.round?.survival));
     check('the standings carry the zombies the player defeated', solo.room.round?.standings?.[0]?.score === sum, String(solo.room.round?.standings?.[0]?.score));
-    check('no zombie is left in play after the match', await waitFor(() => solo.bots.size === 0, 3000), `${solo.bots.size} left`);
+    const nEnd = solo.st.n;
+    await sleep(1500);
+    check('the match stopped with the results: no new wave, no new state', solo.st.n === nEnd && solo.st.wave === 6, JSON.stringify(solo.st));
     check('intermissions were announced between waves', solo.states.some((s) => s.phase === 'intermission' && s.leftMs > 0));
     const myHits = hitsOf(solo, solo.id());
     console.log(`INFO  the solo player took ${myHits.length} hit(s) during the match`);

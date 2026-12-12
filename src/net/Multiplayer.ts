@@ -3,8 +3,8 @@ import { RESPAWN_POINTS } from '../../shared/respawn-points';
 import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import type { BotsMessage } from '../../shared/bots.ts';
-import type { HealthMessage, PausedMessage, SurvivalState, ZombieHitMessage } from '../../shared/survival.ts';
-import { NO_MODS, upgradeMods, type PickReply, type UpgradeId, type UpgradeMods, type UpgradeState } from '../../shared/upgrades.ts';
+import { SURVIVAL, type HealthMessage, type PausedMessage, type SurvivalState, type ZombieHitMessage } from '../../shared/survival.ts';
+import { NO_MODS, upgradeMods, upgradedMaxHealth, type PickReply, type UpgradeId, type UpgradeMods, type UpgradeState } from '../../shared/upgrades.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -300,6 +300,8 @@ export class Multiplayer {
       g.respawnAt = t + msg.you.down / 1000;
       g.protectUntil = msg.you.protect > 0 ? t + msg.you.protect / 1000 : 0;
       this.hp = msg.survival && typeof msg.you.hp === 'number' ? msg.you.hp : null;
+      // A new match (a rematch) starts from its own maximum, not the last one's Vitality (Phase 3.19.8 fix).
+      if (msg.survival) this.maxHp = typeof msg.maxHp === 'number' && msg.maxHp > 0 ? msg.maxHp : upgradedMaxHealth(SURVIVAL.playerHealth, upgradeMods(msg.upgrades?.levels ?? {}));
       // Our abilities as the server has them: a reconnect neither restarts nor extends them.
       const ab = this.abilities;
       for (let i = 0; i < ABILITY_KINDS.length; i++) {

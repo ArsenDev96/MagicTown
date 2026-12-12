@@ -4,8 +4,9 @@
  * their health down. Shared by the server (which decides everything: server/survival.ts, server/world.ts) and the browser
  * (HUD, effects). Keep this file free of runtime imports and non-erasable TypeScript syntax (Node type stripping).
  *
- *   countdown → wave 1 → (every zombie of the wave defeated) → intermission → wave 2 → … → wave 5 → victory
- *   every player eliminated (health 0) → defeat.  An eliminated player is out until the next intermission, if a mate survives.
+ *   countdown → wave 1 → (every zombie of the wave defeated) → intermission → wave 2 → … endless (Phase 3.19.8)
+ *   every player eliminated (health 0) → the match is over.  An eliminated player is out until the next intermission, if a
+ *   mate survives. Waves 1–5 are scripted (`waveMix`); every later wave is bigger and its zombies stronger (`endless`).
  */
 
 /**
@@ -39,21 +40,38 @@ const WAVE_MIX: readonly (readonly number[])[] = [
 
 /** Balancing: every number a playtest might want to change is here (health in points, distances in metres, times in ms). */
 export const SURVIVAL = {
-  /** Waves in a match. */
-  waves: 5,
   /**
    * What each wave is made of when playing alone: [normal, runner, tank] (Phase 3.19.7). A wave's size is `soloZombies` scaled for
    * the players; its kinds keep these proportions (largest remainders) and come into play in a shuffled order.
    */
   waveMix: WAVE_MIX,
-  /** Zombies to defeat in each wave when playing alone (wave 1 first): the totals of `waveMix` (6, 9, 12, 15, 18). */
+  /** Zombies to defeat in each wave when playing alone (wave 1 first): the totals of `waveMix` (6, 9, 12, 15, 18). A later wave: `endless`. */
   soloZombies: WAVE_MIX.map((m) => m.reduce((a, b) => a + b, 0)) as readonly number[],
   /** Each player beyond the first adds this share of the solo count (0.5: two players face 1.5×, four players 2.5×)... */
   zombiesPerExtraPlayer: 0.5,
   /** ...and this share of a zombie's health (0.1: four players' zombies have 1.3× the health). */
   healthPerExtraPlayer: 0.1,
-  /** A wave never asks for more zombies than this, however many players there are. */
+  /** A wave never asks for more zombies than this, however many players there are (or however late the wave). */
   maxWaveZombies: 80,
+  /**
+   * Endless Survival (Phase 3.19.8): the waves after `after` grow, each one more than the last (k = wave - after):
+   * zombies to defeat (alone) = the last scripted wave's + `zombiesPerWave` × k (then the multiplayer scaling and `maxWaveZombies`);
+   * every zombie's health, swipe damage and speed × (1 + perWave × k), never above the `max…Factor`. The kinds keep the last
+   * scripted wave's proportions, so a Runner stays the fast one and a Tank the tough one. Waves up to `after` are untouched.
+   */
+  endless: {
+    after: 5,
+    zombiesPerWave: 3,
+    healthPerWave: 0.05,
+    damagePerWave: 0.03,
+    speedPerWave: 0.01,
+    /** ×3 health (wave 45), ×2 damage (wave 39), ×1.2 speed (+20%, wave 25). */
+    maxHealthFactor: 3,
+    maxDamageFactor: 2,
+    maxSpeedFactor: 1.2,
+  },
+  /** A milestone banner after every this many waves cleared (5, 10, 15, …). */
+  milestoneEvery: 5,
   /** The most zombies in play at once (a bigger wave sends replacements as zombies fall), and how many a page draws at once. */
   maxActive: 24,
   targetVisible: 16,
@@ -96,10 +114,15 @@ export const SURVIVAL = {
 };
 
 export type SurvivalTuning = typeof SURVIVAL;
-/** Overrides of the tuning (development and tests): any key; zombie types per kind and field. */
-export type SurvivalOverrides = Partial<Omit<SurvivalTuning, 'zombieTypes'>> & { zombieTypes?: Partial<Record<ZombieKind, Partial<ZombieType>>> };
+export type EndlessTuning = SurvivalTuning['endless'];
+/** Overrides of the tuning (development and tests): any key; zombie types per kind and field; `endless` per field. */
+export type SurvivalOverrides = Partial<Omit<SurvivalTuning, 'zombieTypes' | 'endless'>> & {
+  zombieTypes?: Partial<Record<ZombieKind, Partial<ZombieType>>>;
+  endless?: Partial<EndlessTuning>;
+};
 
-export type SurvivalPhase = 'wave' | 'intermission' | 'victory' | 'defeat';
+/** Survival is endless (Phase 3.19.8): there is no victory; the match ends in `defeat` when every player is down. */
+export type SurvivalPhase = 'wave' | 'intermission' | 'defeat';
 
 /**
  * The whole authoritative state of the match, sent when it changes (a wave begins, a zombie is defeated, a player is eliminated
@@ -110,14 +133,15 @@ export interface SurvivalState {
   n: number;
   phase: SurvivalPhase;
   wave: number;
-  waves: number;
-  /** Zombies to defeat in this wave, and how many are defeated so far (remaining = goal - defeated). */
+  /** Zombies to defeat in this wave, and how many are defeated so far (remaining = goal - defeated, those still to come included). */
   goal: number;
   defeated: number;
   /** Zombies in play now. */
   zombies: number;
   /** This wave's zombies by kind, [normal, runner, tank] (Phase 3.19.7; they add up to `goal`). */
   mix?: number[];
+  /** Endless waves (Phase 3.19.8): this wave's zombies' [health, damage, speed] factors; missing while they are all 1. */
+  power?: number[];
   /** Players in play / players in the match. */
   alive: number;
   total: number;
@@ -143,13 +167,17 @@ export type PauseRefusal = 'not-in-game' | 'not-survival' | 'not-solo' | 'not-pl
  */
 export type PausedMessage = [paused: 0 | 1, abilities: number[], special: number, protect: number];
 
-/** How a Survival match ended (`ended`: the host stopped it). Part of the round's results. */
+/** How a Survival match ended (`defeat`: every player down; `ended`: the host stopped it). Part of the round's results. */
 export interface SurvivalResult {
-  result: 'victory' | 'defeat' | 'ended';
+  result: 'defeat' | 'ended';
+  /** The highest wave reached (the one being played, or the last cleared if it ended in an intermission). */
   wave: number;
-  waves: number;
+  /** Waves completed (every zombie of the wave defeated). */
+  cleared: number;
   /** Zombies defeated over the whole match. */
   defeated: number;
+  /** Time the match was in play (ms): from wave 1 to the end, a solo pause left out. */
+  activeMs: number;
 }
 
 /**
@@ -174,7 +202,7 @@ export type ZombieHitMessage = [id: number, hp: number, max: number, by: number,
 export function withTuning(over: SurvivalOverrides = {}): SurvivalTuning {
   const types = {} as Record<ZombieKind, ZombieType>;
   for (const k of ZOMBIE_KINDS) types[k] = { ...SURVIVAL.zombieTypes[k], ...(over.zombieTypes?.[k] ?? {}) };
-  const out: SurvivalTuning = { ...SURVIVAL, ...over, zombieTypes: types };
+  const out: SurvivalTuning = { ...SURVIVAL, ...over, zombieTypes: types, endless: { ...SURVIVAL.endless, ...(over.endless ?? {}) } };
   if (over.waveMix && !over.soloZombies) out.soloZombies = over.waveMix.map((m) => m.reduce((a, b) => a + b, 0));
   return out;
 }
@@ -203,21 +231,65 @@ export function waveKinds(wave: number, total: number, t: { waveMix: readonly (r
 }
 
 /** The part of the tuning the population rules read. */
-type PopulationTuning = { soloZombies: readonly number[]; zombiesPerExtraPlayer: number; maxWaveZombies: number };
+type PopulationTuning = { soloZombies: readonly number[]; zombiesPerExtraPlayer: number; maxWaveZombies: number; endless?: EndlessTuning };
 
-/** Zombies to defeat in a wave for `players` players (at least 1). */
-export function zombiesForWave(wave: number, players = 1, t: PopulationTuning = SURVIVAL): number {
-  const list = t.soloZombies;
-  const base = list[Math.min(list.length, Math.max(1, Math.floor(wave))) - 1] ?? 1;
-  const n = Math.round(base * (1 + t.zombiesPerExtraPlayer * Math.max(0, players - 1)));
-  return Math.max(1, Math.min(t.maxWaveZombies, n));
+/** A finite number, or `fallback` (tuning read from outside). */
+const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+
+/** Waves past the scripted ones (Phase 3.19.8): 0 up to `endless.after`, then 1, 2, 3, … (any wave number is safe). */
+export function endlessStep(wave: number, t: { endless?: EndlessTuning } = SURVIVAL): number {
+  if (!t.endless) return 0;
+  const w = Math.floor(num(wave, 1));
+  return Math.max(0, Math.min(1e6, w - Math.max(0, Math.floor(num(t.endless.after, 0)))));
 }
 
-/** A zombie's health for `players` players (a Normal one unless `kind` says otherwise). */
+/** Zombies to defeat in a wave for `players` players (at least 1, at most `maxWaveZombies`). */
+export function zombiesForWave(wave: number, players = 1, t: PopulationTuning = SURVIVAL): number {
+  const list = t.soloZombies;
+  const w = Math.max(1, Math.floor(num(wave, 1)));
+  const scripted = num(list[Math.min(list.length, w) - 1], 1);
+  const base = scripted + Math.max(0, num(t.endless?.zombiesPerWave, 0)) * endlessStep(w, t);
+  const n = Math.round(base * (1 + t.zombiesPerExtraPlayer * Math.max(0, Math.min(64, players - 1))));
+  return Math.max(1, Math.min(Math.max(1, t.maxWaveZombies), n));
+}
+
+/** How much stronger a wave's zombies are (Phase 3.19.8): factors on health, damage and speed, all exactly 1 up to `endless.after`. */
+export interface WavePower {
+  health: number;
+  damage: number;
+  speed: number;
+}
+
+export const NO_POWER: Readonly<WavePower> = { health: 1, damage: 1, speed: 1 };
+
+/** A wave's `WavePower`: 1 + perWave × k, between 1 and the factor's maximum. */
+export function wavePower(wave: number, t: { endless?: EndlessTuning } = SURVIVAL): WavePower {
+  const k = endlessStep(wave, t);
+  const e = t.endless;
+  if (k <= 0 || !e) return { ...NO_POWER };
+  const f = (per: number, max: number) => Math.max(1, Math.min(Math.max(1, num(max, 1)), 1 + Math.max(0, num(per, 0)) * k));
+  return { health: f(e.healthPerWave, e.maxHealthFactor), damage: f(e.damagePerWave, e.maxDamageFactor), speed: f(e.speedPerWave, e.maxSpeedFactor) };
+}
+
+/** A zombie's health for `players` players (a Normal one unless `kind` says otherwise), times the wave's health factor. */
 export function zombieHealthFor(
   players = 1,
   t: { zombieTypes: Record<ZombieKind, ZombieType>; healthPerExtraPlayer: number } = SURVIVAL,
   kind: ZombieKind = 'normal',
+  power: number = 1,
 ): number {
-  return Math.max(1, Math.round(t.zombieTypes[kind].health * (1 + t.healthPerExtraPlayer * Math.max(0, players - 1))));
+  return Math.max(1, Math.round(t.zombieTypes[kind].health * (1 + t.healthPerExtraPlayer * Math.max(0, players - 1)) * power));
+}
+
+/** A zombie type as it plays in `wave` (Phase 3.19.8): damage (whole HP) and speed times the wave's factors; the rest as defined. */
+export function zombieTypeAt(kind: ZombieKind, wave: number, t: { zombieTypes: Record<ZombieKind, ZombieType>; endless: EndlessTuning } = SURVIVAL): ZombieType {
+  const z = t.zombieTypes[kind];
+  const p = wavePower(wave, t);
+  return { ...z, damage: Math.max(1, Math.round(z.damage * p.damage)), speed: z.speed * p.speed };
+}
+
+/** Is clearing `wave` a milestone (every `milestoneEvery` waves)? */
+export function isMilestone(wave: number, t: { milestoneEvery: number } = SURVIVAL): boolean {
+  const every = Math.floor(num(t.milestoneEvery, 0));
+  return every > 0 && wave > 0 && wave % every === 0;
 }

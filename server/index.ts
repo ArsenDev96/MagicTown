@@ -103,6 +103,11 @@ function survivalTuning(): SurvivalOverrides & { upgradeCards?: number } {
           for (const [f, n] of Object.entries(given)) if (f in SURVIVAL.zombieTypes[kind] && num(n)) types[kind][f] = n;
         }
         out[k] = types;
+      } else if (k === 'endless') { // Phase 3.19.8: {"after":2,"healthPerWave":0.5}: known numeric fields only
+        if (!v || typeof v !== 'object') continue;
+        const e: Record<string, number> = {};
+        for (const [f, n] of Object.entries(v)) if (f in SURVIVAL.endless && num(n)) e[f] = n;
+        out[k] = e;
       } else if (k === 'waveMix') { // [[normal, runner, tank], ...] per wave
         if (Array.isArray(v) && v.length > 0 && v.every((m) => Array.isArray(m) && m.length <= 3 && m.every(num))) out[k] = v;
       } else if (num(v)) out[k] = v;

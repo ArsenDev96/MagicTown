@@ -291,6 +291,8 @@ export interface WorldInit {
   survival?: SurvivalState;
   /** Survival (Phase 3.19.6): your upgrade levels and the cards on offer, if any (a reconnect gets them back). */
   upgrades?: UpgradeState;
+  /** Survival (Phase 3.19.8): your maximum health (Vitality included), so a new match starts from its own; missing from older servers. */
+  maxHp?: number;
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */

@@ -19,7 +19,6 @@
 
 import type { SpeciesId } from './cosmetics.ts';
 import type { CollectibleKind } from './powerups.ts';
-import { SURVIVAL } from './survival.ts';
 
 export const MODE_IDS = ['free-for-all', 'aliens-vs-zombies', 'survival'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
@@ -120,7 +119,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     id: 'survival',
     name: 'Survival',
     tagline: 'Team up against the horde.',
-    description: `Everyone is an alien; the zombies are computer-controlled. Defeat every zombie in each of ${SURVIVAL.waves} waves and stay on your feet. Play alone or with friends.`,
+    description: 'Everyone is an alien; the zombies are computer-controlled. Clear wave after wave of an endless horde that grows stronger every time, and see how far you get. Play alone or with friends.',
     available: true,
     players: { min: 1, max: 16, default: 4 },
     roundSeconds: 0,

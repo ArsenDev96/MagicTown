@@ -1,5 +1,5 @@
 /**
- * Survival between-wave upgrades (Phase 3.19.6). After every wave but the last, the server offers each player three random
+ * Survival between-wave upgrades (Phase 3.19.6). After every wave (Survival is endless since Phase 3.19.8), the server offers each player three random
  * upgrade cards; the player picks one (or the server picks one of the three for them when the intermission ends). Upgrades
  * stack up to a maximum level, last for the current match only (elimination and revival keep them; a rematch is a new world,
  * so they start from nothing), and exist only in Survival.
@@ -247,13 +247,28 @@ export type PickPayload = [wave: number, id: UpgradeId];
 export function parsePick(payload: unknown): PickPayload | null {
   if (!Array.isArray(payload) || payload.length !== 2) return null;
   const [wave, id] = payload as unknown[];
-  if (typeof wave !== 'number' || !Number.isInteger(wave) || wave < 1 || wave > 1000) return null;
+  // Survival is endless (Phase 3.19.8): any whole wave number (the server then checks it is the current offer's).
+  if (typeof wave !== 'number' || !Number.isSafeInteger(wave) || wave < 1) return null;
   if (!isUpgradeId(id)) return null;
   return [wave, id];
 }
 
 export type PickRefusal = 'not-in-game' | 'not-survival' | 'no-offer' | 'stale' | 'not-offered' | 'already-picked' | 'paused' | 'bad-request';
 export type PickReply = { ok: true; id: UpgradeId; level: number } | { ok: false; code: PickRefusal };
+
+/** One upgrade taken during a match (Phase 3.19.8, for the results): which, the level it reached, after which wave, and whether
+ * the server chose it (the intermission ended first). */
+export interface UpgradePick {
+  id: UpgradeId;
+  level: number;
+  wave: number;
+  auto?: boolean;
+}
+
+/** Every upgrade at its maximum level: no more cards are offered (Phase 3.19.8). */
+export function allMaxed(levels: UpgradeLevels): boolean {
+  return availableUpgrades(levels).length === 0;
+}
 
 /** The cards offered at one intermission: `wave` is the wave just cleared; `picked` once chosen (`auto`: by the server). */
 export interface UpgradeOffer {

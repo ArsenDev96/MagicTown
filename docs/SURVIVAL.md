@@ -1,10 +1,11 @@
-# Survival (Phase 3.19.3): cooperative zombie combat
+# Survival (Phase 3.19.3; endless since Phase 3.19.8): cooperative zombie combat
 
 > History: Phase 3.19.1 introduced Survival as an energy-cell collection mode; Phase 3.19.2 made it **replace** Infection (the game
 > has three modes: Free-for-All, Aliens vs. Zombies, Survival); Phase 3.19.3 replaced the cell objective with combat (this page).
 
 Everyone in the room is an alien. The zombies are computer-controlled (the Phase 3.18.3A bots). Each wave the players **defeat
-every zombie** with their normal attacks while the zombies wear the players' health down. Five waves, then victory. Play alone or
+every zombie** with their normal attacks while the zombies wear the players' health down. The waves never end (Phase 3.19.8):
+after wave 5 each one is bigger and its zombies stronger, until every player is down. Play alone or
 with up to 16 friends. Nothing here changes Free-for-All or Aliens vs. Zombies: health and damage exist only in Survival.
 
 ## Play it locally
@@ -24,8 +25,8 @@ SURVIVAL_TUNING='{"intermissionMs":2000,"soloZombies":[2,2,2,2,2]}' npm start
 ## The match
 
 ```
-Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission (10 s) → Wave 2 → … → Wave 5 → Victory
-                                   every player at 0 HP ──────────────────────────────────────→ Defeat
+Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission (10 s) → Wave 2 → … → Wave 5 → Wave 6 → … (endless)
+                                   every player at 0 HP ──────────────────────────────────────────────→ Game over (results)
 ```
 
 - **Combat.** The alien primary attack (click / tap, the Energy Pulse: 7.8 m in Survival and Aliens vs. Zombies, stopped by walls; see
@@ -37,7 +38,7 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
   by one hit (seven Normal hits, four Tank hits from full).
 - **Elimination.** At 0 HP a player is out for the rest of the wave (stays connected, sees the HUD). At the next intermission the
   survivors recover 30 HP (capped at 100) and the eliminated return with 50 HP, as long as at least one teammate survived. When
-  every player is down the match is a **defeat**. Clearing wave 5 is a **victory**.
+  every player is down the match is over (**defeat**). There is no victory: the score is how far you got.
 - **Zombies** (Normal) chase at 3.68 m/s (3.2 base +15%, the zombies' Phase 3.20 strength; Runners 5.5, Tanks 2.5), spawn at least 24 m from every player and hunt the players across the whole town (no detection range in Survival);
   a player standing out of reach (higher than 2 m over the ground) makes them switch to a reachable target or gather beneath.
 - **At most 24 zombies are in play at once.** A wave that needs more sends replacements as zombies fall.
@@ -48,6 +49,36 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
   eliminated player cannot collect it. The server decides each pickup once, so two players reaching it together cannot both
   get it. No new pickups appear once the match has ended; all disappear when the round ends or restarts.
 - Late joining is off. A dropped page returns to its place, health and state within 30 s.
+
+## Endless waves (Phase 3.19.8)
+
+Waves 1–5 are exactly as before (the scripted `waveMix`). From wave 6 on, with k = wave − 5:
+
+| | per wave | limit | reached at |
+|---|---|---|---|
+| zombies to defeat (alone) | +3 (18 + 3k: 21, 24, 27 …) | 80 a wave (`maxWaveZombies`) | wave 26 alone, wave 10 for four |
+| zombie health | +5% | ×3 | wave 45 |
+| swipe damage | +3% (rounded to whole HP) | ×2 | wave 39 |
+| chase speed | +1% | ×1.2 (+20%) | wave 25 |
+
+- Every type gets the same factors, so a Runner stays the fastest (6.6 m/s at the cap, just above a sprinting player's 6.5), a Tank
+  the toughest (480 HP solo at the cap) and hardest-hitting (60); cooldowns and sizes never change. Later waves keep wave 5's
+  proportions (8 : 6 : 4). The multiplayer scaling (+50% zombies and +10% health per extra player) applies on top, as before.
+- Never more than 24 zombies in play: a bigger wave queues the rest and sends them as zombies fall. The HUD's 🧟 counts all that
+  are left, queued ones included (its tooltip splits "in play" and "still to come").
+- Any wave number is safe (the factors and sizes are clamped; a broken tuning can never weaken zombies or give non-finite values).
+- **Upgrades** keep coming after every wave. An offer has min(3, upgrades still below their maximum) cards; with all 23 levels
+  taken (after wave 23 at the earliest) no cards are offered and the intermission simply runs its 10 s. The intermission's +30 HP
+  stays.
+- **HUD**: "Wave 7" (no "of 5"); from wave 6 the wave banner adds "Stronger horde: +5% health · +3% damage · +1% speed"; every five
+  waves cleared (5, 10, 15 …) a golden milestone banner, the cards' title says it too, and the full fanfare plays.
+- **Results**: "Wave N reached" with "Game over" (or "Ended by the host"); tiles for the highest wave, waves completed, zombies
+  defeated (everyone), yours, and the time in play (a solo pause left out); your upgrades (each at the level it reached, how many
+  picks and how many were chosen for you); and this device's personal bests.
+- **Personal bests** are kept in the browser (`localStorage`, key `koreez-town.survival-best.v1`): highest wave, most waves
+  completed, most zombies of yours in one match, longest time in play, and the number of matches. Each is its own best; a field this
+  match beat is marked "New best!". A match is counted once (a reload into its results adds nothing). No account, server or
+  leaderboard; blocked storage only means no bests are kept.
 
 ## Zombie types (Phase 3.19.7)
 
@@ -132,11 +163,11 @@ uses the same helpers for its cooldown, reach and walking speed. Upgrades exist 
 
 ## HUD and results
 
-Top panel: **Wave n / 5** (and "next in N s" during the intermission), **🧟 zombies remaining**, **👽 surviving teammates /
-players**, **💥 your defeats**, a wave progress bar. Bottom: your **health bar** (green, turns red when low; flashes on a hit,
-glows on a heal) plus a red screen-edge flash when you are hurt. Banners: "Wave n — Defeat X zombies!", "Wave n cleared!",
-Victory, Defeat; "You are down!" while eliminated. Results: Victory/Defeat, waves reached, zombies defeated, per player
-"Zombies defeated" and "Times down".
+Top panel: **Wave n** (and "next in N s" during the intermission), **🧟 zombies remaining** (queued ones included), **👽 surviving
+teammates / players**, **💥 your defeats**, a wave progress bar. Bottom: your **health bar** (green, turns red when low; flashes on a
+hit, glows on a heal) plus a red screen-edge flash when you are hurt. Banners: "Wave n — Defeat X zombies!" (from wave 6 with the
+stronger-horde note), "Wave n cleared!", the golden milestone every five waves, "Game over"; "You are down!" while eliminated.
+Results: see Endless waves above; the board ranks the zombies each player defeated.
 
 ## Balancing: one file
 
@@ -145,12 +176,13 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 
 | Setting | Value | Meaning |
 |---|---|---|
-| `waves` | 5 | waves in a match |
 | `waveMix` | [6,0,0] [6,3,0] [7,3,2] [7,5,3] [8,6,4] | solo composition per wave: [normal, runner, tank] (Phase 3.19.7) |
 | `soloZombies` | 6, 9, 12, 15, 18 | zombies to defeat per wave, one player (the `waveMix` totals) |
 | `zombiesPerExtraPlayer` | 0.5 | each extra player adds half the solo count (2 players 1.5×, 4 players 2.5×) |
 | `healthPerExtraPlayer` | 0.1 | each extra player adds 10% zombie health (4 players: 78 HP) |
 | `maxWaveZombies` | 80 | cap on a wave's total |
+| `endless` | after 5; +3 zombies, +0.05 health, +0.03 damage, +0.01 speed per wave; max ×3 / ×2 / ×1.2 | Phase 3.19.8: the waves after `after` (`zombiesPerWave`, `healthPerWave`, `damagePerWave`, `speedPerWave`, `maxHealthFactor`, `maxDamageFactor`, `maxSpeedFactor`) |
+| `milestoneEvery` | 5 | a milestone banner after every this many waves cleared |
 | `maxActive` / `targetVisible` | 24 / 16 | zombies in play at once / drawn per page |
 | `intermissionMs` | 10 000 | pause between waves |
 | `zombieClearOfPlayers` | 24 m | spawn distance from every player |
@@ -163,7 +195,7 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | `healthRespawnMinMs` / `MaxMs` | 25 000 / 40 000 | random respawn delay |
 | `tickMs`, `refreshMs` | 250, 5 000 | the director's step; full-state repeat |
 
-Wave size = round(solo × (1 + 0.5 × (players − 1))), between 1 and 80. `SURVIVAL_TUNING` (JSON, any of these keys, arrays allowed)
+Wave size = round((solo + 3k) × (1 + 0.5 × (players − 1))), between 1 and 80 (k = waves past wave 5). `endless` merges per field too. `SURVIVAL_TUNING` (JSON, any of these keys, arrays allowed)
 overrides them on a non-production server; `zombieTypes` merges per type and field (`{"tank":{"health":100}}`), and a `waveMix`
 given without `soloZombies` sets the wave sizes too (`"waveMix":[[1,0,0]]`: every wave all Normal, as the older tests use).
 
@@ -171,12 +203,14 @@ given without `soloZombies` sets the wave sizes too (`"waveMix":[[1,0,0]]`: ever
 
 ```
 shared/survival.ts      balancing, zombie types, SurvivalState, HealthMessage, ZombieHitMessage, zombiesForWave / waveKinds / zombieHealthFor
-server/survival.ts      SurvivalDirector: waves, goals and replacements, defeat/victory, intermission hook, one timer per match
+server/survival.ts      SurvivalDirector: endless waves, goals, queue and replacements, defeat, time in play, intermission hook, one timer per match
 server/bots.ts          BotManager: per-zombie health, damage(), activate() for replacements, Survival hunt mode
 server/world.ts         players' health, hurt / immunity / elimination / revive, hitting zombies (swing + snowballs), Full Health
-server/rooms.ts         the room: everyone is an alien, ends the round on victory/defeat
+server/rooms.ts         the room: everyone is an alien, ends the round on defeat (or the host's end), each player's upgrades in the standings
 src/net/BotCrowd.ts     zombie hit pop and a short defeat animation before removal
-src/ui/SurvivalHud.ts   panel, health bar, hurt flash, banners
+src/ui/SurvivalHud.ts   panel, health bar, hurt flash, banners (milestones, stronger-horde note)
+src/ui/survivalRecords.ts  personal bests on the device (localStorage)
+src/ui/RoundUi.ts       results (Survival: tiles, upgrades taken, bests)
 shared/upgrades.ts      between-wave upgrades: definitions, caps, offers, modifiers
 src/ui/UpgradePicker.ts the three-card picker and the auto-pick note
 src/character/zombieTypes.ts  each zombie type's look, size and gait (jackets: src/character/cosmetics/jackets.ts)
@@ -198,19 +232,23 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 
 | Script | Covers |
 |---|---|
-| `tools/tests/survival.mjs` | over the wire: health sync, damage, immunity and cooldown, no one-hit elimination, zombie health and single defeat/scoring, replacements under the cap, wave progression, solo and co-op, elimination, return and recovery, victory, defeat, Full Health (restore, refused at full and when eliminated, never duplicated, respawns, Survival only), reconnect, rematch cleanup. Server command in the file header. |
+| `tools/tests/survival.mjs` | over the wire: health sync, damage, immunity and cooldown, no one-hit elimination, zombie health and single defeat/scoring, replacements under the cap, wave progression (wave 6 after 5: no victory), solo and co-op, elimination, return and recovery, defeat, Full Health (restore, refused at full and when eliminated, never duplicated, respawns, Survival only), reconnect, rematch cleanup. Server command in the file header. |
 | `tools/tests/survival-pause.mjs` | over the wire: solo pause and resume, zombies still and harmless while paused, no damage right after resuming, health and state kept, frozen ability, cooldown, intermission and Full Health timers, repeated and malformed requests, refusals (countdown, results, two players, Free-for-All), a dropped page and the round's end ending a pause. Server command in the file header. |
 | `tools/tests/upgrades.mjs` | over the wire: upgrade rules and caps, random offers (3 distinct cards, no maxed ones), valid, invalid, duplicate, stale and unoffered picks, auto pick, Vitality/Full Health, Power Surge, Quick Pulse, Long Reach, Resistance, Frost, Regeneration, Recovery, revival and reconnect keeping the build, solo pause freezing the selection, rematch reset, Free-for-All refusal. Server commands in the file header. |
 | `tools/tests/zombie-types.mjs` | the types' numbers, wave composition (solo and multiplayer), health scaling, overrides, hit areas, Resistance / Power Surge per type, the page's looks; headless: the director's typed waves under the cap, each type's speed, Frost, cooldown and damage, navigation through the town (Tanks 48/48 like Normal), a mixed horde's spacing; over the wire: kinds on the wire, speeds, health, damage, Power Surge, Frost, Recovery, Resistance, the solo pause, two players' shared view. Server command in the file header. |
 | `tools/tests/zombie-types-ui.mjs` | real Chrome, every preset: each type's clothes colour at 8, 18 and 45 m, no change of clothes at the near/far switch, sizes on screen, gaits (steps per second), line-up screenshots. |
 | `tools/tests/upgrades-ui.mjs` | real Chrome, desktop and phone: the cards, timer, mouse/tap/key picks, feedback, modifiers applied, auto-pick note, phone fit, pause freezing the timer. |
-| `tools/tests/survival-ui.mjs` | real Chrome: card, room, HUD, health bar, Full Health crosses, fighting zombies through five waves, victory screen |
+| `tools/tests/survival-ui.mjs` | real Chrome: card, room, HUD, health bar, Full Health crosses, fighting zombies through five waves, wave 6, the results after going down |
+| `tools/tests/endless.mjs` | endless rules and limits at any wave number, upgrade exhaustion, personal bests; headless waves 1–60 and up to 2^53, 500 waves in a row (time, memory); over the wire: a solo match to wave 26 with every upgrade maxed, a lost match (results, time in play, upgrades) and rematch, two players in step with a reconnect. Server command in the file header. |
+| `tools/tests/endless-ui.mjs` | real Chrome: "Wave X", queued zombies left, milestone cards and banner, two- and one-card offers, stronger-horde note, results on desktop and phone, bests across a rematch and a reload |
 | `tools/tests/survival-nav.mjs` | slot pool, gathering beneath an out-of-reach player, jump stability, crowd spacing, cost |
 | `tools/performance/survival.mjs` | FPS, server CPU, network, memory; `--only repeat` plays eight short combat matches and checks cleanup |
 
 ## Known limitations
 
 - Positions are client-reported (existing trust model); the server checks reach and facing against them.
-- No player-vs-zombie body collision; no bosses, endless waves or random events yet.
+- No player-vs-zombie body collision; no bosses or random events yet.
+- Endless difficulty stops growing at its caps (wave 45 at the latest); after that a long match is held back only by the players.
+- Personal bests live in one browser on one device; clearing site data clears them.
 - Full Health pickups stay visible on the results screen until the round's world is disposed (no new ones spawn after the end).
 - UI verified headless on desktop only.

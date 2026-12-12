@@ -10,7 +10,10 @@ import { Celebration } from './Celebration';
 import { planCelebration } from './celebrationPlan';
 import { avatarKey, avatarSpec, type PortraitStudio } from './Portraits';
 import { TEAM_ICON, TEAM_NAME, teamBadge } from './teamIcons';
-import { SurvivalHud } from './SurvivalHud';
+import { playedClock, SurvivalHud } from './SurvivalHud';
+import { recordRun, type RecordField, type RecordUpdate } from './survivalRecords';
+import { upgradeIcon } from './UpgradePicker';
+import { UPGRADE_DEFS, type UpgradeId } from '../../shared/upgrades.ts';
 
 /** Team modes (Phase 3.16): the team totals right now and our team, for the round bar. */
 export interface TeamScoreView {
@@ -66,6 +69,8 @@ export class RoundUi {
   /** What the team totals show ('?': not drawn yet, so the first update always writes). */
   private teamKey = '?';
   private resultsKey = '';
+  /** Survival personal bests (Phase 3.19.8): what recording each match's results gave (by match key), so re-renders keep it. */
+  private records = new Map<string, RecordUpdate>();
   private alertTimers: number[] = [];
   private confettiTimer = 0;
   /** Phase 3.18: the results celebration, the rounds already celebrated, and whether this results screen followed a live end. */
@@ -389,12 +394,13 @@ export class RoundUi {
     else if (r.teams) this.renderTeamResults(r, r.teams);
     else this.renderSoloResults(r);
     $('rs-teams').hidden = !r.teams;
+    $('rs-survival').hidden = !r.survival;
     this.renderPersonal(r);
     this.presentation(r);
 
     const elapsed = Math.max(0, r.endedAt - r.goAt);
     const played = elapsed - (elapsed % 1000); // time played counts whole seconds down (the clock counts up)
-    if (r.survival) $('rs-meta').textContent = `Survival · Round ${r.id} · wave ${r.survival.wave} of ${r.survival.waves} · played ${formatClock(played)}`;
+    if (r.survival) $('rs-meta').textContent = `Survival · Round ${r.id} · wave ${r.survival.wave} reached · ${playedClock(r.survival.activeMs ?? 0)} in play`;
     else $('rs-meta').textContent = `${MODES[room.mode].name} · Round ${r.id} · ${r.seconds === UNLIMITED ? 'Unlimited round' : `${roundLabel(r.seconds)} round`} · played ${formatClock(played)}`;
 
     const returning = r.state === 'returning';
@@ -457,8 +463,11 @@ export class RoundUi {
     };
     const s: PlayerStats = me.stats;
     const stats: HTMLElement[] = [];
-    stats.push(chip(r.survival ? '🧟' : '🎯', r.survival ? 'Zombies defeated' : 'Knockouts', String(me.score), me.score === 0));
-    stats.push(chip('💫', r.survival ? 'Times down' : 'Times out', String(me.out), me.out === 0));
+    // Survival's own zombies and times down are in its tiles and the line above (Phase 3.19.8); the other modes list them here.
+    if (!r.survival) {
+      stats.push(chip('🎯', 'Knockouts', String(me.score), me.score === 0));
+      stats.push(chip('💫', 'Times out', String(me.out), me.out === 0));
+    }
     stats.push(chip('⭐', 'Power-ups', String(s.powerups), s.powerups === 0));
     stats.push(chip('🌀', 'Teleports', String(s.teleports), s.teleports === 0));
     stats.push(chip('🔰', 'Shield blocks', String(s.blocked), s.blocked === 0));
@@ -489,7 +498,9 @@ export class RoundUi {
 
   private kicker(r: RoundView): void {
     const kicker = $('rs-kicker');
-    kicker.textContent = r.outcome === 'completed' ? 'Time’s up!' : r.seconds === UNLIMITED ? 'Round over' : 'Ended early by the host';
+    // Endless Survival (Phase 3.19.8) has no clock: it is over when every player is down, or when the host ends it.
+    if (r.survival) kicker.textContent = r.survival.result === 'defeat' ? 'Game over' : 'Ended by the host';
+    else kicker.textContent = r.outcome === 'completed' ? 'Time’s up!' : r.seconds === UNLIMITED ? 'Round over' : 'Ended early by the host';
     kicker.classList.toggle('early', r.outcome === 'host-ended');
   }
 
@@ -596,17 +607,100 @@ export class RoundUi {
     const { title, sub } = SurvivalHud.describe(sv);
     this.kicker(r);
     $('rs-title').textContent = title;
-    $('rs-title').dataset.team = sv.result === 'victory' ? 'aliens' : sv.result === 'defeat' ? 'zombies' : '';
+    $('rs-title').dataset.team = 'aliens';
     $('rs-sub').textContent = sub;
-    this.winnersArt(sv.result === 'victory' ? list.slice(0, 3).map((s) => sanitizeLook(s.look)) : [], ['#b8f0c8', '#f2fff5', '#fff3a8']);
+    this.winnersArt([], ['#b8f0c8', '#f2fff5', '#fff3a8']);
     const you = $('rs-you');
     you.className = 'rs-you';
     if (!me) you.textContent = 'You joined after this match ended.';
-    else {
-      you.textContent = `You defeated ${me.score} zombie${me.score === 1 ? '' : 's'}${me.out ? ` and went down ${me.out} time${me.out === 1 ? '' : 's'}` : ''}.`;
-      if (sv.result === 'victory') you.classList.add('win');
-    }
+    else you.textContent = `You defeated ${me.score} zombie${me.score === 1 ? '' : 's'}${me.out ? ` and went down ${me.out} time${me.out === 1 ? '' : 's'}` : ''}.`;
     $('rs-board').replaceChildren(...list.map((s) => this.row(s, room.you)));
+    this.renderEndless(r, sv, me);
+  }
+
+  /**
+   * Endless Survival's results (Phase 3.19.8): how far the match got, the upgrades this player took, and this device's personal
+   * bests (recorded once per match; a field this match raised is marked as a new best).
+   */
+  private renderEndless(r: RoundView, sv: NonNullable<RoundView['survival']>, me: RoundStanding | null): void {
+    const room = this.room!;
+    const key = `${room.code}:${r.id}:${r.endedAt}`;
+    let rec = this.records.get(key) ?? null;
+    if (!rec && me) {
+      rec = recordRun({ wave: sv.wave, cleared: sv.cleared ?? 0, defeats: me.score, activeMs: sv.activeMs ?? 0 }, key);
+      this.records.set(key, rec);
+    }
+    const isNew = (f: RecordField) => !!rec && rec.hadBest && rec.improved.includes(f);
+    const tile = (icon: string, label: string, value: string, field: RecordField | null): HTMLElement => {
+      const li = document.createElement('li');
+      li.className = `rs-sv-stat${field && isNew(field) ? ' record' : ''}`;
+      li.dataset.stat = label;
+      li.append(
+        Object.assign(document.createElement('span'), { className: 'rs-sv-icon', textContent: icon }),
+        Object.assign(document.createElement('b'), { textContent: value }),
+        Object.assign(document.createElement('small'), { textContent: label }),
+      );
+      if (field && isNew(field)) li.append(Object.assign(document.createElement('em'), { className: 'rs-sv-new', textContent: 'New best!' }));
+      return li;
+    };
+    const tiles = [
+      tile('🌊', 'Highest wave', String(sv.wave), 'wave'),
+      tile('✅', 'Waves completed', String(sv.cleared ?? 0), 'cleared'),
+      tile('🧟', 'Zombies defeated', String(sv.defeated), null),
+      ...(me ? [tile('💥', 'Your zombies', String(me.score), 'defeats')] : []),
+      tile('⏱', 'Time in play', playedClock(sv.activeMs ?? 0), 'activeMs'),
+    ];
+    $('rs-sv-stats').replaceChildren(...tiles);
+
+    // The upgrades taken: each once, at the level it reached, in the order first taken.
+    const box = $('rs-sv-upgrades');
+    const picks = me?.upgrades ?? [];
+    box.hidden = !me;
+    if (me) {
+      const order: UpgradeId[] = [];
+      const level = new Map<UpgradeId, number>();
+      for (const p of picks) {
+        if (!UPGRADE_DEFS[p.id]) continue;
+        if (!level.has(p.id)) order.push(p.id);
+        level.set(p.id, Math.max(level.get(p.id) ?? 0, p.level));
+      }
+      const auto = picks.filter((p) => p.auto).length;
+      const head = document.createElement('div');
+      head.className = 'rs-sv-head';
+      head.textContent = picks.length
+        ? `Your upgrades · ${picks.length} pick${picks.length === 1 ? '' : 's'}${auto ? ` (${auto} chosen for you)` : ''}`
+        : 'Your upgrades · none taken';
+      const list = document.createElement('ul');
+      list.className = 'rs-sv-ups';
+      list.setAttribute('aria-label', 'Your upgrades');
+      for (const id of order) {
+        const def = UPGRADE_DEFS[id];
+        const lv = level.get(id) ?? 1;
+        const li = document.createElement('li');
+        li.className = `rs-sv-up${lv >= def.maxLevel ? ' max' : ''}`;
+        li.dataset.id = id;
+        li.title = `${def.name} level ${lv} of ${def.maxLevel}: ${def.total(lv)}`;
+        li.innerHTML = `<span class="rs-sv-up-icon">${upgradeIcon(id)}</span><span class="rs-sv-up-name"></span><b></b>`;
+        li.querySelector('.rs-sv-up-name')!.textContent = def.name;
+        li.querySelector('b')!.textContent = lv >= def.maxLevel ? `Lv ${lv} max` : `Lv ${lv}`;
+        list.append(li);
+      }
+      box.replaceChildren(head, ...(order.length ? [list] : []));
+    }
+
+    // This device's bests.
+    const best = $('rs-sv-best');
+    best.hidden = !rec;
+    if (rec) {
+      const b = rec.best;
+      const line = `Wave ${b.wave} · ${b.cleared} wave${b.cleared === 1 ? '' : 's'} completed · ${b.defeats} zombie${b.defeats === 1 ? '' : 's'} · ${playedClock(b.activeMs)}`;
+      best.classList.toggle('record', rec.hadBest && rec.improved.length > 0);
+      best.textContent = !rec.hadBest
+        ? `🏅 Your first Survival match on this device: ${line}. Beat it next time!`
+        : rec.improved.length
+          ? `🏅 New personal best! Your bests: ${line}`
+          : `🏅 Personal best: ${line} (${b.matches} matches on this device)`;
+    }
   }
 
   private renderSoloResults(r: RoundView): void {
@@ -717,6 +811,12 @@ export class RoundUi {
             rows: [...$('rs-board').children].map((li) => ({ rank: Number((li as HTMLElement).dataset.rank), name: li.querySelector('.nick')?.textContent, score: Number(li.querySelector('.rs-score')?.firstChild?.textContent), top: /\bp[123]\b/.test(li.className), me: li.classList.contains('me'), team: (li as HTMLElement).dataset.team ?? null, note: li.querySelector('.rs-name small')?.textContent ?? '', badge: !!li.querySelector('.team-badge') })),
             teams: $('rs-teams').hidden ? null : [...$('rs-teams').children].map((b) => ({ team: (b as HTMLElement).dataset.team, score: Number(b.querySelector('.rs-team-score')?.textContent), win: b.classList.contains('win'), mine: b.classList.contains('mine'), tag: b.querySelector('.rs-team-tag')?.textContent })),
             note: $('rs-note').hidden ? '' : $('rs-note').textContent, view: $('results').dataset.view ?? '', replay: !$('rs-replay').hidden,
+            survival: $('rs-survival').hidden ? null : {
+              stats: [...$('rs-sv-stats').children].map((li) => ({ k: (li as HTMLElement).dataset.stat, v: li.querySelector('b')?.textContent, record: li.classList.contains('record') })),
+              upgrades: [...$('rs-sv-upgrades').querySelectorAll<HTMLElement>('.rs-sv-up')].map((li) => ({ id: li.dataset.id, text: li.textContent })),
+              upgradesHead: $('rs-sv-upgrades').querySelector('.rs-sv-head')?.textContent ?? '',
+              best: $('rs-sv-best').hidden ? '' : $('rs-sv-best').textContent, bestRecord: $('rs-sv-best').classList.contains('record'),
+            },
             personal: $('rs-personal').hidden ? null : { stats: [...$('rs-stats').children].map((li) => ({ k: (li as HTMLElement).dataset.stat, v: li.querySelector('b')?.textContent })), awards: [...$('rs-awards').children].map((li) => (li as HTMLElement).dataset.award) },
             again: !$<HTMLButtonElement>('rs-again').disabled, lobby: !$<HTMLButtonElement>('rs-lobby').disabled, art: !$('rs-art').hidden, confetti: $('rs-confetti').childElementCount,
           }

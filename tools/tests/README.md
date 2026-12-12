@@ -746,7 +746,7 @@ expects each zombie hit to deal the zombie damage reduced by the player's curren
 ```
 node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs --no-server    # rules and headless simulations only
 PORT=3364 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":4000,"waves":4,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs http://localhost:3364/      # plus over the wire
 PORT=3365 SOLO_TESTING=1 node server/index.ts
@@ -757,3 +757,29 @@ The headless part runs the bots on a simulated clock (`performance.now` replaced
 takes a fraction of a second. `survival.mjs`, `survival-pause.mjs` and `upgrades.mjs` now pin their waves to Normal zombies
 (`"waveMix":[[1,0,0]]`, and `"zombieTypes":{"normal":{"health":50}}` instead of the removed `zombieHealth`); restart their servers
 with the commands in their headers. The page test turns the falling snow off while it measures (`koreez.snowfall(false)`).
+
+## Phase 3.19.8 — Endless Survival
+
+```
+node --disable-warning=ExperimentalWarning tools/tests/endless.mjs --no-server    # rules and headless simulations only
+PORT=3366 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
+SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":30,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":10,"maxActive":2,"endless":{"after":2,"zombiesPerWave":0.5,"healthPerWave":0.5,"damagePerWave":0.5,"speedPerWave":0.05,"maxHealthFactor":2,"maxDamageFactor":3,"maxSpeedFactor":1.1},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+node server/index.ts
+node --disable-warning=ExperimentalWarning tools/tests/endless.mjs http://localhost:3366/      # plus over the wire (about 3 min)
+PORT=3367 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":6000,"soloZombies":[2,1,1,1,2],"waveMix":[[1,0,0]],"maxActive":2,"zombieTypes":{"normal":{"health":25}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+node server/index.ts
+node tools/tests/endless-ui.mjs http://localhost:3367/ [--shots DIR]                             # after npm run build
+```
+
+`endless.mjs`: the rules (waves 1–5 untouched, growth and caps, any wave number, broken tuning, milestones, upgrade exhaustion, the
+pick payload, the HUD texts, the personal bests with a fake storage); headless, the director over waves 1–60 for 1/2/4/16 players,
+wave numbers up to 2^53, 500 waves in a row (time, heap, pool), a capped Runner's measured speed, the time in play without a pause;
+over the wire, a solo match to wave 26 (every upgrade maxed after 23 picks, then no cards and no deadlock), a lost match and its
+rematch, two players in step with a reconnect. Its endless tuning starts after wave 2 and caps low so a short match reaches the caps.
+`endless-ui.mjs`: "Wave X", zombies left with the queued ones, the milestone (cards and banner), two-card and one-card offers
+(shown with `koreez.upgradesShow`), the stronger-horde note, the results, and the bests in localStorage across a rematch and a reload.
+
+Survival has no victory any more: `survival.mjs`, `upgrades.mjs`, `zombie-types.mjs` and `survival-ui.mjs` now check that wave 6
+(or 5) follows and end the match themselves (the host's `round:end`, or by going down). The `waves` tuning key is gone (ignored).
+`survival-ui.mjs` also shows the HUD banner behind headless Chrome's always-open pause menu (hidden there since 763963e).

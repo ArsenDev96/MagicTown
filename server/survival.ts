@@ -5,15 +5,16 @@
  *
  *   wave N: zombiesForWave(N, players) zombies to defeat, of the kinds waveKinds() gives (Normal, Runner, Tank; Phase 3.19.7) in a
  *           shuffled order; at most `maxActive` in play at once, a replacement appears as one falls
- *   every zombie of the wave defeated: the intermission (survivors recover, the eliminated return), then wave N+1
- *   wave 5 done: victory.   every player eliminated: defeat.   the host ends the match: `ended` (by the room, not here)
+ *   every zombie of the wave defeated: the intermission (survivors recover, the eliminated return), then wave N+1, endlessly
+ *           (Phase 3.19.8: after wave 5 every wave is bigger and its zombies stronger, within the bounds of SURVIVAL.endless)
+ *   every player eliminated: the match is over (`defeat`).   the host ends the match: `ended` (by the room, not here)
  *
  * Balancing numbers: shared/survival.ts. Zombie movement and swipes: server/bots.ts. The world (server/world.ts) decides hits
  * and health, tells the director who stands where and who is in play, and reports every zombie it defeats (zombieDefeated).
  */
 import {
-  kindIndex, waveKinds, withTuning, zombieHealthFor, zombiesForWave, ZOMBIE_KINDS,
-  type SurvivalOverrides, type SurvivalPhase, type SurvivalResult, type SurvivalState, type SurvivalTuning, type ZombieKind,
+  kindIndex, NO_POWER, waveKinds, wavePower, withTuning, zombieHealthFor, zombiesForWave, zombieTypeAt, ZOMBIE_KINDS,
+  type SurvivalOverrides, type SurvivalPhase, type SurvivalResult, type SurvivalState, type SurvivalTuning, type WavePower, type ZombieKind,
 } from '../shared/survival.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import type { BotManager, BotSpec } from './bots.ts';
@@ -39,7 +40,7 @@ export interface SurvivalHost {
   /** Every director step while the match runs (never while paused or over): health regeneration (Phase 3.19.6). */
   tick?(): void;
   send(state: SurvivalState): void;
-  /** The match is over (victory or defeat); the room ends the round. */
+  /** The match is over (every player down); the room ends the round. */
   end(result: SurvivalResult): void;
 }
 
@@ -90,6 +91,13 @@ export class SurvivalDirector {
   private queue: ZombieKind[] = [];
   /** Players the current wave was sized for (its zombies' health scaling). */
   private players = 1;
+  /** Endless waves (Phase 3.19.8): the current wave's zombie strength (all 1 up to `endless.after`). */
+  private power: WavePower = { ...NO_POWER };
+  /** Waves completed this match. */
+  private clearedWaves = 0;
+  /** Time in play (ms): what is banked, and since when it has been running (0: not running; a pause banks it). */
+  private activeBank = 0;
+  private activeSince = 0;
   private readonly rng: () => number;
   private lastSentAt = 0;
   private alive = 0;
@@ -115,11 +123,36 @@ export class SurvivalDirector {
 
   /** What a zombie of `kind` is like in this match, for the current wave's players (Phase 3.19.7). */
   spec(kind: ZombieKind): BotSpec {
-    const t = this.tuning.zombieTypes[kind];
+    const t = zombieTypeAt(kind, this.wave, this.tuning); // a later endless wave's damage and speed (Phase 3.19.8)
     return {
-      kind: kindIndex(kind), health: zombieHealthFor(this.players, this.tuning, kind), speed: t.speed, damage: t.damage,
+      kind: kindIndex(kind), health: zombieHealthFor(this.players, this.tuning, kind, this.power.health), speed: t.speed, damage: t.damage,
       cooldownMs: t.attackCooldownMs, scale: t.scale,
     };
+  }
+
+  /** Waves completed this match (Phase 3.19.8). */
+  get cleared(): number {
+    return this.clearedWaves;
+  }
+
+  /** Time the match has been in play (ms), a solo pause left out (Phase 3.19.8). */
+  get activeMs(): number {
+    return this.activeBank + (this.activeSince > 0 ? Math.max(0, Date.now() - this.activeSince) : 0);
+  }
+
+  /** The match's result as it stands (`ended`: the host stopped it; the room asks for this one). */
+  result(kind: SurvivalResult['result']): SurvivalResult {
+    return { result: kind, wave: this.wave, cleared: this.clearedWaves, defeated: this.stats.defeated, activeMs: Math.round(this.activeMs) };
+  }
+
+  /** The clock of time in play: runs while the director runs. */
+  private clockOn(): void {
+    if (this.activeSince === 0) this.activeSince = Date.now();
+  }
+
+  private clockOff(): void {
+    if (this.activeSince > 0) this.activeBank += Math.max(0, Date.now() - this.activeSince);
+    this.activeSince = 0;
   }
 
   /** The current wave's zombies in the order they come into play (tests). */
@@ -144,9 +177,11 @@ export class SurvivalDirector {
   /** The match as pages should show it now (world:init, and every change). */
   state(): SurvivalState {
     const left = this.phase !== 'intermission' ? 0 : this.paused ? this.pausedLeft : Math.max(0, this.intermissionEnds - Date.now());
+    const p = this.power;
     return {
-      n: this.n, phase: this.phase, wave: this.wave, waves: this.tuning.waves, goal: this.goal, defeated: this.defeated,
+      n: this.n, phase: this.phase, wave: this.wave, goal: this.goal, defeated: this.defeated,
       zombies: this.bots.active, mix: this.mix.slice(), alive: this.alive, total: this.total, leftMs: left,
+      ...(p.health !== 1 || p.damage !== 1 || p.speed !== 1 ? { power: [p.health, p.damage, p.speed] } : {}),
       ...(this.paused ? { paused: true } : {}),
     };
   }
@@ -155,6 +190,7 @@ export class SurvivalDirector {
   start(): void {
     if (this.disposed || this.started) return;
     this.started = true;
+    this.clockOn();
     this.count();
     this.beginWave(1);
     this.timer = setInterval(() => this.step(), this.tuning.tickMs);
@@ -165,6 +201,7 @@ export class SurvivalDirector {
     clearInterval(this.timer);
     this.timer = undefined;
     this.paused = false;
+    this.clockOff();
   }
 
   get isPaused(): boolean {
@@ -181,6 +218,7 @@ export class SurvivalDirector {
     clearInterval(this.timer);
     this.timer = undefined;
     this.paused = true;
+    this.clockOff(); // a solo pause is not time in play (Phase 3.19.8)
     this.pausedLeft = Math.max(0, this.intermissionEnds - Date.now());
     this.send();
     return true;
@@ -192,6 +230,7 @@ export class SurvivalDirector {
     this.paused = false;
     if (this.disposed || this.finished) return;
     this.intermissionEnds = Date.now() + this.pausedLeft;
+    this.clockOn();
     this.timer = setInterval(() => this.step(), this.tuning.tickMs);
     this.count();
     this.send();
@@ -244,7 +283,8 @@ export class SurvivalDirector {
     this.spawned = 0;
     this.stats.waves++;
     this.players = players;
-    this.bots.health = zombieHealthFor(players, this.tuning);
+    this.power = wavePower(wave, this.tuning);
+    this.bots.health = zombieHealthFor(players, this.tuning, 'normal', this.power.health);
     // The wave's kinds, shuffled (Fisher–Yates), so Runners and Tanks turn up throughout the wave rather than in a block.
     this.mix = waveKinds(wave, this.goal, this.tuning);
     const queue: ZombieKind[] = [];
@@ -301,16 +341,10 @@ export class SurvivalDirector {
     this.maybeSend(now);
   }
 
+  /** Every zombie of the wave defeated: an intermission, then the next wave (Survival is endless: Phase 3.19.8). */
   private waveDone(): void {
     this.bots.setPopulation(0, [], 0);
-    if (this.wave >= this.tuning.waves) {
-      this.phase = 'victory';
-      this.finished = true;
-      this.send();
-      this.stop();
-      this.host.end({ result: 'victory', wave: this.wave, waves: this.tuning.waves, defeated: this.stats.defeated });
-      return;
-    }
+    this.clearedWaves++;
     this.phase = 'intermission';
     this.intermissionEnds = Date.now() + this.tuning.intermissionMs;
     this.host.intermission(); // survivors recover; the eliminated return (there is a mate alive, or the match would be lost)
@@ -318,7 +352,7 @@ export class SurvivalDirector {
     this.send();
   }
 
-  /** Every player eliminated: the match is lost. */
+  /** Every player eliminated: the match is over. */
   private checkDefeat(): boolean {
     if (this.finished || this.phase !== 'wave' || this.total === 0 || this.alive > 0) return false;
     this.phase = 'defeat';
@@ -326,7 +360,7 @@ export class SurvivalDirector {
     this.bots.setPopulation(0, [], 0);
     this.send();
     this.stop();
-    this.host.end({ result: 'defeat', wave: this.wave, waves: this.tuning.waves, defeated: this.stats.defeated });
+    this.host.end(this.result('defeat'));
     return true;
   }
 

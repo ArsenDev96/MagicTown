@@ -202,7 +202,7 @@ async function clearWave(fighters, ms = 45000) {
   const c = fighters[0];
   const w = c.st.wave;
   await Promise.all(fighters.map((f) => fight(f, waveOver(c, w), ms)));
-  return c.st.phase === 'intermission' || c.st.phase === 'victory';
+  return c.st.phase === 'intermission';
 }
 /** Waits for the next wave to start (the intermission over). */
 const nextWave = (c, w) => waitFor(() => c.st.wave === w && c.st.phase === 'wave', T.intermissionMs + 6000);
@@ -350,7 +350,10 @@ async function fullRun() {
   await clearWave([A]);
   const firstHit = A.zhits.map((h) => h.m).find((h) => h[3] === A.id() && h[2] === T.zombieTypes.normal.health && h[1] < T.zombieTypes.normal.health);
   check('Power Surge: a hit takes 30 instead of 25', !!firstHit && firstHit[2] - firstHit[1] === 30, JSON.stringify(firstHit));
-  check('victory after five waves; no cards after the last wave', await waitFor(() => A.room.round?.survival?.result === 'victory', 8000) && !A.ups.some((u) => u.m.offer?.wave === 5));
+  // Endless (Phase 3.19.8): wave 5 is not the last; its intermission offers cards too. The host then ends the match.
+  check('no victory after wave 5: its intermission offers cards too (endless)', await waitFor(() => A.st.phase === 'intermission' && A.st.wave === 5 && A.up?.offer?.wave === 5, 8000) && !A.room.round?.survival);
+  await A.req('round:end');
+  check('the host ends the match: results', await waitFor(() => A.room.round?.survival?.result === 'ended', 8000));
 
   head('rematch: every upgrade resets');
   const again = await A.req('round:rematch');
@@ -467,7 +470,9 @@ async function fullRun() {
   check(`Regeneration: about ${regenRate} HP per second, as small 'regen' updates`, gained >= 3 * regenRate - 1 && gained <= 3.2 * regenRate + 1 && regens.length >= 2 && regens.every(({ m }) => m[1] <= m[2]), `+${gained} in 3.2 s (${regens.length} updates)`);
   P.at(0, 0.12, 0); Q.at(3, 0.12, 0);
   await clearWave([P, Q]);
-  check('victory; no cards after the last wave', await waitFor(() => P.room.round?.survival?.result === 'victory', 8000) && !P.ups.some((u) => u.m.offer?.wave === 5));
+  check('no victory after wave 5: cards after it too (endless)', await waitFor(() => P.st.phase === 'intermission' && P.st.wave === 5 && P.up?.offer?.wave === 5, 8000) && !P.room.round?.survival);
+  await P.req('round:end');
+  await waitFor(() => P.room.round?.survival?.result === 'ended', 8000);
 
   // ===== Match 3 (rematch): reset, Recovery, elimination and revival keep upgrades, reconnecting =====
   head('rematch (co-op): reset, Recovery, elimination keeps upgrades');

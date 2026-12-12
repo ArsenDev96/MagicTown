@@ -59,7 +59,8 @@ import {
 } from '../shared/rooms.ts';
 import { rankByScore, teamWinner, UNLIMITED, type RoundView, type TeamResult } from '../shared/rounds.ts';
 import { computeAwards, EMPTY_STATS, type AwardId, type PlayerStats } from '../shared/awards.ts';
-import { SURVIVAL, type PauseReply, type SurvivalResult } from '../shared/survival.ts';
+import type { PauseReply, SurvivalResult } from '../shared/survival.ts';
+import type { UpgradePick } from '../shared/upgrades.ts';
 import { Round, type RoundTiming } from './round.ts';
 import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig } from './world.ts';
 
@@ -143,6 +144,8 @@ interface Standing {
   /** Phase 3.18: what the world measured, and the awards (set when the round ends). */
   stats: PlayerStats;
   awards: AwardId[];
+  /** Survival (Phase 3.19.8): the upgrades the player took, in order; null in the other modes. */
+  upgrades: UpgradePick[] | null;
 }
 
 export interface LobbyOptions {
@@ -767,7 +770,7 @@ export class Lobby {
     const list: Omit<Standing, 'rank'>[] = [];
     for (const m of room.members) {
       const s = m.player ? { ko: m.player.info.ko, out: m.player.info.out } : world?.reserved(m.session);
-      if (s) list.push({ member: m, name: m.name, look: this.lookOf(m), score: s.ko, out: s.out, away: !m.conn, team: m.team, stats: world?.statsOf(m.player, m.session) ?? { ...EMPTY_STATS }, awards: [] });
+      if (s) list.push({ member: m, name: m.name, look: this.lookOf(m), score: s.ko, out: s.out, away: !m.conn, team: m.team, stats: world?.statsOf(m.player, m.session) ?? { ...EMPTY_STATS }, awards: [], upgrades: world?.upgradesOf(m.player, m.session) ?? null });
     }
     room.standings = rankByScore(list);
     this.finishRound(room, round, world);
@@ -777,10 +780,11 @@ export class Lobby {
   /** The mode's result (Survival's outcome, team totals, or the Free-for-All winners) is logged and kept. */
   private finishRound(room: Room, round: Round, world: GameWorld | null): void {
     if (this.survivalMode(room)) {
-      // The director's own result (victory or defeat); the host ending the match early is `ended`.
+      // The director's own result (every player down); the host ending the match is `ended`, as it stood.
       const d = world?.director;
-      room.survivalResult ??= { result: 'ended', wave: d?.wave ?? 0, waves: SURVIVAL.waves, defeated: d?.stats.defeated ?? 0 };
-      this.log(room, `round ${round.id} ${round.outcome}: ${room.survivalResult.result} (wave ${room.survivalResult.wave} of ${room.survivalResult.waves}, ${room.survivalResult.defeated} zombies defeated)`);
+      room.survivalResult ??= d ? d.result('ended') : { result: 'ended', wave: 0, cleared: 0, defeated: 0, activeMs: 0 };
+      const sr = room.survivalResult;
+      this.log(room, `round ${round.id} ${round.outcome}: ${sr.result} (wave ${sr.wave} reached, ${sr.cleared} cleared, ${sr.defeated} zombies defeated, ${Math.round(sr.activeMs / 1000)} s in play)`);
       return;
     }
     // Team modes (Phase 3.16): the totals the world kept (including knockouts of players who left).
@@ -881,7 +885,7 @@ export class Lobby {
     return {
       id: r.id, state: r.state, seconds: r.seconds, serverNow: Date.now(), goAt: r.goAt, endsAt: r.endsAt, endedAt: r.endedAt,
       outcome: r.outcome, waitingFor: r.waitingFor,
-      standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away, team: x.team, stats: { ...x.stats }, awards: [...x.awards] })) ?? null,
+      standings: room.standings?.map((x) => ({ id: x.member.id, name: x.name, look: x.look, score: x.score, out: x.out, rank: x.rank, away: x.away, team: x.team, stats: { ...x.stats }, awards: [...x.awards], ...(x.upgrades ? { upgrades: x.upgrades.map((u) => ({ ...u })) } : {}) })) ?? null,
       teams: room.teamResult ? { scores: { ...room.teamResult.scores }, winner: room.teamResult.winner } : null,
       survival: room.survivalResult ? { ...room.survivalResult } : null,
     };

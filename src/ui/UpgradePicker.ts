@@ -1,4 +1,5 @@
 import { UPGRADE_DEFS, levelOf, type PickReply, type UpgradeId, type UpgradeState } from '../../shared/upgrades.ts';
+import { isMilestone } from '../../shared/survival.ts';
 
 /**
  * Survival's between-wave upgrade cards (Phase 3.19.6). During an intermission the server offers three cards; this shows them
@@ -175,7 +176,12 @@ export class UpgradePicker {
       this.shownKey = key;
       this.cardsEl.textContent = '';
       this.cards = [];
-      this.title.textContent = o ? `Wave ${o.wave} cleared! Choose an upgrade` : 'Choose an upgrade';
+      // Phase 3.19.8: every fifth wave is a milestone (the HUD's banner steps behind the cards, so they say it); an offer can
+      // have fewer than three cards once most upgrades are maxed, and the grid narrows to fit them.
+      const milestone = !!o && isMilestone(o.wave);
+      this.title.textContent = !o ? 'Choose an upgrade' : milestone ? `🏆 ${o.wave} waves survived! Choose an upgrade` : `Wave ${o.wave} cleared! Choose an upgrade`;
+      this.root.classList.toggle('milestone', milestone);
+      this.cardsEl.style.setProperty('--up-n', String(Math.max(1, o?.cards.length ?? 3)));
       if (o) {
         o.cards.forEach((id, i) => {
           const def = UPGRADE_DEFS[id];
@@ -217,7 +223,10 @@ export class UpgradePicker {
     if (o?.picked) {
       const def = UPGRADE_DEFS[o.picked];
       this.foot.textContent = `✓ ${def.name} Lv ${levelOf(u!.levels, o.picked)}${o.auto ? ' (chosen for you)' : ''}`;
-    } else this.foot.textContent = this.pending ? 'Choosing…' : 'Click or tap a card, or press 1–3';
+    } else {
+      const n = this.cards.length;
+      this.foot.textContent = this.pending ? 'Choosing…' : `Click or tap a card, or press ${n > 1 ? `1–${n}` : '1'}`;
+    }
   }
 
   private async choose(id: UpgradeId, byPointer: boolean): Promise<void> {
@@ -271,10 +280,12 @@ export class UpgradePicker {
   }
 
   /** Test and debugging aid. */
-  describe(): { shown: boolean; open: boolean; cards: string[]; picked: string | null; pending: string | null; timer: string; toast: string | null } {
+  describe(): { shown: boolean; open: boolean; cards: string[]; picked: string | null; pending: string | null; timer: string; toast: string | null; title: string; milestone: boolean; foot: string; columns: string } {
     return {
       shown: this.visible, open: this.open, cards: this.cards.map((c) => c.id), picked: this.state?.offer?.picked ?? null, pending: this.pending,
       timer: this.timerText.textContent ?? '', toast: this.toast.hidden ? null : this.toast.textContent,
+      title: this.title.textContent ?? '', milestone: this.root.classList.contains('milestone'), foot: this.foot.textContent ?? '',
+      columns: getComputedStyle(this.cardsEl).gridTemplateColumns,
     };
   }
 }

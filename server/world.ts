@@ -79,7 +79,7 @@ import { BOT_TUNING } from '../shared/bots.ts';
 import { withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import {
   NO_MODS, damageTaken, levelOf, parsePick, rollOffer, upgradeMods, upgradedDamage, upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
-  UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradeState,
+  UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradePick, type UpgradeState,
 } from '../shared/upgrades.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
@@ -186,9 +186,11 @@ interface Build {
   /** The cards on offer in this intermission (null between offers), and the last upgrade:state counter sent. */
   offer: UpgradeOffer | null;
   n: number;
+  /** Every upgrade taken, in order (Phase 3.19.8: the results list them). At most one per wave, so it stays small. */
+  picks: UpgradePick[];
 }
 
-const newBuild = (): Build => ({ levels: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>, mods: { ...NO_MODS }, offer: null, n: 0 });
+const newBuild = (): Build => ({ levels: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>, mods: { ...NO_MODS }, offer: null, n: 0, picks: [] });
 
 /** What the server measures for one player over one round (see shared/awards.ts). */
 interface Tally {
@@ -520,9 +522,9 @@ export class GameWorld {
   }
 
   /**
-   * A wave was cleared (never the last: that is the victory): every player of the match, in play, eliminated (they are back by
-   * now) or with a dropped page (it gets them back on reconnecting), is offered up to three random upgrades still below their
-   * maximum level.
+   * A wave was cleared (Survival is endless: every wave, Phase 3.19.8): every player of the match, in play, eliminated (they are
+   * back by now) or with a dropped page (it gets them back on reconnecting), is offered up to three random upgrades still below
+   * their maximum level: fewer when fewer are left, and none at all (no cards, nothing to wait for) once every upgrade is maxed.
    */
   private openOffers(): void {
     if (!this.director) return;
@@ -555,6 +557,7 @@ export class GameWorld {
     const before = this.maxHp(b);
     b.levels[id] = Math.min(UPGRADE_DEFS[id].maxLevel, levelOf(b.levels, id) + 1);
     b.mods = upgradeMods(b.levels);
+    b.picks.push({ id, level: b.levels[id], wave: b.offer?.wave ?? this.director?.wave ?? 0, ...(auto ? { auto: true } : {}) });
     if (b.offer) { b.offer.picked = id; if (auto) b.offer.auto = true; }
     const gain = this.maxHp(b) - before;
     const rec = this.holderOf(b);
@@ -803,7 +806,7 @@ export class GameWorld {
       ...(this.teamMode && !this.survival ? { teamScores: [this.teamScores.aliens, this.teamScores.zombies] as [number, number] } : {}),
       radar: this.radarFor(rec, now),
       ...(this.bots ? { bots: this.bots.snapshot() } : {}),
-      ...(this.director ? { survival: this.director.state(), upgrades: this.upgradeState(rec.build) } : {}),
+      ...(this.director ? { survival: this.director.state(), upgrades: this.upgradeState(rec.build), maxHp: this.maxHp(rec.build) } : {}),
     });
     this.others(rec).emit('player:joined', wire(rec, now));
     this.emit('world:count', this.players.size);
@@ -1413,6 +1416,13 @@ export class GameWorld {
       }
     }
     t.lastAt = now;
+  }
+
+  /** Survival (Phase 3.19.8): the upgrades a player took this match, in order (their record, else their session's); null elsewhere. */
+  upgradesOf(rec: PlayerRecord | null, session: string | null): UpgradePick[] | null {
+    if (!this.survival) return null;
+    const b = rec ? rec.build : session ? this.builds.get(session) : undefined;
+    return b ? b.picks.map((p) => ({ ...p })) : [];
   }
 
   /** What the round measured for a player (their record if in the game, else the kept tally), as sent with the results. */

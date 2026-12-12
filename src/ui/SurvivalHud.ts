@@ -1,9 +1,24 @@
-import { SURVIVAL, type SurvivalResult, type SurvivalState } from '../../shared/survival.ts';
+import { isMilestone, SURVIVAL, type SurvivalResult, type SurvivalState } from '../../shared/survival.ts';
+
+/** "+15% health · +9% damage · +5% speed" for an endless wave's zombie factors (Phase 3.19.8); '' when they are all 1. */
+export function powerText(power: readonly number[] | undefined): string {
+  if (!power) return '';
+  const names = ['health', 'damage', 'speed'];
+  return power.map((f, i) => ({ p: Math.round((f - 1) * 100), n: names[i] })).filter((x) => x.p > 0).map((x) => `+${x.p}% ${x.n}`).join(' · ');
+}
+
+/** "12:34" or "1:02:03" for a time in play (ms, whole seconds). */
+export function playedClock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${two(m)}:${two(r)}` : `${m}:${two(r)}`;
+}
 
 /**
  * Survival's HUD (Phase 3.19.1; zombie combat since Phase 3.19.3): a small panel (wave, zombies left, players still standing, our
  * own zombie defeats, the intermission countdown), our health bar, a red flash when a zombie hits us, a banner for wave changes,
- * intermissions and the end, and a line for an eliminated player. Self-contained DOM, touched only when a value changes.
+ * intermissions, milestones (every five waves cleared: Phase 3.19.8) and the end, and a line for an eliminated player. Self-contained DOM, touched only when a value changes.
  * Everything shown comes from the server (shared/survival.ts); nothing here decides anything.
  */
 export class SurvivalHud {
@@ -16,6 +31,7 @@ export class SurvivalHud {
   private readonly banner: HTMLElement;
   private readonly bannerTitle: HTMLElement;
   private readonly bannerSub: HTMLElement;
+  private readonly bannerNote: HTMLElement;
   private readonly out: HTMLElement;
   private readonly health: HTMLElement;
   private readonly healthFill: HTMLElement;
@@ -51,7 +67,7 @@ export class SurvivalHud {
       stats.append(s);
       return b;
     };
-    this.left = stat('🧟', 'Zombies left in this wave');
+    this.left = stat('🧟', 'Zombies left in this wave (those still to come included)');
     this.alive = stat('👽', 'Players still standing', 'sv-alive');
     this.mine = stat('💥', 'Zombies you defeated');
     this.bar = el('div', 'sv-bar');
@@ -62,7 +78,9 @@ export class SurvivalHud {
     this.banner.hidden = true;
     this.bannerTitle = el('div', 'sv-banner-title');
     this.bannerSub = el('div', 'sv-banner-sub');
-    this.banner.append(this.bannerTitle, this.bannerSub);
+    this.bannerNote = el('div', 'sv-banner-note');
+    this.bannerNote.hidden = true;
+    this.banner.append(this.bannerTitle, this.bannerSub, this.bannerNote);
     this.banner.setAttribute('role', 'status');
 
     this.out = el('div', 'sv-out', 'You are down! You return when your team clears the wave.');
@@ -105,21 +123,27 @@ export class SurvivalHud {
       // Phase 3.19.7: the wave's Runners and Tanks, when there are any ("Defeat 12 zombies! · 3 Runners · 2 Tanks").
       const [, runners = 0, tanks = 0] = s.mix ?? [];
       const extra = [runners ? `${runners} Runner${runners === 1 ? '' : 's'}` : '', tanks ? `${tanks} Tank${tanks === 1 ? '' : 's'}` : ''].filter(Boolean);
-      this.say(`Wave ${s.wave}`, `Defeat ${s.goal} zombie${s.goal === 1 ? '' : 's'}!${extra.length ? ' · ' + extra.join(' · ') : ''}`, now + 3.2);
+      // Phase 3.19.8: an endless wave's stronger zombies ("Stronger horde: +15% health · +9% damage · +5% speed").
+      const power = powerText(s.power);
+      this.say(`Wave ${s.wave}`, `Defeat ${s.goal} zombie${s.goal === 1 ? '' : 's'}!${extra.length ? ' · ' + extra.join(' · ') : ''}`, now + 3.2, power ? `Stronger horde: ${power}` : '');
     } else if (s.phase === 'intermission' && this.lastPhase !== 'intermission') {
-      this.say(`Wave ${s.wave} cleared!`, '', now + SURVIVAL.intermissionMs / 1000 + 5);
-    } else if (s.phase === 'victory' && this.lastPhase !== 'victory') {
-      this.say('Victory!', `All ${s.waves} waves survived.`, now + 8);
+      // A milestone every five waves cleared (Phase 3.19.8): a golden banner.
+      const until = now + SURVIVAL.intermissionMs / 1000 + 5;
+      if (isMilestone(s.wave)) this.say(`🏆 ${s.wave} waves survived!`, '', until, 'Milestone reached. The horde keeps growing…', true);
+      else this.say(`Wave ${s.wave} cleared!`, '', until);
     } else if (s.phase === 'defeat' && this.lastPhase !== 'defeat') {
-      this.say('Defeat', `The horde won in wave ${s.wave}.`, now + 8);
+      this.say('Game over', `The horde stopped you in wave ${s.wave}.`, now + 8);
     }
     this.lastWave = s.wave > 0 ? s.wave : this.lastWave;
     this.lastPhase = s.phase;
   }
 
-  private say(title: string, sub: string, until: number): void {
+  private say(title: string, sub: string, until: number, note = '', milestone = false): void {
     this.bannerTitle.textContent = title;
     this.bannerSub.textContent = sub;
+    this.bannerNote.textContent = note;
+    this.bannerNote.hidden = !note;
+    this.banner.classList.toggle('milestone', milestone);
     this.bannerUntil = until;
     this.bannerKey = '';
     this.banner.classList.remove('pop');
@@ -150,11 +174,13 @@ export class SurvivalHud {
     // A paused match (Phase 3.20.1) shows its intermission's time left without counting down.
     const left = s.phase !== 'intermission' ? 0 : Math.max(0, Math.ceil((s.leftMs - (s.paused ? 0 : (now - this.receivedAt) * 1000)) / 1000));
     const remaining = Math.max(0, s.goal - s.defeated);
-    const key = `${s.phase}|${s.wave}|${s.waves}|${remaining}|${s.goal}|${s.alive}|${s.total}|${defeats}|${left}`;
+    const key = `${s.phase}|${s.wave}|${remaining}|${s.goal}|${s.zombies}|${s.alive}|${s.total}|${defeats}|${left}`;
     if (key !== this.shown) {
       this.shown = key;
       this.panel.hidden = false;
-      this.wave.textContent = s.phase === 'intermission' ? `Wave ${s.wave} / ${s.waves} · next in ${left}s` : `Wave ${s.wave} / ${s.waves}`;
+      // Endless (Phase 3.19.8): "Wave 7", never "of N". Zombies left counts those still to come (a wave bigger than the 24 in play).
+      this.wave.textContent = s.phase === 'intermission' ? `Wave ${s.wave} · next in ${left}s` : `Wave ${s.wave}`;
+      this.left.parentElement!.title = s.phase === 'wave' ? `${remaining} zombies left in this wave: ${s.zombies} in play, ${Math.max(0, remaining - s.zombies)} still to come` : 'Zombies left in this wave';
       this.left.textContent = s.phase === 'wave' ? String(remaining) : '0';
       this.alive.textContent = `${s.alive}/${s.total}`;
       this.mine.textContent = String(defeats);
@@ -199,12 +225,13 @@ export class SurvivalHud {
     return Math.max(0, (s.leftMs - (s.paused ? 0 : (now - this.receivedAt) * 1000)) / 1000);
   }
 
-  /** What the results show for a finished match. */
+  /** What the results show for a finished match (Phase 3.19.8: endless, so the wave reached is the headline). */
   static describe(r: SurvivalResult): { title: string; sub: string } {
     const n = r.defeated ?? 0;
+    const c = r.cleared ?? 0;
     const zombies = `${n} zombie${n === 1 ? '' : 's'} defeated`;
-    if (r.result === 'victory') return { title: 'Victory!', sub: `All ${r.waves} waves survived · ${zombies}` };
-    if (r.result === 'defeat') return { title: 'Defeat', sub: `The horde won in wave ${r.wave} of ${r.waves} · ${zombies}` };
-    return { title: 'Match ended', sub: `The host ended the match in wave ${r.wave} of ${r.waves} · ${zombies}` };
+    const waves = `${c} wave${c === 1 ? '' : 's'} survived`;
+    if (r.result === 'defeat') return { title: `Wave ${r.wave} reached`, sub: `The horde stopped you · ${waves} · ${zombies}` };
+    return { title: `Wave ${r.wave} reached`, sub: `The host ended the match · ${waves} · ${zombies}` };
   }
 }

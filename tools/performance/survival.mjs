@@ -192,7 +192,7 @@ async function repeat() {
       await A.req('room:start', {});
       await A.until(() => A.room?.round?.state === 'active', 15000);
       const started = Date.now();
-      for (let w = 1; w <= SURVIVAL.waves; w++) {
+      for (let w = 1; w <= 5; w++) { // Survival is endless (Phase 3.19.8): five waves, then the host ends the match
         await A.until(() => A.st?.wave === w && A.st.phase === 'wave', 15000);
         const end = Date.now() + 10000;
         while (Date.now() < end && A.st.wave === w && A.st.phase === 'wave') {
@@ -200,6 +200,7 @@ async function repeat() {
           await sleep(400);
         }
       }
+      await A.req('round:end');
       await A.until(() => A.room?.round?.survival, 8000);
       matches.push({ match: m, result: A.room?.round?.survival?.result ?? null, seconds: r2((Date.now() - started) / 1000) });
       A.s.disconnect();

@@ -2185,6 +2185,24 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 .rs-award small { font-size: 11px; font-weight: 700; opacity: 0.7; line-height: 1.1; }
 .rs-badges { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; }
 .rs-badges i { font-style: normal; font-size: 13px; }
+/* Endless Survival's results (Phase 3.19.8): the match, the upgrades taken and this device's personal bests. */
+.rs-survival { width: 100%; margin: 0 0 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.rs-sv-stats { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 520px; display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
+.rs-sv-stat { position: relative; display: grid; justify-items: center; align-content: start; min-width: 0; padding: 5px 6px 4px; text-align: center; border-radius: 14px; background: linear-gradient(180deg, #eafbf0, #d8f5e3); color: #1d5a3a; }
+.rs-sv-icon { font-size: 17px; line-height: 1; }
+.rs-sv-stat b { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.rs-sv-stat small { font-size: 10.5px; font-weight: 800; opacity: 0.75; line-height: 1.1; }
+.rs-sv-stat.record { background: linear-gradient(180deg, #fff4c8, #ffe58a); color: #6b4a00; box-shadow: 0 0 0 2px #ffc93c; }
+.rs-sv-new { position: absolute; top: -8px; right: -6px; padding: 1px 6px; border-radius: 999px; background: #ff7a3c; color: #fff; font: 900 9.5px/1.4 system-ui, sans-serif; font-style: normal; letter-spacing: 0.02em; transform: rotate(6deg); }
+.rs-sv-upgrades { width: 100%; }
+.rs-sv-head { font-size: 12px; font-weight: 800; opacity: 0.75; margin-bottom: 4px; }
+.rs-sv-ups { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+.rs-sv-up { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 3px; border-radius: 999px; background: #f1ecfb; font-size: 12px; font-weight: 800; }
+.rs-sv-up-icon svg { width: 22px; height: 22px; display: block; }
+.rs-sv-up b { font-weight: 900; color: #6a4fc4; font-variant-numeric: tabular-nums; }
+.rs-sv-up.max b { color: #c07a00; }
+.rs-sv-best { padding: 4px 12px; border-radius: 12px; background: #f6f2fd; font-size: 12.5px; font-weight: 800; color: #4a2a8c; }
+.rs-sv-best.record { background: linear-gradient(90deg, #ffe58a, #fff4c8); color: #6b4a00; }
 @media (max-height: 560px) {
   .rs-celebrate { height: clamp(120px, 38vh, 240px); }
   .results[data-view='celebrate'] .rs-card { gap: 4px; }
@@ -2198,6 +2216,9 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   .rs-award-pop { top: 4px; padding: 3px 12px 3px 8px; }
   .rs-award-pop .rs-award-icon { font-size: 20px; }
   .rs-stat { padding: 2px 8px 2px 6px; }
+  .rs-sv-stat { padding: 3px 4px 2px; }
+  .rs-sv-stat b { font-size: 16px; }
+  .rs-survival { gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rs-award-pop.in, .results[data-view='celebrate'] .rs-title { animation: none; }
@@ -2238,6 +2259,10 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 .sv-banner.pop { animation: sv-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
 .sv-banner-title { font: 900 44px/1.05 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.02em; color: #fff6c2; }
 .sv-banner-sub { margin-top: 4px; font-size: 17px; font-weight: 700; }
+/* Endless Survival (Phase 3.19.8): a later wave's stronger zombies, and the golden milestone banner every five waves. */
+.sv-banner-note { margin-top: 6px; display: inline-block; padding: 3px 12px; border-radius: 999px; background: rgba(120, 20, 40, 0.55); font-size: 13.5px; font-weight: 800; letter-spacing: 0.01em; }
+.sv-banner.milestone .sv-banner-title { color: #ffd95e; text-shadow: 0 0 18px rgba(255, 196, 60, 0.85), 0 2px 10px rgba(60, 30, 0, 0.7); }
+.sv-banner.milestone .sv-banner-note { background: linear-gradient(90deg, rgba(255, 196, 60, 0.85), rgba(255, 150, 40, 0.85)); color: #4a2a00; text-shadow: none; }
 @keyframes sv-pop { from { transform: translateX(-50%) scale(0.6); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
 .sv-out {
   position: absolute;
@@ -2333,7 +2358,8 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 .up-picker.hurry .up-timer-bar i { background: linear-gradient(90deg, #ff6a4c, #ffb14a); }
 .up-picker.hurry .up-timer-text { color: #ffb0a0; animation: up-tick 1s ease-in-out infinite; }
 @keyframes up-tick { 50% { transform: scale(1.18); } }
-.up-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.up-cards { --up-n: 3; display: grid; grid-template-columns: repeat(var(--up-n), minmax(0, 1fr)); gap: 10px; max-width: calc(var(--up-n) * 200px); margin: 0 auto; }
+.up-picker.milestone .up-title { color: #ffd95e; text-shadow: 0 0 14px rgba(255, 196, 60, 0.8); }
 .up-card {
   --up: #7b5cf0;
   position: relative;

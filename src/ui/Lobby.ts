@@ -1,6 +1,5 @@
 import { applyPreset, DEFAULT_LOOKS, PRESETS, sanitizeLook, SPECIES, type Look, type SpeciesId } from '../../shared/cosmetics.ts';
 import { DEFAULT_MODE, MODE_LIST, MODES, type ModeDefinition, type ModeId } from '../../shared/modes.ts';
-import { SURVIVAL } from '../../shared/survival.ts';
 import {
   defaultRoomSettings,
   normalizeRoomCode,
@@ -63,7 +62,7 @@ const MODE_ART: Record<ModeId, { colors: [string, string, string]; figures: Figu
 };
 
 /** The length chip of a mode: a clock for timed modes, the wave count for Survival. */
-const lengthChip = (m: ModeDefinition) => (m.rules.teams === 'survival' ? { icon: '🌊', text: `${SURVIVAL.waves} waves` } : { icon: '⏱', text: roundLabel(m.roundSeconds) });
+const lengthChip = (m: ModeDefinition) => (m.rules.teams === 'survival' ? { icon: '🌊', text: 'Endless waves' } : { icon: '⏱', text: roundLabel(m.roundSeconds) });
 
 /** "5 minutes", "1 minute", "Unlimited" (the round-length choices). */
 const durationName = (seconds: number) =>
@@ -632,7 +631,7 @@ export class Lobby {
     chipEl.textContent = mode.name;
     chipEl.dataset.mode = mode.id;
     $('lb-room-time').textContent = mode.rules.teams === 'survival' ? `${lengthChip(mode).icon} ${lengthChip(mode).text}` : `⏱ ${roundLabel(room.roundSeconds)}`; // the room's own length, not the mode's default
-    $('lb-room-time').title = mode.rules.teams === 'survival' ? `Survive ${SURVIVAL.waves} waves` : room.roundSeconds === UNLIMITED ? 'Unlimited round: it goes on until the host ends it' : `Round length: ${durationName(room.roundSeconds)}`;
+    $('lb-room-time').title = mode.rules.teams === 'survival' ? 'Endless waves: survive as long as you can' : room.roundSeconds === UNLIMITED ? 'Unlimited round: it goes on until the host ends it' : `Round length: ${durationName(room.roundSeconds)}`;
     $('lb-count').textContent = `${room.members.length} / ${room.maxPlayers}`;
 
     // Players, then open places (team modes: the two teams side by side).

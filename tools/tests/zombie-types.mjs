@@ -10,7 +10,7 @@
 //
 // Server for part 3 (short waves of one zombie of each type, every upgrade offered so the test can pick what it checks):
 //   PORT=3364 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":4000,"waves":4,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
 //   node server/index.ts
 // The zombie types' own numbers (health, speed, damage, cooldown, size) are the real ones.
 import { io } from 'socket.io-client';
@@ -521,7 +521,8 @@ async function solo() {
   const defeats = myHits(A, t4).filter((h) => h.m[5] === 1);
   const regen = A.health.filter((h) => h.at >= t4 && h.m[0] === A.id() && h.m[3] === 'regen');
   check('Recovery: defeating a typed zombie while hurt gives 5 HP back', defeats.length === 3 && regen.length >= 1 && regen.every((h, i) => true), `${regen.length} recoveries after ${defeats.length} defeats`);
-  check('all four waves of typed zombies cleared: victory', await waitFor(() => A.st.phase === 'victory', 8000), A.st.phase);
+  check('all four waves of typed zombies cleared; the match goes on (endless): wave 5 begins', await nextWave(A, 5), `${A.st.phase} ${A.st.wave}`);
+  await A.req('round:end');
   A.s.disconnect();
 }
 
