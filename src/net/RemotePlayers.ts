@@ -1,7 +1,7 @@
 import { Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { wrapAngle, type MovedMessage, type PlayerId, type PlayerInfo, type RespawnMessage, type SwungMessage } from '../../shared/protocol';
 import { sanitizeLook, type Look } from '../../shared/cosmetics.ts';
-import { isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
+import { isTeamId, kitFor, moveSpeedFactor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import { TEAM_ICON, TEAM_NAME } from '../ui/teamIcons';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
@@ -190,6 +190,10 @@ class RemotePlayer {
   setTeam(team: TeamId | null): void {
     this.team = team;
     this.primary = kitFor(team, this.character.species).primary;
+    // Phase 3.20: a zombie in a team mode moves faster; its walk and sprint poses follow its real speeds (base x the factor).
+    const k = moveSpeedFactor(team);
+    this.character.walkSpeedRef = DEFAULT_TUNING.walkSpeed * k;
+    this.character.sprintSpeedRef = DEFAULT_TUNING.sprintSpeed * k;
     this.teamIcon.hidden = !team;
     if (team) {
       this.teamIcon.innerHTML = TEAM_ICON[team];

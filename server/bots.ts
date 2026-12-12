@@ -37,6 +37,11 @@ export interface BotHost {
    * still find their way on the grid, within the same path budget) and never lose them to distance.
    */
   hunt?: boolean;
+  /**
+   * Factor on the bots' movement speeds (BOT_TUNING's wander and pursue speeds, which stay the base values): the zombies'
+   * strength in a team mode (Phase 3.20, shared/abilities.ts botSpeedFactor). Default 1.
+   */
+  speedFactor?: number;
 }
 
 /** What the host may read of a bot. */
@@ -159,6 +164,9 @@ export class BotManager {
   private readonly cellOf: Int32Array;
   private readonly host: BotHost;
   private readonly hunt: boolean;
+  /** Movement speeds (m/s): BOT_TUNING's times the host's speedFactor, computed once. */
+  private readonly wanderSpeed: number;
+  private readonly pursueSpeed: number;
   private readonly rng: () => number;
   private readonly dirty: BotWire[] = [];
   /** Survival (Phase 3.19.3): health of every bot brought into play from now on (0: bots without health). */
@@ -173,6 +181,9 @@ export class BotManager {
   constructor(host: BotHost, count: number, seed: number, avoid: { x: number; z: number }[], pool = false) {
     this.host = host;
     this.hunt = host.hunt === true;
+    const k = host.speedFactor ?? 1;
+    this.wanderSpeed = T.wanderSpeed * k;
+    this.pursueSpeed = T.pursueSpeed * k;
     this.rng = mulberry32(seed);
     const n = Math.max(0, Math.min(T.maxBots, Math.floor(count)));
     this.next = new Int32Array(n);
@@ -462,7 +473,7 @@ export class BotManager {
       const held = b.target;
       if (held && held.info.y > T.chaseHeight && this.scan(b, now, targets, nt, true)) return;
       const v = this.keepTarget(b, targets, nt);
-      if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, T.wanderSpeed); return; }
+      if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, this.wanderSpeed); return; }
       const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
       if (d <= T.tagRange && now >= b.tagReadyAt && v.info.y <= T.tagHeight) {
         b.state = BotState.Tag;
@@ -671,13 +682,13 @@ export class BotManager {
           }
         } else if (b.state === BotState.Wander && b.needsPath) { want = 0; break; } // wandering: wait for the path
         heading = Math.atan2(tx - b.x, tz - b.z);
-        want = b.state === BotState.Wander ? T.wanderSpeed : T.pursueSpeed;
+        want = b.state === BotState.Wander ? this.wanderSpeed : this.pursueSpeed;
         if (b.state === BotState.Pursue && Math.hypot(tx - b.x, tz - b.z) < 0.9) want = 0; // close enough: wait for the swipe
         break;
       }
       case BotState.Recover:
         heading = Math.atan2(b.rx, b.rz);
-        want = T.wanderSpeed;
+        want = this.wanderSpeed;
         break;
       default:
         want = 0; // idle, tagging

@@ -28,7 +28,8 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
                                    every player at 0 HP ──────────────────────────────────────→ Defeat
 ```
 
-- **Combat.** The alien primary attack (click / tap) hits a zombie in front of you for 25; a snowball hit does 25 too. A zombie has
+- **Combat.** The alien primary attack (click / tap, the Energy Pulse: 7.8 m in Survival and Aliens vs. Zombies, stopped by walls; see
+  Phase 3.20 in the README) hits a zombie in front of you for 25; a snowball hit does 25 too. A zombie has
   60 HP (three hits; more with more players, see below). A hit zombie flinches (pop, puff sound); a defeated one bursts (green burst,
   stars) and is removed from play and from navigation at once. Each zombie is defeated and scored exactly once (to the attacker).
 - **Health.** Players have 100 HP. A zombie's landed swipe takes 15; each zombie can land at most one swipe every 1.5 s, and after
@@ -36,7 +37,7 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
 - **Elimination.** At 0 HP a player is out for the rest of the wave (stays connected, sees the HUD). At the next intermission the
   survivors recover 30 HP (capped at 100) and the eliminated return with 50 HP, as long as at least one teammate survived. When
   every player is down the match is a **defeat**. Clearing wave 5 is a **victory**.
-- **Zombies** spawn at least 24 m from every player and hunt the players across the whole town (no detection range in Survival);
+- **Zombies** chase at 3.68 m/s (3.2 base +15%, the zombies' Phase 3.20 strength), spawn at least 24 m from every player and hunt the players across the whole town (no detection range in Survival);
   a player standing out of reach (higher than 2 m over the ground) makes them switch to a reachable target or gather beneath.
 - **At most 24 zombies are in play at once.** A wave that needs more sends replacements as zombies fall.
 - **Power-ups** (speed, jump, shield) are on as before; a shield blocks zombie damage for its duration.

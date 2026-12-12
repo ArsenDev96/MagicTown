@@ -55,6 +55,9 @@ interface Ring {
 const fx = (yaw: number) => Math.sin(yaw);
 const fz = (yaw: number) => Math.cos(yaw);
 
+/** The Energy Pulse travels at this height over the feet (m); a wall in its way is measured here too (Phase 3.20). */
+export const PULSE_HEIGHT = 0.62;
+
 export class SpeciesFx {
   private readonly rings: Ring[] = [];
   private nextRing = 0;
@@ -70,6 +73,8 @@ export class SpeciesFx {
   private nextParticle = 0;
   private live = 0;
   private time = 0;
+  /** The reach (m) the last Energy Pulse was drawn to (tests). */
+  lastPulseReach = 0;
   readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert', number> = { pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0 };
 
   constructor(private readonly scene: Object3D) {
@@ -102,17 +107,21 @@ export class SpeciesFx {
 
   // --- Effects -----------------------------------------------------------------------------
 
-  /** Energy Pulse from a player at (x, y, z) facing `yaw`: rings and sparkles rush forward. */
-  pulse(x: number, y: number, z: number, yaw: number): void {
+  /**
+   * Energy Pulse from a player at (x, y, z) facing `yaw`: rings and sparkles rush forward to `reach` (m; the base range unless
+   * given: Phase 3.20's longer alien pulse, cut at the first wall). The sparkles fly as far, so the effect shows the real reach.
+   */
+  pulse(x: number, y: number, z: number, yaw: number, reach: number = PRIMARIES['energy-pulse'].range): void {
     this.played.pulse++;
-    const reach = PRIMARIES['energy-pulse'].range;
-    const cy = y + 0.62;
+    this.lastPulseReach = reach;
+    const far = Math.max(0.4, reach / PRIMARIES['energy-pulse'].range);
+    const cy = y + PULSE_HEIGHT;
     this.ring('pulse', x, cy, z, yaw, 0.12, 0.75, 0.34, FX_COLORS.pulse, 0.95, reach);
     this.ring('pulse', x, cy, z, yaw, 0.08, 0.5, 0.3, FX_COLORS.pulseEdge, 1, reach * 0.8);
     this.ring('pulse', x, cy, z, yaw, 0.05, 0.3, 0.24, FX_COLORS.teleport, 1, reach * 0.55);
     for (let i = 0; i < 26; i++) {
       const spread = (Math.random() - 0.5) * 0.9;
-      const speed = 3 + Math.random() * 4.5;
+      const speed = (3 + Math.random() * 4.5) * far;
       const a = yaw + spread * 0.6;
       const c = i % 3 === 0 ? FX_COLORS.pulseEdge : i % 3 === 1 ? FX_COLORS.pulse : WHITE;
       this.particle(x + fx(yaw) * 0.35, cy + (Math.random() - 0.5) * 0.25, z + fz(yaw) * 0.35, fx(a) * speed, (Math.random() - 0.3) * 1.4, fz(a) * speed, 0.35 + Math.random() * 0.25, c, 0);

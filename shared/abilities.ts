@@ -71,6 +71,46 @@ export const PRIMARIES: Readonly<Record<PrimaryId, PrimaryDef>> = {
   'zombie-swipe': { id: 'zombie-swipe', name: 'Zombie Swipe', range: 2.0, halfAngle: (100 * Math.PI) / 180, maxRise: 1.2, impactMs: 220, durationMs: 480, cooldownMs: 480, minIntervalMs: 240 },
 };
 
+/**
+ * Character strengths (Phase 3.20), in the team modes only (Aliens vs. Zombies and Survival; Free-for-All plays the base values):
+ * aliens strike from far away, zombies close the distance fast. Each number is a multiplier on a base value that stays where it
+ * is (PRIMARIES['energy-pulse'].range; the players' speeds in src/character/PlayerController.ts and the bots' in shared/bots.ts).
+ * Only the functions below apply them, always to those base values and never to an already adjusted one, so a multiplier is
+ * applied exactly once however it is changed. Page and server both call these functions; neither keeps its own copy.
+ */
+export const SPECIES_STRENGTHS = {
+  /** Alien Energy Pulse reach: 3x the base 2.6 m (7.8 m). It still stops at the first solid in the way. */
+  alienPulseRange: 3,
+  /** Zombie movement (players walking and sprinting, Survival's zombies): 1.15x the base speeds. */
+  zombieSpeed: 1.15,
+} as const;
+
+/**
+ * Reach (m) of `primary` for a player on `team` (null: Free-for-All, the base reach). `team` is a team-mode marker, as in kitFor:
+ * the strengths apply exactly when the mode has teams.
+ */
+export function primaryRange(primary: PrimaryId, team: TeamId | null): number {
+  const base = PRIMARIES[primary].range;
+  return team !== null && TEAM_SPECIES[team] === 'alien' && primary === 'energy-pulse' ? base * SPECIES_STRENGTHS.alienPulseRange : base;
+}
+
+/** Movement speed factor (1 = base) for a player on `team` (null: Free-for-All). */
+export function moveSpeedFactor(team: TeamId | null): number {
+  return team !== null && TEAM_SPECIES[team] === 'zombie' ? SPECIES_STRENGTHS.zombieSpeed : 1;
+}
+
+/** The server's movement factor for its zombie bots: the zombies' strength in a team mode, else 1. */
+export function botSpeedFactor(teamMode: boolean): number {
+  return teamMode ? SPECIES_STRENGTHS.zombieSpeed : 1;
+}
+
+/**
+ * Slack (m) on the wall distance a page measures for its Energy Pulse, for small position differences between the page and the
+ * server. Smaller than a player's radius (0.36 m): a player on the far side of even a thin wall has their centre at least that far
+ * past it, so they are never reached through it.
+ */
+export const PULSE_WALL_SLACK = 0.3;
+
 /** Teleport: a short hop forward (where the camera looks), never through walls or out of the town. */
 export const TELEPORT = {
   id: 'teleport',

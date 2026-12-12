@@ -5467,3 +5467,26 @@ if a teammate survived. Waves: 6, 9, 12, 15, 18 zombies solo, +50% per extra pla
 collector to full; two at a time, respawning after 25–40 s. HUD: health bar, wave, zombies remaining, surviving teammates, your
 defeats, intermission countdown. Balancing is all in `shared/survival.ts`; details in `docs/SURVIVAL.md`. Free-for-All and
 Aliens vs. Zombies are unchanged.
+
+## Phase 3.20 — Character strengths: long-range aliens, fast zombies
+
+In **Aliens vs. Zombies** and **Survival** the two species now play differently; **Free-for-All is unchanged**.
+
+| | Before | Now (team modes) |
+|---|---|---|
+| Alien Energy Pulse reach | 2.6 m | **7.8 m** (3x the base; same 38° cone, damage, 650 ms cooldown) |
+| Zombie player walk / sprint | 4.2 / 6.5 m/s | **4.83 / 7.475 m/s** (+15%) |
+| Survival AI zombie chase / wander | 3.2 / 1.5 m/s | **3.68 / 1.725 m/s** (+15%) |
+| Zombie Swipe, Stomp, alien speed | unchanged | unchanged |
+
+- **One place:** `SPECIES_STRENGTHS` in `shared/abilities.ts` (`alienPulseRange: 3`, `zombieSpeed: 1.15`). The multipliers are applied
+  only by `primaryRange()`, `moveSpeedFactor()` and `botSpeedFactor()`, always to the untouched base values (`PRIMARIES`,
+  `DEFAULT_TUNING`, `BOT_TUNING`), so a multiplier can never stack. The page and the server both call these functions.
+- **Walls:** the page measures the first solid in the pulse's path, at the pulse's height, and sends it with the click. The server
+  cuts its hit check there (+0.3 m slack, less than a player's 0.36 m radius). A click without a measurement (an old page) gets
+  only the base 2.6 m. Every page draws the pulse to the same wall-cut length, the attacker's and the onlookers'.
+- **Animation:** strides already follow the distance covered; the walk/sprint pose references of a zombie (local, remote) now
+  follow its real speeds, so it does not lean into a sprint while walking. AI zombies send their speed with each snapshot as before.
+- Tests: `tools/tests/strengths.mjs` (values, AI zombies' speed and navigation, server reach in AvZ / FFA / Survival with and
+  without walls, swipe unchanged) and `tools/tests/strengths-ui.mjs` (two Chrome pages: measured speed, animation references,
+  pulse length on both pages, at a wall, and a 6 m server tag).

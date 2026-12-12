@@ -5,9 +5,9 @@ import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/P
 import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
 import { applyPreset, DEFAULT_LOOKS, PRESETS, sanitizeLook, type Look, type SpeciesId } from '../shared/cosmetics.ts';
-import { PRIMARIES, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } from '../shared/abilities.ts';
+import { moveSpeedFactor, primaryRange, PRIMARIES, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } from '../shared/abilities.ts';
 import type { UsedMessage } from '../shared/protocol';
-import { PlayerController } from './character/PlayerController';
+import { DEFAULT_TUNING, PlayerController } from './character/PlayerController';
 import { createPlayerState, NO_SWING, serializePlayerState } from './character/PlayerState';
 import { InputManager } from './controls/InputManager';
 import { TouchSettingsStore, type TouchSettings } from './controls/touchSettings';
@@ -38,7 +38,7 @@ import { createFlameEmitter, MagicFlames } from './fx/MagicFlames';
 import { createFlameBlaster, flameBlasterGlow } from './character/FlameBlaster';
 import { POWERUP_NAMES } from './fx/powerupArt';
 import { StarBursts } from './fx/StarBursts';
-import { SpeciesFx } from './fx/SpeciesFx';
+import { PULSE_HEIGHT, SpeciesFx } from './fx/SpeciesFx';
 import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
 import { Multiplayer } from './net/Multiplayer';
 import { BotCrowd } from './net/BotCrowd';
@@ -46,7 +46,7 @@ import { SurvivalHud } from './ui/SurvivalHud';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
-import { MODES } from '../shared/modes.ts';
+import { MODES, type TeamId } from '../shared/modes.ts';
 import { Hud, isolate } from './ui/Hud';
 import { Lobby } from './ui/Lobby';
 import { PortraitStudio } from './ui/Portraits';
@@ -561,15 +561,25 @@ async function start(): Promise<void> {
   const pendingFx: { at: number; run: () => void }[] = [];
   const later = (seconds: number, run: () => void) => pendingFx.push({ at: performance.now() / 1000 + seconds, run });
   /** The primary's effect at the moment of impact, from where the player is then. */
-  const primaryFx = (primary: string, s: { position: { x: number; y: number; z: number }; yaw: number; down: boolean } | null) => {
+  /**
+   * How far an Energy Pulse from feet (x, y, z) facing `yaw` reaches for a player on `team` (Phase 3.20): the range, cut at the first
+   * solid at the pulse's height. The click sends it (the server cuts its hit check there) and every page draws the pulse to it.
+   * Free-for-All keeps the base reach as before, unmeasured.
+   */
+  const pulseReach = (x: number, y: number, z: number, yaw: number, team: TeamId | null): number => {
+    const range = primaryRange('energy-pulse', team);
+    if (range === PRIMARIES['energy-pulse'].range || !town) return range;
+    return Math.min(range, town.collision.raycastSolid(x, y + PULSE_HEIGHT, z, Math.sin(yaw), Math.cos(yaw), range));
+  };
+  const primaryFx = (primary: string, s: { position: { x: number; y: number; z: number }; yaw: number; down: boolean } | null, team: TeamId | null) => {
     if (!s || s.down) return;
-    if (primary === 'energy-pulse') speciesFx.pulse(s.position.x, s.position.y, s.position.z, s.yaw);
+    if (primary === 'energy-pulse') speciesFx.pulse(s.position.x, s.position.y, s.position.z, s.yaw, pulseReach(s.position.x, s.position.y, s.position.z, s.yaw, team));
     else if (primary === 'zombie-swipe') speciesFx.swipe(s.position.x, s.position.y, s.position.z, s.yaw);
   };
   // A bot's swipe: the zombie swipe's sound, and its effect at the moment of impact (as for a zombie player).
   bots.onSwipe = (_id, s) => {
     audio.remoteSwing(() => s.position, false, 'zombie-swipe');
-    later(PRIMARIES['zombie-swipe'].impactMs / 1000, () => primaryFx('zombie-swipe', s));
+    later(PRIMARIES['zombie-swipe'].impactMs / 1000, () => primaryFx('zombie-swipe', s, null));
   };
   // Power-ups (Phase 3.5): collectibles in the town and the local player's ability effects.
   const collectibles = new Collectibles(scene);
@@ -734,9 +744,10 @@ async function start(): Promise<void> {
     onRemoteRespawn: (_id, x, z) => audio.respawn({ x, y: town.heightfield.sample(x, z), z }, false),
     onRemoteSwing: (id) => {
       const blaster = remotes.hasAbility(id, 3, performance.now() / 1000);
-      const primary = remotes.kitOf(id)?.primary ?? 'energy-pulse';
+      const kit = remotes.kitOf(id);
+      const primary = kit?.primary ?? 'energy-pulse';
       audio.remoteSwing(() => remotes.positionOf(id), blaster, primary);
-      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, remotes.stateOf(id)));
+      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, remotes.stateOf(id), kit?.team ?? null));
     },
     // Zombie bots (Phase 3.18.3A): the world:init list replaces what is shown; later snapshots update it.
     onBots: (msg, init) => {
@@ -1277,10 +1288,12 @@ async function start(): Promise<void> {
     AXE_COOLDOWN = controller.tuning.swingCooldown;
     controller.onSwing = () => {
       const blaster = net.abilityLeft(3) > 0;
-      net.sendSwing(blaster ? flameReach() : undefined);
       const primary = state.primary;
+      const team = teamNow();
+      const pulse = !blaster && primary === 'energy-pulse' && primaryRange(primary, team) !== PRIMARIES[primary].range;
+      net.sendSwing(blaster ? flameReach() : pulse ? pulseReach(state.position.x, state.position.y, state.position.z, state.yaw, team) : undefined);
       audio.swing(blaster, primary);
-      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state));
+      if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state, team));
     };
     audio.setWorld({ surfaces: town.surfaces, ground: town.heightfield, collision: town.collision });
     remotes.setWorld(town.heightfield, town.collision, town.ceiling);
@@ -1480,6 +1493,11 @@ async function start(): Promise<void> {
     state.specialTime = Math.min(state.specialTime + dt, NO_SWING);
     frameNow = now;
     controller.speedMultiplier = abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1;
+    // Character strengths (Phase 3.20): a zombie in a team mode moves faster. Always from the base speeds, so it never stacks; the
+    // walk and sprint poses follow the same speeds (the stride itself follows the distance covered).
+    const moveK = moveSpeedFactor(teamNow());
+    controller.tuning.walkSpeed = character.walkSpeedRef = DEFAULT_TUNING.walkSpeed * moveK;
+    controller.tuning.sprintSpeed = character.sprintSpeedRef = DEFAULT_TUNING.sprintSpeed * moveK;
     controller.jumpHeight = abilityLeft[1] > 0 ? POWERUPS.jump.jumpHeight : 0;
 
     controller.update(dt, input.moveIntent(), follow.yaw); // keys and the touch joystick
@@ -1846,6 +1864,8 @@ async function start(): Promise<void> {
       teamScores: net.teamScores,
       specialLeft: net.specialLeft(),
       swingCooldown: controller.tuning.swingCooldown,
+      // Character strengths (Phase 3.20): our speeds and pose references, and the reach the last Energy Pulse was drawn to.
+      strengths: { walkSpeed: controller.tuning.walkSpeed, sprintSpeed: controller.tuning.sprintSpeed, walkRef: character.walkSpeedRef, sprintRef: character.sprintSpeedRef, pulseRange: primaryRange('energy-pulse', teamNow()), lastPulseReach: speciesFx.lastPulseReach },
       state: { primary: state.primary, special: state.special, specialTime: state.specialTime, swingTime: state.swingTime },
       hud: hud.describeKit(),
       fx: speciesFx.describe(),

@@ -701,3 +701,11 @@ node tools/tests/survival-ui.mjs http://localhost:3360/   # after npm run build
 ```
 
 `tools/performance/survival.mjs --only repeat` now fights its eight matches (tuned short waves) instead of collecting cells.
+
+## Phase 3.20 — Character strengths
+
+```
+PORT=3312 SOLO_TESTING=1 node server/index.ts
+node --disable-warning=ExperimentalWarning tools/tests/strengths.mjs http://localhost:3312/   # values, AI speed/navigation, server reach and walls
+node tools/tests/strengths-ui.mjs http://localhost:3312/                                     # after npm run build: two Chrome pages
+```

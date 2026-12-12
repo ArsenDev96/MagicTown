@@ -21,7 +21,7 @@
  * cooldown is server time, kept over a reconnect like the power-up timers.
  */
 import type { Server, Socket } from 'socket.io';
-import { abilitiesFor, parseSpecial, PRIMARIES, SPECIALS, STOMP, TELEPORT, type PrimaryId, type SpecialId } from '../shared/abilities.ts';
+import { abilitiesFor, botSpeedFactor, parseSpecial, primaryRange, PRIMARIES, PULSE_WALL_SLACK, SPECIALS, STOMP, TELEPORT, type PrimaryId, type SpecialId } from '../shared/abilities.ts';
 import { LOOK_MIN_INTERVAL_MS, parseLook, type LookWire } from '../shared/cosmetics.ts';
 import type { ModeDefinition, TeamId } from '../shared/modes.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
@@ -136,6 +136,8 @@ export interface PlayerRecord {
   flameUntil: number;
   flameReach: number;
   flameTagged: boolean;
+  /** The primary's reach for the swing in progress (m): its range, cut at the wall the page measured (Phase 3.20). */
+  swingReach: number;
   flameTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Appearance changes (Phase 3.8): when the last one was relayed (ms), the newest change waiting
@@ -431,6 +433,7 @@ export class GameWorld {
       } : undefined,
       send: (msg) => { if (!this.disposed) this.emit('bots:state', msg); },
       hunt: this.survival, // Survival's horde always knows where the players are (Phase 3.19.3)
+      speedFactor: botSpeedFactor(this.teamMode), // the zombies' strength in a team mode (Phase 3.20)
     };
   }
 
@@ -497,7 +500,7 @@ export class GameWorld {
     const rec: PlayerRecord = {
       info, session: e.session, socket: e.socket, tokens: MOVE_BURST, tokensAt: now, dropped: 0, swingAt: 0,
       respawnAt: 0, protectUntil: 0, respawnTimer: undefined,
-      flameFrom: 0, flameUntil: 0, flameReach: 0, flameTagged: false, flameTimer: undefined,
+      flameFrom: 0, flameUntil: 0, flameReach: 0, flameTagged: false, flameTimer: undefined, swingReach: 0,
       lookAt: 0, lookPending: null, lookTimer: undefined,
       throwSeq: -1, throwAt: 0, refillAt: 0,
       // Abilities picked up before a refresh or a dropped connection keep their original end times.
@@ -705,7 +708,23 @@ export class GameWorld {
     this.others(rec).emit('player:swung', msg);
     this.reveal(rec, now);
     if (flame) this.startFlame(rec, reach, now);
-    else setTimeout(() => this.resolveSwing(rec), rec.primary === 'axe' ? SWING_IMPACT_MS : PRIMARIES[rec.primary].impactMs);
+    else {
+      rec.swingReach = this.swingReach(rec, reach);
+      setTimeout(() => this.resolveSwing(rec), rec.primary === 'axe' ? SWING_IMPACT_MS : PRIMARIES[rec.primary].impactMs);
+    }
+  }
+
+  /**
+   * The reach of `rec`'s primary for this swing (Phase 3.20). The base reach as before, except the aliens' longer Energy Pulse
+   * in a team mode: it is cut where the page measured the first solid in its way (the server can't see the map; the same trust
+   * as the snowballs' and the flame's stop), and a swing sent without that measurement gets only the base reach.
+   */
+  private swingReach(rec: PlayerRecord, wall: number): number {
+    if (rec.primary === 'axe') return TAG_RANGE;
+    const base = PRIMARIES[rec.primary].range;
+    const range = primaryRange(rec.primary, this.teamMode ? rec.team : null);
+    if (range === base) return base; // unchanged primaries (and Free-for-All) behave exactly as before
+    return wall < 0 ? base : Math.min(range, wall + PULSE_WALL_SLACK);
   }
 
   /**
@@ -998,12 +1017,13 @@ export class GameWorld {
     const maxRise = axe ? 1.2 : def.maxRise;
     // Survival (Phase 3.19.3): the attack is for the zombies (team mates are never hit).
     if (this.survival) {
-      const z = this.zombieInReach(rec, axe ? TAG_RANGE : def.range, axe ? TAG_HALF_ANGLE : def.halfAngle, maxRise);
+      const z = this.zombieInReach(rec, rec.swingReach, axe ? TAG_HALF_ANGLE : def.halfAngle, maxRise);
       if (z !== null) this.hitZombie(rec, z, this.sv!.primaryDamage);
       return;
     }
     let best: PlayerRecord | null = null;
-    let bestD = axe ? TAG_RANGE : def.range;
+    const reach = rec.swingReach;
+    let bestD = reach;
     let stopped: PlayerRecord | null = null; // the nearest shielded foe the swing reached (Phase 3.18 statistic)
     let stoppedD = Infinity;
     for (const p of this.players.values()) {
@@ -1012,7 +1032,7 @@ export class GameWorld {
       if (!tag && !this.shielded(rec, p, now)) continue;
       const dx = p.info.x - a.x, dz = p.info.z - a.z;
       const d = Math.hypot(dx, dz);
-      if (d > (tag ? bestD : axe ? TAG_RANGE : def.range) || Math.abs(p.info.y - a.y) > maxRise) continue;
+      if (d > (tag ? bestD : reach) || Math.abs(p.info.y - a.y) > maxRise) continue;
       if (d > 0.3 && (dx * fx + dz * fz) / d < minDot) continue; // behind or beside the swinger
       if (!tag) {
         if (d < stoppedD) { stopped = p; stoppedD = d; }
