@@ -46,3 +46,14 @@ Run them one at a time and do not rebuild `dist/` meanwhile. Results: `docs/perf
 ## Survival (Phase 3.19.1)
 
 `node tools/performance/survival.mjs --only wave1|horde|repeat` (needs dist/; one scenario at a time). Results in docs/performance/results/phase-3.19.1/.
+
+## Zombie behaviour (Phase 3.21.2)
+
+`node --expose-gc --disable-warning=ExperimentalWarning tools/performance/zombie-ai.mjs [--root=<checkout>] [--json=<file>] [--quick]`
+
+No server or browser: the real `BotManager` on a simulated clock, through the same scenarios and seeds for any checkout (`--root`,
+for example a `git worktree` of an earlier commit): street chases with 6, 12 and 24 zombies, three players, two players together,
+a far player behind the buildings, a roof and stepping down, a bench, a solo pause, a boss. Reports the tick's duration (wall
+clock), CPU, A* searches and failures, stuck episodes, traffic, swipes and tags, target switches, heading reversals, crowding,
+the horde's share per player and the behaviour modes. Results: `docs/performance/results/phase-3.21.2/` (`zombie-ai-before.json`,
+`zombie-ai-after.json`: timings the median of three runs; `survival-horde-before.json` / `-after.json` from `survival.mjs --only horde`).

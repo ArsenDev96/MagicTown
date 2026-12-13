@@ -278,8 +278,17 @@ function navigation() {
       m.activate(starts.length, [], 0, starts.map(() => spec(kind)));
       m.bots.forEach((b, i) => { b.x = starts[i].x; b.z = starts[i].z; });
       const reached = new Map();
-      // Long enough for the slowest (2.5 m/s) to walk 2.5× the farthest straight distance.
-      sim(m, 70, (t) => { for (const b of m.bots) if (!reached.has(b.id) && Math.hypot(b.x - target.x, b.z - target.z) <= BOT_TUNING.tagRange + 0.3) reached.set(b.id, t / 10); });
+      // Long enough for the slowest (2.5 m/s) to walk 2.5× the farthest straight distance. Arrived: within reach, or (Phase 3.21.2:
+      // a crowd no longer piles onto one spot, so six Tanks cannot all stand within reach of one player) standing in the place it
+      // claimed round the player, waiting its turn.
+      const arrived = (b) => {
+        const d = Math.hypot(b.x - target.x, b.z - target.z);
+        if (d <= BOT_TUNING.tagRange + 0.3) return true;
+        if (!b.slotFor || !(b.slotA === b.slotA)) return false;
+        const sx = target.x + Math.sin(b.slotA) * b.slotR, sz = target.z + Math.cos(b.slotA) * b.slotR;
+        return Math.hypot(b.x - sx, b.z - sz) <= 0.6;
+      };
+      sim(m, 70, (t) => { for (const b of m.bots) if (!reached.has(b.id) && arrived(b)) reached.set(b.id, t / 10); });
       const r = results[kind];
       r.n += starts.length;
       r.ok += reached.size;

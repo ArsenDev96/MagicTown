@@ -2,6 +2,7 @@
 
 ## Next (not deployed yet)
 
+- **Smarter zombies in Survival.** Zombies now surround you instead of piling into one spot, spread out and cut corners on the way, split up between players standing together, search where you were last seen, and gather around the building when you climb onto a roof, each on its own spot. Each zombie moves a little differently from the others. They are no faster, tougher or stronger than before.
 - **Survival has no snowballs.** No snow piles, no snowball count and no throwing in Survival. You fight with the Energy Pulse, Teleport, power-ups and upgrades. The health bar moves down into the space the snowball count used. Free-for-All and Aliens vs. Zombies keep snowballs as before.
 
 ## v0.4.0: the Survival update

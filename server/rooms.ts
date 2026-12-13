@@ -953,7 +953,7 @@ export class Lobby {
     for (const r of this.rooms.values()) {
       const b = r.world?.bots;
       if (!b) continue;
-      out.push({ room: r.code, round: r.round?.id ?? null, players: r.world?.size ?? 0, bots: b.size, active: b.active, running: b.running, states: b.stateCounts(), stats: b.stats });
+      out.push({ room: r.code, round: r.round?.id ?? null, players: r.world?.size ?? 0, bots: b.size, active: b.active, running: b.running, states: b.stateCounts(), modes: b.modeCounts(), stats: b.stats });
     }
     return out;
   }

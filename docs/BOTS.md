@@ -36,6 +36,69 @@ builds the bots only. Infection, Aliens vs. Zombies and Free-for-All are unchang
   nearest walkable cell after 4 failures.
 - Ground only: no rooftops, no climbing, wandering limited to +-85 m from the centre.
 
+## Behaviour (Phase 3.21.2)
+
+The wire states above are unchanged; on top of them each bot has a server-only **behaviour mode** (`BotMode` in
+`server/bots.ts`; the pages never see it, and `modeCounts()` / `describe()` report it):
+
+| Mode | What it does | Wire state |
+|---|---|---|
+| Wander | as before (Survival: drifts towards a player in play); its own leg length, pause and drift | Wander / Idle |
+| Pursue | from afar: at the player, a little ahead of where they are heading (its lead) and to its own side (fanning out, fading as it closes in); close in: straight along its own line to a place just inside reach | Pursue / Navigate |
+| Reposition | close in, but its way in is taken: goes round to a free place on the inner ring, or waits its turn on the outer ring | Pursue / Navigate |
+| Attack | the swipe | Tag |
+| Gather | its player is out of reach (a roof): its own spot round the ground beneath, walked to once, faces the player, shuffles a step or two now and then; a player low enough to swipe (a bench) is crowded from as close as the ground allows | Pursue / Navigate |
+| Search | its player vanished (a shield, a respawn, out of range): goes to where they were last seen and looks round for 4.5–8 s; anyone else in play is taken up by its next scan | Wander / Idle |
+| Recover | stuck while not hunting: backs off, then wanders on (as before) | Recover |
+| Unstuck | stuck while hunting: backs off (a little further each time), then plans a fresh way to the **same** player | Recover |
+
+- **Decisions and movement are separate.** Which player and which place round them are decided on each bot's own clock (every
+  450–850 ms, staggered); movement, the line-of-sight check and the swipe run every tick.
+- **Places round a player** are claimed: a bot takes the free place nearest its own side on the inner ring (just inside reach), else
+  on the outer ring; claims are a little over the separation apart, so zombies settled in their places never push one another out.
+  A bot within 1.2 m of its place shuffles into it facing the player (at most 1.2 m/s, so the pages' 0.15 s prediction stays within
+  0.2 m). Up to about a dozen fit within reach of one player; the rest wait round them.
+- **Giving way.** Moving bots take off the part of their step that heads into a close neighbour and turn some of it to their own
+  side, so a crowd flows round instead of walking into itself. A Tank or a boss ploughs through zombies that are moving (they step
+  aside) but not through one that stands or swipes. A bot held up by others is *jammed*, not stuck: near its player it reconsiders
+  its place instead of backing off.
+- **Targets.** Cost = distance, +30 m for a player out of reach, +40 m for one its paths failed to reach lately, +5 m per hunter
+  above a fair share of the horde. Its own player is cheaper (by its persistence), it keeps them within 5 m and for 1.75–3.5 s after
+  choosing, and a switch needs a 3 m better choice. Eliminated and disconnected players are never in the list (as before).
+- **Paths.** When the goal moves, the path's end follows it if the goal is in a clear line from the corner before it (or from the
+  end) instead of a new search; corners in sight are taken directly as the bot walks; a bot that drifts off its line plans afresh
+  from where it is. A failed search for a hunter is retried later and later (1.4, 2.8, 5.6, 6 s), meanwhile it walks to the half-way
+  ground when the goal is over 24 m away; after three failures it lets go for 1.5 s and prefers anyone else for 8 s.
+- **Traits** (drawn once per bot from a random stream of their own, so its wandering randomness is unchanged): decision rhythm, scan
+  pace, persistence, personal space (0.95–1.18 × separation), flank side, lead, wander leg, pause, drift, milling time.
+  **Speeds, health, damage, cooldowns and sizes are the type's own and are never changed.**
+- **Per-kind leanings** (`KIND_PROFILES`): a Runner leads a moving player more and fans out wider (cuts them off), a Tank comes
+  straight on and pushes, a boss comes straight on and pushes. This table is where type-specific behaviour goes next.
+
+**Before and after** (`tools/performance/zombie-ai.mjs`, simulated clock, same scenarios and seeds; timings the median of 3 runs;
+results in `docs/performance/results/phase-3.21.2/`):
+
+| Scenario | Bot tick mean | A* searches | Closest pair | Pairs < 0.6 m per tick | Bot traffic | Swipes landed |
+|---|---|---|---|---|---|---|
+| Street chase, 6 zombies, 90 s | 0.042 → 0.040 ms | 234 → 70 | 0.02 → 0.41 m | 0.38 → 0.03 | 2.4 → 2.3 kB/s | 53 → 42 |
+| Street chase, 12 | 0.069 → 0.045 ms | 376 → 131 | 0.02 → 0.38 m | 3.9 → 0.09 | 4.6 → 3.6 kB/s | 214 → 95 |
+| Street chase, 24 | 0.100 → 0.058 ms | 772 → 253 | 0.02 → 0.33 m | 15.3 → 0.25 | 9.1 → 8.5 kB/s | 379 → 165 |
+| Three players, 24 | 0.096 → 0.071 ms | 682 → 262 | 0.02 → 0.36 m | 6.2 → 0.09 | 8.9 → 7.8 kB/s | 309 → 159 |
+| Two players 8–12 m apart, 16 | 0.033 → 0.062 ms | 16 → 46 | 0.01 → 0.31 m | 14.2 → 0.05 | 5.9 → 2.8 kB/s | 282 → 163 |
+| Player on a roof, 16 | 0.027 → 0.051 ms | 16 → 20 | 0.17 → 0.45 m | 8.9 → 0.33 | 4.1 → 3.1 kB/s | 0 → 0 |
+| Boss and 12 | 0.130 → 0.063 ms | 330 → 87 | 0.04 → 0.39 m | 3.4 → 0.04 | 4.9 → 3.8 kB/s | 160 → 75 |
+
+Failed searches stay 0 and stuck episodes 0 (one in the roof scenario after the change) in every scenario; time to the first landed
+swipe is unchanged (5.3 → 5.4 s with 24, 0.4 s when the roof player steps down). Two players standing together drew 16 / 0 of the
+horde before and 10 / 6 after. **Fewer swipes land on a player caught by a big crowd**: before, the whole crowd piled onto one spot
+and every zombie in it could reach; now about a dozen fit round a player and the rest wait. With 100 HP and 15 per Normal swipe a
+caught player still goes down within seconds; the ring radius and claim spacing (`ringOf`, `CLAIM`) are the knobs if playtests
+find big waves easier.
+
+A real server (`tools/performance/survival.mjs --only horde`: 24 zombies hunting, then gathering under a hovering player, a page
+watching): server CPU 1.48 → 0.80% of a core (mean), zombie traffic 7.5 → 5.6 kB/s per client, server heap 15.9 → 16.4 MB, 23 → 24
+zombies gathered under the player.
+
 ## Network
 
 - `bots:state` carries `{n, full?, bots: [id, x, z, yaw, speed, state, swing][]}`. A message carries only bots that changed;

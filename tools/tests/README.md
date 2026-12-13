@@ -669,6 +669,10 @@ are recorded in the main README. The tools that did survive are `tools/benchmark
 
 - `node tools/tests/survival.mjs <url> [--production]` protocol suite (any server; use SURVIVAL_TUNING to shorten waits in non-production).
 - `node tools/tests/survival-nav.mjs` pure Node bot behaviour.
+- `node --disable-warning=ExperimentalWarning tools/tests/zombie-ai.mjs` (Phase 3.21.2) pure Node, simulated clock: surrounding,
+  spacing, sharing the horde, searching, gathering, unstuck, path reuse, traits, wire format, pause and Frost Touch.
+  `zombie-types.mjs`'s navigation check counts a zombie standing in the place it claimed round the target as arrived (six Tanks
+  cannot all stand within reach of one player without overlapping).
 - `node tools/tests/survival-ui.mjs <url> [--shots DIR]` real Chrome.
 
 ## Phase 3.19.2 — Survival replaces Infection

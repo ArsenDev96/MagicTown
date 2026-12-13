@@ -41,6 +41,10 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
   every player is down the match is over (**defeat**). There is no victory: the score is how far you got.
 - **Zombies** (Normal) chase at 3.68 m/s (3.2 base +15%, the zombies' Phase 3.20 strength; Runners 5.5, Tanks 2.5), spawn at least 24 m from every player and hunt the players across the whole town (no detection range in Survival);
   a player standing out of reach (higher than 2 m over the ground) makes them switch to a reachable target or gather beneath.
+  Since Phase 3.21.2 they surround a player instead of piling onto one spot (places round the player, an outer ring to wait on),
+  fan out and cut corners on the way, share themselves among players close together, search where a player vanished, gather each on
+  its own spot under a roof, and each zombie has small traits of its own; speeds, health and damage are unchanged. See BOTS.md,
+  "Behaviour".
 - **At most 24 zombies are in play at once.** A wave that needs more sends replacements as zombies fall.
 - **Power-ups** (speed, jump, shield) are on as before; a shield blocks zombie damage for its duration.
 - **No snowballs** (Phase 3.21): Survival has no snow piles or supply crates, no snowball count and no throw. The fight is the
@@ -295,6 +299,8 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 | `tools/tests/boss-ui.mjs` | real Chrome: his look at 10, 22 and 50 m for every preset (no change at the near/far switch, ×2 size); a fight: banner, bar, chips, slam ring, rage, fall, "Zombie King II", desktop / resized and touch phone layouts, the results tile |
 | `tools/tests/survival-no-snowballs.mjs` | no snowballs in Survival (Phase 3.21): refill and throw refused over the wire and still working in Free-for-All and Aliens vs. Zombies; real Chrome, desktop and a phone held sideways: no count, supply points, prompt or throw, the help, the Energy Pulse defeating a zombie, the health bar's place. Server command in the file header. |
 | `tools/tests/survival-nav.mjs` | slot pool, gathering beneath an out-of-reach player, jump stability, crowd spacing, cost |
+| `tools/tests/zombie-ai.mjs` | headless (Phase 3.21.2): a crowd of 24 surrounding a player without overlapping and still attacking, two players sharing the horde, no switching back and forth, eliminated players never hunted, searching a lost player, gathering under a roof (one path each, own spots, staying) and hunting again on the ground, a stuck hunter keeping its player, path extension, back-off of failed searches, unchanged type stats, traits, the wire format, the pause and Frost Touch |
+| `tools/performance/zombie-ai.mjs` | the behaviour and cost of two versions of the bots on the same scenarios (`--root` another checkout) |
 | `tools/performance/survival.mjs` | FPS, server CPU, network, memory; `--only repeat` plays eight short combat matches and checks cleanup |
 
 ## Known limitations

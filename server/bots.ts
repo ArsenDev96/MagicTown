@@ -11,6 +11,15 @@
  * obstacles), Tag (stand and swipe), Recover (stuck: back away, then wander on), Inactive (gone). Everything is bounded:
  * one tick every BOT_TUNING.tickMs for the whole world, targets scanned every scanMs (staggered), a few paths per tick
  * (the rest wait their turn), no allocation in the loop except the snapshot's list.
+ *
+ * Phase 3.21.2 (behaviour): on top of those wire states each bot has a behaviour mode (BotMode, server-only: the pages never
+ * see it). A hunter Pursues (fanning out on its own line, leading a moving player a little), Repositions round the player when
+ * the way in is taken (claimed slots on an inner ring, then an outer ring to wait its turn), Attacks, Gathers beneath a player
+ * out of reach (each on its own claimed spot, shuffling now and then), Searches the last known spot when its player vanishes,
+ * Recovers and, still hunting, gets Unstuck (backs off further each time, then plans afresh). Decisions (which player, which
+ * slot) are taken on a staggered per-bot clock; movement runs every tick. Each bot has small persistent traits (reaction,
+ * persistence, spacing, flank side, lead, wander rhythm), so a crowd never moves in step. Speeds, health and damage are the
+ * type's own and are never changed here.
  */
 import { BOT_ID_BASE, BOT_TUNING as T, BotState, type BotStateId, type BotsMessage, type BotWire } from '../shared/bots.ts';
 import { SWING_IMPACT_MS, wrapAngle } from '../shared/protocol.ts';
@@ -121,11 +130,36 @@ interface Bot extends BotView {
   /** Recovery direction. */
   rx: number;
   rz: number;
-  /** Gathering beneath an out-of-reach player: the target it was worked out for, when, and the spot (NaN = none). */
+  /** Gathering beneath an out-of-reach player: the target it was worked out for, until when it holds, and the spot (NaN = none). */
   gatherFor: BotTarget | null;
   gatherAt: number;
   gatherX: number;
   gatherZ: number;
+  /** Phase 3.21.2: the behaviour mode (server-only) and when it began. */
+  mode: BotModeId;
+  modeAt: number;
+  /** Persistent traits (drawn once from its own random numbers): see BotTraits. */
+  traits: BotTraits;
+  /** The next decision (target and slot choice; the bots' clock) and when it last changed target. */
+  decideAt: number;
+  switchedAt: number;
+  /** Its claimed place round its target: angle (rad, NaN = none), radius (m), and for whom. */
+  slotA: number;
+  slotR: number;
+  slotFor: BotTarget | null;
+  /** How close to the goal counts as there (m): the player itself, a slot, a gathering spot. */
+  goalSlack: number;
+  /** Where its target was last seen (searching), and until when it searches. */
+  lastX: number;
+  lastZ: number;
+  searchUntil: number;
+  /** A target its paths failed to reach lately (chosen less readily until `failUntil`), and the next path attempt. */
+  failFor: BotTarget | null;
+  failUntil: number;
+  pathRetryAt: number;
+  /** Ticks of the current progress window in which other zombies blocked its way (a jam is not being stuck). */
+  crowded: number;
+  jams: number;
   /** What was last sent (centimetres, units of 0.1 m/s), so only changes travel. */
   sentX: number;
   sentZ: number;
@@ -136,6 +170,51 @@ interface Bot extends BotView {
   wire: BotWire;
   rng: () => number;
 }
+
+/**
+ * What a bot is doing, in more detail than its wire state (Phase 3.21.2; server-only). Wander (and Idle pauses), Pursue (a
+ * player, from afar), Reposition (round the player to a free place, or waiting on the outer ring), Search (where a lost player
+ * was last seen), Attack (a swipe), Recover (backing off a blocked spot), Gather (beneath a player out of reach), Unstuck
+ * (recovering while still hunting: then a fresh path to the same player).
+ */
+export const BotMode = { Wander: 0, Pursue: 1, Reposition: 2, Search: 3, Attack: 4, Recover: 5, Gather: 6, Unstuck: 7 } as const;
+export type BotModeId = (typeof BotMode)[keyof typeof BotMode];
+export const BOT_MODE_NAMES = ['wander', 'pursue', 'reposition', 'search', 'attack', 'recover', 'gather', 'unstuck'] as const;
+
+/** A bot's own small, persistent differences (Phase 3.21.2). Never its speed, health or damage. */
+export interface BotTraits {
+  /** Time between its decisions (ms) and its scans for a player: a slower or quicker reaction. */
+  decideMs: number;
+  scanK: number;
+  /** How readily it keeps its player (×: the bonus its current target gets, and the time before it may switch). */
+  persist: number;
+  /** Personal space (× the separation). */
+  space: number;
+  /** The side it fans out to and walks round others on (−1…1), and how far ahead of a moving player it aims (s). */
+  flank: number;
+  lead: number;
+  /** Wandering: leg length and pause (×), and how strongly it drifts towards the players (×). */
+  legK: number;
+  idleK: number;
+  lureK: number;
+  /** How long it stands at a gathering spot before shuffling to another (ms). */
+  millMs: number;
+}
+
+/**
+ * Per-kind leanings (Phase 3.21.2): the ground for type-specific behaviour later. Kinds: −1 development bot, 0 Normal, 1 Runner,
+ * 2 Tank, BOSS_WIRE (100) and up bosses. `lead`: aim ahead of a moving player (s, a range); `flank`: how wide it fans out (×);
+ * `push`: it does not give way to smaller zombies (a big body ploughs through, the others step aside).
+ */
+interface KindProfile { lead: readonly [number, number]; flank: number; push: boolean }
+const PROFILE_NORMAL: KindProfile = { lead: [0, 0.35], flank: 1, push: false };
+const KIND_PROFILES: Record<number, KindProfile> = {
+  0: PROFILE_NORMAL,
+  1: { lead: [0.25, 0.7], flank: 1.3, push: false }, // a Runner cuts the player off
+  2: { lead: [0, 0.15], flank: 0.5, push: true }, // a Tank comes straight on
+};
+const PROFILE_BOSS: KindProfile = { lead: [0.15, 0.3], flank: 0, push: true };
+const profileOf = (kind: number): KindProfile => (kind >= 100 ? PROFILE_BOSS : KIND_PROFILES[kind] ?? PROFILE_NORMAL);
 
 export interface BotStats {
   ticks: number;
@@ -154,6 +233,11 @@ export interface BotStats {
   tags: number;
   recoveries: number;
   relocations: number;
+  /** Phase 3.21.2: paths that found no way, path ends moved instead of planning again, target switches between players, searches. */
+  pathFails: number;
+  pathExtends: number;
+  switches: number;
+  searches: number;
 }
 
 function mulberry32(seed: number): () => number {
@@ -170,6 +254,8 @@ function mulberry32(seed: number): () => number {
 /** Wandering stays inside the town's built-up area, away from the edge of the map. */
 const WANDER_HALF = 85;
 const WAYPOINT = 0.4;
+/** A path corner is rounded off from this far when the next corner is already in sight (Phase 3.21.2). */
+const CORNER = 0.75;
 const TARGETS_MAX = 64;
 /** A bot this big (scale) keeps off the walls (Phase 3.19.9's boss) and appears only where there is plenty of room. */
 const BIG_BODY = 1.6;
@@ -183,9 +269,35 @@ const GRID_H = Math.ceil((NAV.maxZ - NAV.minZ) / CELL_SIZE);
 const gridHead = new Int32Array(GRID_W * GRID_H);
 gridHead.fill(-1);
 
+/** Phase 3.21.2 behaviour distances (m). */
+/** Closer than this to its player a hunter takes a place round them (a slot) instead of heading for their middle. */
+const ENGAGE = 3.6;
+/** Places round a player (and gathering spots) closer than this to another's claim are taken: a little over the separation, so
+ * zombies settled in their places never push one another out of them. */
+const CLAIM = T.separation * 1.12;
+/** Gathering rings round the ground beneath a player out of reach. */
+const GATHER_RINGS = [1.3, 2.2, 3.1, 4.0, 4.9] as const;
+const GATHER_TURNS = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8] as const;
+const SLOT_TURNS = [0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1, 2.7, -2.7] as const;
+/** Searching where a lost player was last seen (ms). */
+const SEARCH_MS = [4500, 8000] as const;
+
+/** Where a player out of reach stands over the ground (per target, shared by the bots of a manager). */
+interface Base { x: number; z: number; px: number; pz: number; ok: boolean; at: number }
+
 export class BotManager {
   readonly bots: Bot[] = [];
-  readonly stats: BotStats = { ticks: 0, updateMs: 0, maxUpdateMs: 0, paths: 0, pathMs: 0, snapshots: 0, wires: 0, bytes: 0, swipes: 0, tags: 0, recoveries: 0, relocations: 0 };
+  readonly stats: BotStats = {
+    ticks: 0, updateMs: 0, maxUpdateMs: 0, paths: 0, pathMs: 0, snapshots: 0, wires: 0, bytes: 0, swipes: 0, tags: 0, recoveries: 0, relocations: 0,
+    pathFails: 0, pathExtends: 0, switches: 0, searches: 0,
+  };
+  /** This tick's hunters per player (Phase 3.21.2: spreading the horde over the players), and the count of bots in play. */
+  private readonly chasers = new Map<BotTarget, number>();
+  private inPlay = 0;
+  /** The ground beneath each player out of reach (worked out once per player, not once per bot). */
+  private readonly bases = new WeakMap<BotTarget, Base>();
+  /** Each player's recent movement (m/s, smoothed), once per tick: hunters with a lead aim a little ahead of it. */
+  private readonly motions = new WeakMap<BotTarget, { x: number; z: number; at: number; vx: number; vz: number }>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private tick = 0;
   private lastTickAt = 0;
@@ -457,6 +569,7 @@ export class BotManager {
     clearInterval(this.timer);
     this.timer = undefined;
     this.afterTick = null;
+    this.chasers.clear();
     this.bots.length = 0;
   }
 
@@ -494,20 +607,32 @@ export class BotManager {
     return out;
   }
 
+  /** How many bots in play are in each behaviour mode (Phase 3.21.2: tests, the benchmark, the development report). */
+  modeCounts(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const b of this.bots) {
+      if (b.state === BotState.Inactive) continue;
+      const name = b.state === BotState.Idle && b.mode !== BotMode.Search ? 'idle' : BOT_MODE_NAMES[b.mode];
+      out[name] = (out[name] ?? 0) + 1;
+    }
+    return out;
+  }
+
   /** The bots' positions, states and types (tests). */
-  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: number; swing: number; tags: number; stuck: number; kind: number; hp: number; maxHp: number; pursue: number; wander: number; cooldownMs: number; damage: number; scale: number; reach: number; held: boolean }[] {
+  describe(): { id: number; x: number; z: number; yaw: number; speed: number; state: number; swing: number; tags: number; stuck: number; kind: number; hp: number; maxHp: number; pursue: number; wander: number; cooldownMs: number; damage: number; scale: number; reach: number; held: boolean; mode: string; target: number }[] {
     const now = this.clock();
     return this.bots.map((b) => ({
       id: b.id, x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, state: b.state, swing: b.swing, tags: b.tags, stuck: b.stuck,
       kind: b.kind, hp: b.hp, maxHp: b.maxHp, pursue: b.pursue, wander: b.wander, cooldownMs: b.cooldownMs, damage: b.damage, scale: b.scale,
-      reach: b.reach || T.tagRange, held: now < b.holdUntil,
+      reach: b.reach || T.tagRange, held: now < b.holdUntil, mode: BOT_MODE_NAMES[b.mode], target: b.target ? b.target.info.id : 0,
     }));
   }
 
   // --- Spawning ---------------------------------------------------------------------------------------------------
 
   private spawn(index: number, avoid: { x: number; z: number }[], clear: number, spec?: BotSpec): Bot {
-    const rng = mulberry32(Math.floor(this.rng() * 4294967296) + index);
+    const seed = Math.floor(this.rng() * 4294967296) + index;
+    const rng = mulberry32(seed);
     let x = 0, z = 0, ok = false;
     // A walkable spot with room around it, away from the players' start and from the other bots.
     for (let attempt = 0; attempt < 200 && !ok; attempt++) {
@@ -530,11 +655,21 @@ export class BotManager {
       if (nearestWalkable(x, z, 6, near)) { x = near.x; z = near.z; }
     }
     const yaw = rng() * Math.PI * 2 - Math.PI;
+    const kind = spec ? spec.kind : -1;
+    const prof = profileOf(kind);
+    // Its traits come from a stream of their own: what it does with its random numbers (wandering, searching) stays independent.
+    const trng = mulberry32(seed ^ 0x9e3779b9);
+    const between = (lo: number, hi: number): number => lo + trng() * (hi - lo);
+    const traits: BotTraits = {
+      decideMs: between(450, 850), scanK: between(0.8, 1.35), persist: between(0.7, 1.4), space: between(0.95, 1.18),
+      flank: (trng() < 0.5 ? -1 : 1) * between(0.35, 1) * prof.flank, lead: between(prof.lead[0], prof.lead[1]),
+      legK: between(0.7, 1.3), idleK: between(0.8, 1.7), lureK: between(0.6, 1.4), millMs: between(2800, 7000),
+    };
     const hp = spec ? Math.max(1, Math.round(spec.health)) : this.health;
     const pursue = spec ? Math.max(0.1, spec.speed) : this.pursueSpeed;
     const b: Bot = {
       id: BOT_ID_BASE + index, index, x, z, tags: 0, hp, maxHp: hp,
-      kind: spec ? spec.kind : -1, damage: spec ? spec.damage : 0, scale: spec ? spec.scale : 1,
+      kind, damage: spec ? spec.damage : 0, scale: spec ? spec.scale : 1,
       pursue, wander: spec ? (T.wanderSpeed * pursue) / T.pursueSpeed : this.wanderSpeed, cooldownMs: spec ? spec.cooldownMs : 0,
       reach: spec?.reach && spec.reach > 0 ? spec.reach : 0, holdUntil: 0,
       state: BotState.Idle, yaw, speed: 0, slowUntil: 0, slowFactor: 1, swing: 0,
@@ -543,12 +678,15 @@ export class BotManager {
       goalX: x, goalZ: z, hasGoal: false, needsPath: false, pathedAt: 0, planFails: 0, pathGoalX: 0, pathGoalZ: 0,
       until: 0, scanAt: 0, checkX: x, checkZ: z, checkAt: 0, stuck: 0, rx: 0, rz: 0,
       gatherFor: null, gatherAt: 0, gatherX: NaN, gatherZ: NaN,
+      mode: BotMode.Wander, modeAt: 0, traits, decideAt: 0, switchedAt: 0, slotA: NaN, slotR: 0, slotFor: null, goalSlack: 0.8,
+      lastX: x, lastZ: z, searchUntil: 0, failFor: null, failUntil: 0, pathRetryAt: 0, crowded: 0, jams: 0,
       sentX: NaN, sentZ: NaN, sentYaw: NaN, sentSpeed: NaN, sentState: -1, sentSwing: -1,
       wire: spec ? [BOT_ID_BASE + index, x, z, yaw, 0, BotState.Idle, 0, spec.kind] : [BOT_ID_BASE + index, x, z, yaw, 0, BotState.Idle, 0],
       rng,
     };
     b.until = this.clock() + 300 + rng() * 1500; // not all in step
     b.scanAt = this.clock() + rng() * T.scanMs;
+    b.decideAt = this.clock() + rng() * traits.decideMs;
     return b;
   }
 
@@ -582,6 +720,18 @@ export class BotManager {
 
     const bots = this.bots;
     const n = bots.length;
+    // Who hunts whom (Phase 3.21.2): a player already hunted by more than a fair share draws fewer new hunters.
+    const chasers = this.chasers;
+    chasers.clear();
+    let inPlay = 0;
+    for (let k = 0; k < n; k++) {
+      const b = bots[k];
+      if (b.state === BotState.Inactive) continue;
+      inPlay++;
+      if (b.target) chasers.set(b.target, (chasers.get(b.target) ?? 0) + 1);
+    }
+    this.inPlay = inPlay;
+    for (let k = 0; k < nt; k++) this.track(targets[k], now);
     // Path requests are served round-robin from a moving start, so no bot starves when many ask at once.
     for (let k = 0; k < n; k++) {
       const b = bots[(this.nextPathBot + k) % n];
@@ -598,6 +748,7 @@ export class BotManager {
       if (b.state !== BotState.Inactive) this.move(b, dt, now);
     }
     this.unhashBots();
+    chasers.clear(); // nor does the count of hunters
     targets.fill(undefined as unknown as BotTarget, 0, nt); // the scratch list never keeps a player of a finished world alive
     this.afterTick?.(now); // the boss's abilities (Phase 3.19.9): what they change goes out in this tick's snapshot
     if (this.disposed) return;
@@ -609,6 +760,18 @@ export class BotManager {
     if (ms > this.stats.maxUpdateMs) this.stats.maxUpdateMs = ms;
   }
 
+  /** Follows a player's movement (smoothed; a jump of more than a sprint, a respawn or a teleport, counts as standing). */
+  private track(v: BotTarget, now: number): void {
+    const m = this.motions.get(v);
+    if (!m) { this.motions.set(v, { x: v.info.x, z: v.info.z, at: now, vx: 0, vz: 0 }); return; }
+    const dt = (now - m.at) / 1000;
+    if (dt < 0.05) return;
+    let vx = (v.info.x - m.x) / dt, vz = (v.info.z - m.z) / dt;
+    if (dt > 1 || vx * vx + vz * vz > 64) { vx = 0; vz = 0; }
+    m.vx = m.vx * 0.7 + vx * 0.3; m.vz = m.vz * 0.7 + vz * 0.3;
+    m.x = v.info.x; m.z = v.info.z; m.at = now;
+  }
+
   /** Decides what a bot does now (state changes, targets, goals); movement is done separately. */
   private think(b: Bot, now: number, targets: BotTarget[], nt: number): void {
     // A bot that finds itself somewhere not walkable (never expected) is put back first.
@@ -618,16 +781,29 @@ export class BotManager {
     switch (b.state) {
       case BotState.Idle:
         if (this.scan(b, now, targets, nt)) return;
-        if (now >= b.until) this.wanderSomewhere(b, now);
+        if (now >= b.until) {
+          if (b.mode === BotMode.Search && now < b.searchUntil) this.lookAround(b, now);
+          else this.wanderSomewhere(b, now);
+        }
         return;
 
       case BotState.Recover:
-        if (now >= b.until) { b.target = null; this.wanderSomewhere(b, now); }
+        if (now < b.until) return;
+        // Still hunting (Phase 3.21.2): back to the same player along a fresh path, instead of wandering off.
+        if (b.mode === BotMode.Unstuck && this.keepTarget(b, targets, nt)) {
+          b.state = BotState.Navigate;
+          this.setMode(b, BotMode.Pursue, now);
+          b.pathLen = 0; b.pathAt = 0; b.pathedAt = -Infinity; b.pathRetryAt = 0; b.hasGoal = true;
+          b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
+          return;
+        }
+        this.release(b);
+        this.wanderSomewhere(b, now);
         return;
 
       case BotState.Tag: {
         const v = b.target;
-        if (!v) { b.state = BotState.Idle; b.until = now + 300; return; }
+        if (!v) { b.state = BotState.Idle; b.until = now + 300; this.setMode(b, BotMode.Wander, now); return; }
         // Face the target while winding up.
         b.yaw = wrapAngle(Math.atan2(v.info.x - b.x, v.info.z - b.z));
         if (now < b.impactAt) return;
@@ -642,8 +818,22 @@ export class BotManager {
           if ((b.state as BotStateId) === BotState.Inactive) return; // the tag ended the wave (Survival): this bot left play with the rest
         }
         b.tagReadyAt = now + (b.cooldownMs || this.attackCooldownMs);
-        b.state = live ? BotState.Pursue : BotState.Idle;
-        if (!live) { b.target = null; b.until = now + 400; }
+        if (live) { b.state = BotState.Pursue; this.setMode(b, BotMode.Pursue, now); }
+        else this.lose(b, now);
+        return;
+      }
+
+      case BotState.Wander: {
+        if (this.scan(b, now, targets, nt)) return;
+        // Arrived, or the way is gone: a pause (or, searching, the next look round).
+        const arrived = b.hasGoal && Math.hypot(b.goalX - b.x, b.goalZ - b.z) < 0.8;
+        if (arrived || !b.hasGoal) {
+          b.hasGoal = false;
+          if (b.mode === BotMode.Search && now < b.searchUntil) { this.lookAround(b, now); return; }
+          this.setMode(b, BotMode.Wander, now);
+          b.state = BotState.Idle;
+          b.until = now + (T.idleMs[0] + b.rng() * (T.idleMs[1] - T.idleMs[0])) * b.traits.idleK;
+        }
         return;
       }
 
@@ -651,74 +841,304 @@ export class BotManager {
         break;
     }
 
-    // Wander, Pursue, Navigate: look for a target now and then; hunting takes over from wandering.
-    if (b.state === BotState.Wander) {
-      if (this.scan(b, now, targets, nt)) return;
+    // Pursue, Navigate: the hunt. Now and then (its own rhythm) it reconsiders whom to go for and where to stand.
+    const decided = now >= b.decideAt;
+    if (decided) {
+      b.decideAt = now + b.traits.decideMs;
+      const best = this.choose(b, now, targets, nt);
+      if (best && best !== b.target) this.switchTo(b, best, now);
     }
-    if (b.state === BotState.Pursue || b.state === BotState.Navigate) {
-      // Gathering beneath someone out of reach: a player they can reach, in sight, is hunted instead (Phase 3.19.3).
-      const held = b.target;
-      if (held && held.info.y > T.chaseHeight && this.scan(b, now, targets, nt, true)) return;
-      const v = this.keepTarget(b, targets, nt);
-      if (!v) { b.target = null; b.state = BotState.Idle; b.until = now + 300; b.speed = Math.min(b.speed, b.wander); return; }
-      const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
-      if (d <= (b.reach || T.tagRange) && now >= b.tagReadyAt && v.info.y <= T.tagHeight) {
-        b.state = BotState.Tag;
-        b.swing++;
-        b.speed = 0;
-        b.impactAt = now + SWING_IMPACT_MS;
-        this.stats.swipes++;
-        return;
-      }
-      // Where to go: at the player, or (out of reach: on a roof, behind a wall) to the ground beneath, spread around it.
-      if (!this.aim(b, v, now)) { b.target = null; b.state = BotState.Idle; b.until = now + 500; b.scanAt = now + 800; return; }
-      b.hasGoal = true;
-      // Straight at it when the line is clear (cheap check, every tick); else around the obstacles.
-      if (Math.hypot(b.goalX - b.x, b.goalZ - b.z) < 1.2 || lineClear(b.x, b.z, b.goalX, b.goalZ)) {
-        b.state = BotState.Pursue;
-        b.needsPath = false;
-        b.pathLen = 0;
-      } else {
-        b.state = BotState.Navigate;
-        const moved = Math.hypot(b.pathGoalX - b.goalX, b.pathGoalZ - b.goalZ);
-        if ((b.pathLen === 0 || b.pathAt >= b.pathLen || moved > 1.5) && now - b.pathedAt > T.repathMs) b.needsPath = true;
-      }
+    const v = this.keepTarget(b, targets, nt);
+    if (!v) { this.lose(b, now); return; }
+    b.lastX = v.info.x; b.lastZ = v.info.z;
+    const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
+    if (d <= (b.reach || T.tagRange) && now >= b.tagReadyAt && v.info.y <= T.tagHeight) {
+      b.state = BotState.Tag;
+      this.setMode(b, BotMode.Attack, now);
+      b.swing++;
+      b.speed = 0;
+      b.impactAt = now + SWING_IMPACT_MS;
+      this.stats.swipes++;
       return;
     }
-
-    // Wander: arrived, or the way is gone.
-    if (b.state === BotState.Wander) {
-      const arrived = b.hasGoal && Math.hypot(b.goalX - b.x, b.goalZ - b.z) < 0.8;
-      if (arrived || !b.hasGoal) {
-        b.hasGoal = false;
-        b.state = BotState.Idle;
-        b.until = now + T.idleMs[0] + b.rng() * (T.idleMs[1] - T.idleMs[0]);
-      }
+    // Where to go: towards the player, a place round them, or (out of reach: on a roof, behind a wall) the ground beneath.
+    if (!this.aim(b, v, now, d, decided)) { this.release(b); b.state = BotState.Idle; b.until = now + 500; b.scanAt = now + 800; return; }
+    b.hasGoal = true;
+    // Straight at it when the line is clear (cheap check, every tick); else around the obstacles.
+    const gd = Math.hypot(b.goalX - b.x, b.goalZ - b.z);
+    if (gd < 1.2 || lineClear(b.x, b.z, b.goalX, b.goalZ)) {
+      b.state = BotState.Pursue;
+      b.needsPath = false;
+      b.pathLen = 0;
+      return;
     }
+    b.state = BotState.Navigate;
+    const ready = now - b.pathedAt > T.repathMs && now >= b.pathRetryAt;
+    if (b.pathLen > 0 && b.pathAt < b.pathLen) {
+      // The goal moved: when it is still in a clear line from the path's last corner the path's end simply moves with it
+      // (no search); a big move asks for a new path (at most every repathMs, and later after failures).
+      const moved = Math.hypot(b.pathGoalX - b.goalX, b.pathGoalZ - b.goalZ);
+      if (moved > 0.5 && !this.extend(b) && moved > Math.max(1.5, gd * 0.15) && ready) b.needsPath = true;
+    } else if (ready) b.needsPath = true;
+  }
+
+  private setMode(b: Bot, mode: BotModeId, now: number): void {
+    if (b.mode !== mode) { b.mode = mode; b.modeAt = now; }
+  }
+
+  /** Lets go of its player: the count of hunters, its place round them and its gathering spot go too. */
+  private release(b: Bot): void {
+    const v = b.target;
+    if (v) { const c = this.chasers.get(v); if (c) this.chasers.set(v, c - 1); }
+    b.target = null;
+    b.slotFor = null; b.slotA = NaN;
+    b.gatherFor = null; b.gatherX = NaN;
+  }
+
+  /** Hunts `v` from now on (a new player: a fresh start for the way there). */
+  private switchTo(b: Bot, v: BotTarget, now: number): void {
+    if (b.target) this.stats.switches++;
+    this.release(b);
+    b.target = v;
+    this.chasers.set(v, (this.chasers.get(v) ?? 0) + 1);
+    b.switchedAt = now;
+    b.pathLen = 0; b.needsPath = false;
   }
 
   /**
-   * Sets the bot's goal for `v`: the player's own spot when it is reachable ground, otherwise the nearest walkable ground
-   * beneath or beside it, on a ring (each bot its own place on it, so a crowd spreads out instead of piling up).
-   * A player above `chaseHeight` is out of reach whatever is below. Returns false when there is no ground to go to.
+   * Its player vanished from the hunt (eliminated, shielded, gone, or out of range): it goes to where they were last seen and
+   * looks round there for a few seconds; anyone else it can hunt is picked up by the scans meanwhile (a short reaction).
    */
-  private aim(b: Bot, v: BotTarget, now: number): boolean {
+  private lose(b: Bot, now: number): void {
+    const had = b.target !== null;
+    this.release(b);
+    b.speed = Math.min(b.speed, b.wander);
+    b.scanAt = Math.min(b.scanAt, now + 150 * b.traits.scanK);
+    if (!had) { b.state = BotState.Idle; b.until = now + 300; this.setMode(b, BotMode.Wander, now); return; }
+    this.stats.searches++;
+    this.setMode(b, BotMode.Search, now);
+    b.searchUntil = now + SEARCH_MS[0] + b.rng() * (SEARCH_MS[1] - SEARCH_MS[0]);
+    if (nearestWalkable(b.lastX, b.lastZ, 4, near) && Math.hypot(near.x - b.x, near.z - b.z) > 1.5) this.walkTo(b, near.x, near.z, now);
+    else { b.state = BotState.Idle; b.until = now + 300 + b.rng() * 500; b.hasGoal = false; }
+  }
+
+  /** Searching: a short walk to somewhere a few metres round the last known spot (or a pause when there is no room). */
+  private lookAround(b: Bot, now: number): void {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const a = b.rng() * Math.PI * 2, r = 2.5 + b.rng() * 4.5;
+      const gx = b.lastX + Math.sin(a) * r, gz = b.lastZ + Math.cos(a) * r;
+      if (!walkable(gx, gz) || room(gx, gz) < 1 || !lineClear(b.x, b.z, gx, gz)) continue;
+      this.walkTo(b, gx, gz, now);
+      return;
+    }
+    b.state = BotState.Idle;
+    b.until = now + 500 + b.rng() * 700;
+  }
+
+  /** Walks (wander state, wander speed) to (x, z): straight, or along a path when the line is blocked. */
+  private walkTo(b: Bot, x: number, z: number, now: number): void {
+    b.goalX = x; b.goalZ = z; b.hasGoal = true; b.goalSlack = 0.8;
+    b.state = BotState.Wander;
+    b.pathLen = 0;
+    b.needsPath = !lineClear(b.x, b.z, x, z);
+    b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
+  }
+
+  /** Is `v` somewhere a zombie can stand beside (on the ground, on a walkable spot)? */
+  private static reachable(v: BotTarget): boolean {
+    return v.info.y <= T.chaseHeight && walkable(v.info.x, v.info.z);
+  }
+
+  /** Does a bot without the horde's knowledge notice `v` at distance `d` (always, when hunting)? */
+  private notices(b: Bot, v: BotTarget, d: number): boolean {
+    return this.hunt || (d <= T.detectRange && (d <= T.hearRange || lineClear(b.x, b.z, v.info.x, v.info.z)));
+  }
+
+  /**
+   * What going for `v` costs this bot (metres, lower is better): its distance, much more for a player out of reach or one its paths
+   * failed to reach lately, more for a player already hunted by more than a fair share of the horde. Its own player (`mine`) is
+   * cheaper, by its persistence: switching needs a clearly better choice.
+   */
+  private cost(b: Bot, v: BotTarget, d: number, fair: number, mine: boolean, now: number): number {
+    let c = d;
+    if (!BotManager.reachable(v)) c += 30;
+    if (b.failFor === v && now < b.failUntil) c += 40;
+    const others = (this.chasers.get(v) ?? 0) - (mine ? 1 : 0);
+    if (others >= fair) c += (others - fair + 1) * 5;
+    if (mine) c = c * 0.8 - 4 * b.traits.persist;
+    return c;
+  }
+
+  /**
+   * The player this hunter goes for (Phase 3.21.2), or null when its own is no longer valid. It keeps its player while close to them
+   * and, for a while after choosing (its persistence), unless that player is out of reach; otherwise it moves to a clearly better one.
+   */
+  private choose(b: Bot, now: number, targets: BotTarget[], nt: number): BotTarget | null {
+    const cur = this.keepTarget(b, targets, nt);
+    if (!cur || nt < 2) return cur;
+    const dc = Math.hypot(cur.info.x - b.x, cur.info.z - b.z);
+    const reach = BotManager.reachable(cur);
+    if (reach && (dc < ENGAGE + 1.5 || now - b.switchedAt < 2500 * b.traits.persist)) return cur;
+    const fair = Math.ceil(this.inPlay / nt);
+    const keep = this.cost(b, cur, dc, fair, true, now);
+    let best = cur, bestCost = keep - 3; // a margin: no switching back and forth between two equal choices
+    for (let k = 0; k < nt; k++) {
+      const v = targets[k];
+      if (v === cur) continue;
+      const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
+      if (!this.notices(b, v, d)) continue;
+      const c = this.cost(b, v, d, fair, false, now);
+      if (c < bestCost) { best = v; bestCost = c; }
+    }
+    return best;
+  }
+
+  /**
+   * Sets the bot's goal for `v` at distance `d`. From afar: the player, a little ahead of where they are heading (its lead) and to its
+   * own side (fanning out, fading as it closes in). Close by: its claimed place round the player (Reposition when that means going
+   * round, or waiting on the outer ring). Out of reach: its spot on the ground beneath (Gather). Returns false when there is no
+   * ground to go to.
+   */
+  private aim(b: Bot, v: BotTarget, now: number, d: number, decided: boolean): boolean {
     const px = v.info.x, pz = v.info.z;
-    if (v.info.y <= T.chaseHeight && walkable(px, pz)) { b.goalX = px; b.goalZ = pz; return true; }
-    if (b.gatherFor !== v || now - b.gatherAt > 500) {
+    if (!BotManager.reachable(v)) return this.gather(b, v, now);
+    b.gatherFor = null; b.gatherX = NaN;
+    const extra = b.reach > 0 ? Math.max(0, b.reach - T.tagRange) : 0;
+    const engaged = b.slotFor === v ? d < ENGAGE + extra + 1.5 : d < ENGAGE + extra; // a margin: no flapping at the edge
+    if (!engaged) {
+      const wasFar = b.slotFor === null && b.mode === BotMode.Pursue && b.hasGoal;
+      b.slotFor = null; b.slotA = NaN;
+      this.setMode(b, BotMode.Pursue, now);
+      let gx = px, gz = pz;
+      const lead = b.traits.lead * Math.min(1, d / 12);
+      if (lead > 0.02) {
+        const m = this.motions.get(v);
+        if (m) { gx += m.vx * lead; gz += m.vz * lead; }
+      }
+      const off = b.traits.flank * Math.min(2.2, (d - ENGAGE - extra) * 0.18);
+      if (d > 0.01 && off !== 0) { const ux = (px - b.x) / d, uz = (pz - b.z) / d; gx += uz * off; gz -= ux * off; }
+      if ((gx !== px || gz !== pz) && !(walkable(gx, gz) && lineClear(px, pz, gx, gz))) { gx = px; gz = pz; }
+      if (wasFar && d > 6 && Math.hypot(gx - b.goalX, gz - b.goalZ) < 4) { // eased: a stop or a turn of the player does not jerk every head round
+        const ex = b.goalX + (gx - b.goalX) * 0.45, ez = b.goalZ + (gz - b.goalZ) * 0.45;
+        if (walkable(ex, ez)) { gx = ex; gz = ez; }
+      }
+      b.goalX = gx; b.goalZ = gz;
+      b.goalSlack = b.reach > 0 ? Math.max(0.9, b.reach - 0.45) : 0.9;
+      return true;
+    }
+    if (b.slotFor !== v || b.slotA !== b.slotA || decided) this.pickSlot(b, v, now);
+    // Its place is on its own line in: the place follows that line as both move (a smooth approach straight at the player).
+    if (b.mode === BotMode.Pursue && d > b.slotR + 0.6) b.slotA = Math.atan2(b.x - px, b.z - pz);
+    const gx = px + Math.sin(b.slotA) * b.slotR, gz = pz + Math.cos(b.slotA) * b.slotR;
+    if (walkable(gx, gz)) { b.goalX = gx; b.goalZ = gz; b.goalSlack = 0.3; }
+    else { b.goalX = px; b.goalZ = pz; b.goalSlack = b.reach > 0 ? Math.max(0.9, b.reach - 0.45) : 0.9; } // the player stepped by a wall
+    return true;
+  }
+
+  /** Inner ring: just inside its reach. The outer ring is where the rest wait their turn. */
+  private ringOf(b: Bot): number {
+    return b.reach > 0 ? Math.max(1.0, b.reach - 0.4) : T.tagRange - 0.3;
+  }
+
+  /**
+   * Claims a place round `v`: on the inner ring, as near its own side as is free (going round the player if need be), else on the
+   * outer ring. Its current place is kept while it is still free.
+   */
+  private pickSlot(b: Bot, v: BotTarget, now: number): void {
+    const px = v.info.x, pz = v.info.z;
+    const inner = this.ringOf(b);
+    const base = Math.atan2(b.x - px, b.z - pz);
+    const side = b.traits.flank < 0 ? -1 : 1;
+    const had = b.slotFor === v && b.slotA === b.slotA;
+    if (had) {
+      // Settled in a place that is still good (free, on open ground beside the player): nothing to reconsider.
+      const sx = px + Math.sin(b.slotA) * b.slotR, sz = pz + Math.cos(b.slotA) * b.slotR;
+      if (Math.hypot(sx - b.x, sz - b.z) < 0.6 && walkable(sx, sz) && !this.claimed(b, v, sx, sz) && lineClear(px, pz, sx, sz)) return;
+    }
+    let bestA = NaN, bestR = 0, bestCost = Infinity;
+    for (let ring = 0; ring < 2 && bestA !== bestA; ring++) {
+      const r = ring === 0 ? inner : inner + 1.15 * b.scale;
+      for (const t of SLOT_TURNS) {
+        const a = base + t * side;
+        const gx = px + Math.sin(a) * r, gz = pz + Math.cos(a) * r;
+        if (!walkable(gx, gz) || !lineClear(px, pz, gx, gz) || this.claimed(b, v, gx, gz)) continue;
+        let cost = Math.abs(t);
+        if (had && Math.abs(r - b.slotR) < 0.1 && Math.abs(wrapAngle(a - b.slotA)) < 0.35) cost -= 1.6; // keep what it has
+        if (cost < bestCost) { bestCost = cost; bestA = a; bestR = r; }
+      }
+    }
+    if (bestA !== bestA) { bestA = base; bestR = inner; } // every place taken: straight in, the crowd sorts itself out
+    b.slotA = bestA; b.slotR = bestR; b.slotFor = v;
+    this.setMode(b, bestR > inner + 0.1 || Math.abs(wrapAngle(bestA - base)) > 0.6 ? BotMode.Reposition : BotMode.Pursue, now);
+  }
+
+  /** Is (x, z) already another hunter's place round `v`, or its gathering spot beneath `v`? */
+  private claimed(b: Bot, v: BotTarget, x: number, z: number): boolean {
+    for (const o of this.bots) {
+      if (o === b || o.state === BotState.Inactive || o.target !== v) continue;
+      const lim = CLAIM * (b.scale + o.scale) * 0.5;
+      if (o.slotFor === v && o.slotA === o.slotA) {
+        const ox = v.info.x + Math.sin(o.slotA) * o.slotR, oz = v.info.z + Math.cos(o.slotA) * o.slotR;
+        if (Math.abs(ox - x) < lim && Math.abs(oz - z) < lim && Math.hypot(ox - x, oz - z) < lim) return true;
+      }
+      if (o.gatherFor === v && o.gatherX === o.gatherX && Math.hypot(o.gatherX - x, o.gatherZ - z) < lim) return true;
+    }
+    return false;
+  }
+
+  /** The ground beneath a player out of reach (worked out once per player and move, shared by every bot of this manager). */
+  private baseOf(v: BotTarget, now: number): Base {
+    let s = this.bases.get(v);
+    if (!s) { s = { x: 0, z: 0, px: NaN, pz: NaN, ok: false, at: 0 }; this.bases.set(v, s); }
+    if (s.px !== s.px || Math.hypot(v.info.x - s.px, v.info.z - s.pz) > 1.2) {
+      s.px = v.info.x; s.pz = v.info.z; s.at = now;
+      s.ok = nearestWalkable(v.info.x, v.info.z, 14, near);
+      if (s.ok) { s.x = near.x; s.z = near.z; }
+    }
+    return s;
+  }
+
+  /**
+   * Gathering beneath a player out of reach (Phase 3.21.2): each zombie claims its own spot on rings round the ground beneath, on
+   * its own side, in open line of that ground; it walks there once (no repeated paths at the roof), stands facing the player, and
+   * now and then shuffles to another spot. The spots are chosen again only when the player moves. Returns false with no ground.
+   */
+  private gather(b: Bot, v: BotTarget, now: number): boolean {
+    const base = this.baseOf(v, now);
+    if (!base.ok) return false;
+    b.slotFor = null; b.slotA = NaN;
+    this.setMode(b, BotMode.Gather, now);
+    const there = b.gatherX === b.gatherX && Math.hypot(b.gatherX - b.x, b.gatherZ - b.z) < 0.5;
+    if (b.gatherFor !== v || b.gatherX !== b.gatherX || base.at > b.gatherAt || (there && now - b.gatherAt > b.traits.millMs)) {
+      // Milling (it stood in its spot a while): a shuffle to a free spot a step or two away, or it stays where it is.
+      const mill = there && b.gatherFor === v && base.at <= b.gatherAt;
+      const oldX = b.gatherX, oldZ = b.gatherZ;
       b.gatherFor = v;
       b.gatherAt = now;
       b.gatherX = NaN;
-      if (nearestWalkable(px, pz, 14, near)) {
-        const a = b.index * 2.399963; // the golden angle: neighbours land far apart
-        const r = 1.0 + (b.index % 4) * 0.8;
-        const gx = near.x + Math.sin(a) * r, gz = near.z + Math.cos(a) * r;
-        if (walkable(gx, gz) && room(gx, gz) >= 1 && lineClear(near.x, near.z, gx, gz)) { b.gatherX = gx; b.gatherZ = gz; }
-        else { b.gatherX = near.x; b.gatherZ = near.z; }
+      // A player low enough to be swiped (on a bench, a step) is crowded from as close as the ground allows, the rings round the
+      // player; one higher up (a roof) is waited for round the ground beneath.
+      const low = v.info.y <= T.tagHeight;
+      const cx = low ? v.info.x : base.x, cz = low ? v.info.z : base.z;
+      const r0 = low ? this.ringOf(b) - GATHER_RINGS[0] : 0;
+      const a0 = Math.atan2(b.x - cx, b.z - cz) + (b.rng() - 0.5) * 0.6;
+      const side = b.traits.flank < 0 ? -1 : 1;
+      for (let i = 0; i < GATHER_RINGS.length && b.gatherX !== b.gatherX; i++) {
+        const r = GATHER_RINGS[i] + r0;
+        for (const t of GATHER_TURNS) {
+          const a = a0 + t * side;
+          const gx = cx + Math.sin(a) * r, gz = cz + Math.cos(a) * r;
+          if (mill) { const step = Math.hypot(gx - oldX, gz - oldZ); if (step < 0.6 || step > 2.5) continue; }
+          if (!walkable(gx, gz) || room(gx, gz) < 1 || this.claimed(b, v, gx, gz) || !lineClear(base.x, base.z, gx, gz)) continue;
+          b.gatherX = gx; b.gatherZ = gz;
+          break;
+        }
       }
+      if (b.gatherX !== b.gatherX && mill) { b.gatherX = oldX; b.gatherZ = oldZ; } // nowhere to shuffle to: it stays
+      else if (b.gatherX !== b.gatherX) { b.gatherX = base.x; b.gatherZ = base.z; } // every spot taken: as near as it gets
     }
-    if (b.gatherX !== b.gatherX) return false; // NaN: nowhere to stand
     b.goalX = b.gatherX; b.goalZ = b.gatherZ;
+    b.goalSlack = 0.35;
     return true;
   }
 
@@ -732,28 +1152,31 @@ export class BotManager {
     return null;
   }
 
-  /** Looks for the nearest alien it can notice (staggered; `reachable`: only one on the ground); starts the hunt and returns true if there is one. */
-  private scan(b: Bot, now: number, targets: BotTarget[], nt: number, reachable = false): boolean {
+  /**
+   * Looks for an alien it can notice (staggered, at its own pace): the cheapest to go for (near, reachable, not already swamped by
+   * the horde: see cost()). Starts the hunt and returns true if there is one.
+   */
+  private scan(b: Bot, now: number, targets: BotTarget[], nt: number): boolean {
     if (now < b.scanAt) return false;
-    b.scanAt = now + T.scanMs * (0.8 + b.rng() * 0.4);
+    b.scanAt = now + T.scanMs * b.traits.scanK * (0.8 + b.rng() * 0.4);
+    if (nt === 0) return false;
+    const fair = Math.ceil(Math.max(1, this.inPlay) / nt);
     let best: BotTarget | null = null;
-    let bestD = Infinity;
+    let bestC = Infinity;
     for (let k = 0; k < nt; k++) {
       const v = targets[k];
-      if (reachable && v.info.y > T.chaseHeight) continue;
       const d = Math.hypot(v.info.x - b.x, v.info.z - b.z);
-      if (d >= bestD || (!this.hunt && d > T.detectRange)) continue;
-      if (!this.hunt && d > T.hearRange && !lineClear(b.x, b.z, v.info.x, v.info.z)) continue; // seen only along a clear line
-      best = v;
-      bestD = d;
+      if (!this.notices(b, v, d)) continue;
+      const c = nt > 1 ? this.cost(b, v, d, fair, false, now) : d;
+      if (c < bestC) { best = v; bestC = c; }
     }
     if (!best) return false;
-    b.target = best;
+    this.switchTo(b, best, now);
     b.state = BotState.Pursue;
+    this.setMode(b, BotMode.Pursue, now);
+    b.decideAt = now + b.traits.decideMs;
     b.hasGoal = true;
     b.goalX = best.info.x; b.goalZ = best.info.z;
-    b.pathLen = 0;
-    b.needsPath = false;
     b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
     return true;
   }
@@ -761,52 +1184,99 @@ export class BotManager {
   /** Picks a place to go and starts walking (straight if the line is clear, else a path is requested). */
   private wanderSomewhere(b: Bot, now: number): void {
     const lure = this.host.lure ? this.host.lure(b.rng()) : null;
+    this.setMode(b, BotMode.Wander, now);
     for (let attempt = 0; attempt < 14; attempt++) {
-      // A horde drifts towards the players (Survival); otherwise any direction.
-      const a = lure && attempt < 10 ? Math.atan2(lure.x - b.x, lure.z - b.z) + (b.rng() - 0.5) * 1.4 : b.rng() * Math.PI * 2;
-      const r = T.wanderLeg[0] + b.rng() * (T.wanderLeg[1] - T.wanderLeg[0]);
+      // A horde drifts towards the players (Survival), each zombie as strongly as it does; otherwise any direction.
+      const a = lure && attempt < 10 ? Math.atan2(lure.x - b.x, lure.z - b.z) + ((b.rng() - 0.5) * 1.4) / b.traits.lureK : b.rng() * Math.PI * 2;
+      const r = (T.wanderLeg[0] + b.rng() * (T.wanderLeg[1] - T.wanderLeg[0])) * b.traits.legK;
       const gx = b.x + Math.sin(a) * r, gz = b.z + Math.cos(a) * r;
       if (Math.abs(gx) > WANDER_HALF || Math.abs(gz) > WANDER_HALF || !walkable(gx, gz) || room(gx, gz) < 1) continue;
-      b.goalX = gx; b.goalZ = gz; b.hasGoal = true;
-      b.state = BotState.Wander;
-      b.pathLen = 0;
-      b.needsPath = !lineClear(b.x, b.z, gx, gz);
-      b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
+      this.walkTo(b, gx, gz, now);
       return;
     }
     b.state = BotState.Idle; // boxed in: wait and try again
     b.until = now + 600;
   }
 
-  /** Plans the way to the bot's goal (it asked for a path); a goal with no way is given up. */
+  /**
+   * The path's end follows a goal that moved, without a new search: the end is moved when the goal is in a clear line from the
+   * corner before it, or the goal is added when it is in a clear line from the end. Returns whether that worked.
+   */
+  private extend(b: Bot): boolean {
+    const last = b.pathLen - 1;
+    const ax = last - 1 >= b.pathAt ? b.path[(last - 1) * 2] : b.x, az = last - 1 >= b.pathAt ? b.path[(last - 1) * 2 + 1] : b.z;
+    if (lineClear(ax, az, b.goalX, b.goalZ)) {
+      b.path[last * 2] = b.goalX; b.path[last * 2 + 1] = b.goalZ;
+    } else if (b.pathLen < b.path.length / 2 && lineClear(b.path[last * 2], b.path[last * 2 + 1], b.goalX, b.goalZ)) {
+      b.path[b.pathLen * 2] = b.goalX; b.path[b.pathLen * 2 + 1] = b.goalZ;
+      b.pathLen++;
+    } else return false;
+    b.pathGoalX = b.goalX; b.pathGoalZ = b.goalZ;
+    this.stats.pathExtends++;
+    return true;
+  }
+
+  /**
+   * Plans the way to the bot's goal (it asked for a path). A wanderer whose goal has no way picks another. A hunter tries again
+   * later and later (it never hammers an impossible goal), meanwhile goes as far as the half-way ground when the goal is far, and
+   * after repeated failures lets go of that player for a while (preferring another one, if there is any, for some seconds more).
+   */
   private plan(b: Bot, now: number): void {
     b.needsPath = false;
     this.stats.paths++;
     const t0 = performance.now();
-    const ok = findPath(b.x, b.z, b.goalX, b.goalZ, T.maxExpand);
-    this.stats.pathMs += performance.now() - t0;
+    let ok = findPath(b.x, b.z, b.goalX, b.goalZ, T.maxExpand);
     b.pathedAt = now;
     b.pathGoalX = b.goalX; b.pathGoalZ = b.goalZ;
     if (!ok) {
-      // Walled off (or too far to search): a wanderer chooses another goal; a hunter tries once more, then lets go of this target for a while.
+      this.stats.pathFails++;
       b.pathLen = 0;
-      if (b.state === BotState.Wander) { b.hasGoal = false; b.state = BotState.Idle; b.until = now + 200; }
-      else if (++b.planFails >= 2) { b.planFails = 0; b.target = null; b.state = BotState.Idle; b.until = now + 1500; b.scanAt = now + 1500; }
-      return;
+      if (b.state === BotState.Wander) {
+        this.stats.pathMs += performance.now() - t0;
+        b.hasGoal = false; b.state = BotState.Idle; b.until = now + 200;
+        return;
+      }
+      b.planFails++;
+      b.pathRetryAt = now + Math.min(6000, 700 * 2 ** b.planFails);
+      b.failFor = b.target; b.failUntil = now + 8000;
+      const dx = b.goalX - b.x, dz = b.goalZ - b.z;
+      if (Math.hypot(dx, dz) > 24 && nearestWalkable(b.x + dx * 0.5, b.z + dz * 0.5, 6, near)) {
+        this.stats.paths++;
+        ok = findPath(b.x, b.z, near.x, near.z, T.maxExpand);
+        if (ok) b.pathRetryAt = now + T.repathMs; // on its way: the rest of the way is planned from half-way
+        else this.stats.pathFails++;
+      }
+      if (!ok) {
+        this.stats.pathMs += performance.now() - t0;
+        if (b.planFails >= 3) { this.release(b); b.state = BotState.Idle; this.setMode(b, BotMode.Wander, now); b.until = now + 1500; b.scanAt = now + 1500; }
+        return;
+      }
+    } else {
+      b.planFails = 0;
+      b.pathRetryAt = 0;
     }
-    b.planFails = 0;
+    this.stats.pathMs += performance.now() - t0;
     const len = Math.min(pathOut.length, b.path.length / 2);
     for (let k = 0; k < len * 2; k++) b.path[k] = pathOut.xz[k];
     b.pathLen = len;
     b.pathAt = 0;
   }
 
-  /** The unit pull away from nearby bots (written to `push`), by the hash of this tick's positions. */
+  /** The unit pull away from nearby bots (written to `push`), by the hash of this tick's positions; and this tick's step. */
   private readonly push = { x: 0, z: 0 };
+  private readonly stepV = { x: 0, z: 0 };
 
-  private separation(b: Bot): void {
+  /**
+   * Keeping apart: the pull away from neighbours inside their shared personal space, written to `push`. And giving way (Phase
+   * 3.21.2): the part of the step `st` that heads into a close neighbour is taken off, and some of it turned to the bot's own
+   * side, so a crowd flows round instead of walking into one another. A big body that pushes (a Tank, a boss) gives way only to
+   * its equals, the others step aside for it.
+   */
+  private separation(b: Bot, st: { x: number; z: number }): void {
     const p = this.push;
     p.x = 0; p.z = 0;
+    const pushes = profileOf(b.kind).push;
+    const side = b.traits.flank < 0 ? -1 : 1;
     const ci = Math.floor((b.x - NAV.minX) / CELL_SIZE), cj = Math.floor((b.z - NAV.minZ) / CELL_SIZE);
     for (let dj = -1; dj <= 1; dj++) {
       for (let di = -1; di <= 1; di++) {
@@ -817,7 +1287,8 @@ export class BotManager {
           const other = this.bots[o];
           const dx = b.x - other.x, dz = b.z - other.z;
           const d2 = dx * dx + dz * dz;
-          const sep = T.separation * (b.scale + other.scale) * 0.5; // a Tank needs more room, a Runner less (Phase 3.19.7)
+          // A Tank needs more room, a Runner less (Phase 3.19.7); and each zombie its own bit more or less (Phase 3.21.2).
+          const sep = T.separation * (b.scale + other.scale) * 0.5 * (b.traits.space + other.traits.space) * 0.5;
           if (d2 >= sep * sep) continue;
           const d = Math.sqrt(d2);
           if (d < 0.01) { // exactly on top: split by index
@@ -827,6 +1298,13 @@ export class BotManager {
           const w = (sep - d) / sep;
           p.x += (dx / d) * w;
           p.z += (dz / d) * w;
+          if (pushes && b.scale > other.scale * 1.15 && other.speed > 0.3) continue; // it ploughs through those that can step aside
+          const ux = -dx / d, uz = -dz / d; // towards the other
+          const into = st.x * ux + st.z * uz;
+          if (into <= 0) continue;
+          const k = Math.min(1, w * 2.5) * into;
+          st.x += (-ux + uz * side * 0.5) * k;
+          st.z += (-uz - ux * side * 0.5) * k;
         }
       }
     }
@@ -871,6 +1349,7 @@ export class BotManager {
   private move(b: Bot, dt: number, now: number): void {
     let want = 0; // the speed it wants (m/s)
     let heading = b.yaw;
+    let face = NaN; // set: it faces this way while it steps along `heading` (shuffling into its place, eyes on the player)
     switch (b.state) {
       case BotState.Wander:
       case BotState.Pursue:
@@ -878,8 +1357,22 @@ export class BotManager {
         let tx = b.goalX, tz = b.goalZ;
         if (b.state === BotState.Navigate || (b.state === BotState.Wander && b.pathLen > 0)) {
           if (b.pathAt >= b.pathLen) { want = 0; break; } // waiting for a path
+          // Smoothing as it walks (Phase 3.21.2): a later corner already in a clear line is taken directly (now and then,
+          // staggered), and a corner is rounded off rather than touched when the next one is in sight.
+          // And a bot that drifted off its line (pushed by others, a corner passed wide) and lost sight of its corner plans afresh
+          // from where it is: it never walks along a wall it cannot get past.
+          if ((this.tick + b.index) % 3 === 0) {
+            if (b.pathAt + 1 < b.pathLen && lineClear(b.x, b.z, b.path[b.pathAt * 2 + 2], b.path[b.pathAt * 2 + 3])) b.pathAt++;
+            else if (!lineClear(b.x, b.z, b.path[b.pathAt * 2], b.path[b.pathAt * 2 + 1])) {
+              b.pathLen = 0; b.pathedAt = -Infinity; b.pathRetryAt = 0;
+              if (b.state === BotState.Wander) b.needsPath = true;
+              want = 0;
+              break;
+            }
+          }
           tx = b.path[b.pathAt * 2]; tz = b.path[b.pathAt * 2 + 1];
-          if (Math.hypot(tx - b.x, tz - b.z) < WAYPOINT) {
+          const dw = Math.hypot(tx - b.x, tz - b.z);
+          if (dw < WAYPOINT || (dw < CORNER && b.pathAt + 1 < b.pathLen && lineClear(b.x, b.z, b.path[b.pathAt * 2 + 2], b.path[b.pathAt * 2 + 3]))) {
             b.pathAt++;
             if (b.pathAt >= b.pathLen) { want = 0; break; }
             tx = b.path[b.pathAt * 2]; tz = b.path[b.pathAt * 2 + 1];
@@ -887,7 +1380,14 @@ export class BotManager {
         } else if (b.state === BotState.Wander && b.needsPath) { want = 0; break; } // wandering: wait for the path
         heading = Math.atan2(tx - b.x, tz - b.z);
         want = b.state === BotState.Wander ? b.wander : b.pursue;
-        if (b.state === BotState.Pursue && Math.hypot(tx - b.x, tz - b.z) < (b.reach > 0 ? Math.max(0.9, b.reach - 0.45) : 0.9)) want = 0; // close enough: wait for the swipe
+        if (b.state === BotState.Pursue) {
+          const dg = Math.hypot(tx - b.x, tz - b.z);
+          if (dg < b.goalSlack) want = 0; // there: wait for the swipe, or its turn
+          else if (b.goalSlack < 0.5) {
+            want = Math.min(want, 0.6 + dg * 2.2); // coming into its place: slowing, not overshooting
+            if (dg < 1.2 && b.target) { face = Math.atan2(b.target.info.x - b.x, b.target.info.z - b.z); want = Math.min(want, 1.2); }
+          }
+        }
         break;
       }
       case BotState.Recover:
@@ -902,22 +1402,40 @@ export class BotManager {
     if (want > 0 && now < b.slowUntil) want *= b.slowFactor; // Frost Touch (Phase 3.19.6)
 
     // Turn (the swipe's facing is set in think), slow down for sharp turns, ease the speed.
-    if (want > 0) {
+    if (want > 0 && face === face) {
+      const diff = wrapAngle(face - b.yaw);
+      const turn = T.turnRate * dt;
+      b.yaw = wrapAngle(b.yaw + Math.max(-turn, Math.min(turn, diff)));
+    } else if (want > 0) {
       const diff = wrapAngle(heading - b.yaw);
       const turn = T.turnRate * dt;
       b.yaw = wrapAngle(b.yaw + Math.max(-turn, Math.min(turn, diff)));
       want *= Math.max(0.25, Math.cos(Math.min(Math.abs(diff), Math.PI / 2)));
+    } else if (b.target && b.speed < 0.3 && (b.state === BotState.Pursue || b.state === BotState.Navigate) && now >= b.holdUntil) {
+      // Standing in its place (waiting its turn, or beneath a roof): it keeps its eyes on the player (Phase 3.21.2).
+      const diff = wrapAngle(Math.atan2(b.target.info.x - b.x, b.target.info.z - b.z) - b.yaw);
+      if (Math.abs(diff) > 0.25) { const turn = T.turnRate * 0.5 * dt; b.yaw = wrapAngle(b.yaw + Math.max(-turn, Math.min(turn, diff))); }
     }
     const dv = T.accel * dt;
     b.speed += Math.max(-dv * 1.6, Math.min(dv, want - b.speed));
     if (b.speed < 0.02) b.speed = 0;
 
-    // Step, then keep apart from the neighbours (and a big body, from the walls: Phase 3.19.9).
-    this.separation(b);
+    // Step, giving way to the neighbours and keeping apart from them (and a big body, from the walls: Phase 3.19.9).
+    const st = this.stepV;
+    const dir = want > 0 && face === face ? heading : b.yaw;
+    st.x = Math.sin(dir) * b.speed * dt; st.z = Math.cos(dir) * b.speed * dt;
+    const meant = b.speed * dt;
+    this.separation(b, st);
+    if (meant > 0.001) {
+      const left = Math.hypot(st.x, st.z);
+      if (left < meant * 0.6) b.crowded++; // others in the way: a jam, not a wall
+      if (left < meant * 0.9) b.speed = Math.max(0, Math.min(b.speed, left / dt)); // the pages see the pace it really makes
+    }
     if (b.scale >= BIG_BODY && b.speed > 0) this.wallPush(b);
-    let mx = Math.sin(b.yaw) * b.speed * dt, mz = Math.cos(b.yaw) * b.speed * dt;
+    let mx = st.x, mz = st.z;
     const pushLen = Math.hypot(this.push.x, this.push.z);
-    if (pushLen > 0.001 && b.state !== BotState.Tag && now >= b.holdUntil) { // a held boss stands his ground (Phase 3.19.9)
+    // A held boss stands his ground (Phase 3.19.9); a zombie standing in its place shrugs off a mere brush (Phase 3.21.2).
+    if (pushLen > (want === 0 ? 0.12 : 0.001) && b.state !== BotState.Tag && now >= b.holdUntil) {
       const k = Math.min(1, pushLen) * T.separationSpeed * dt / pushLen;
       mx += this.push.x * k;
       mz += this.push.z * k;
@@ -932,20 +1450,32 @@ export class BotManager {
       if (blocked) b.speed = 0;
     }
 
-    // Progress: a bot that means to move but isn't getting anywhere recovers.
+    // Progress: a bot that means to move but isn't getting anywhere recovers; one held up by other zombies waits a little first.
     if (want > 0 && b.state !== BotState.Recover) {
       if (now - b.checkAt >= T.stuckMs) {
         const moved = Math.hypot(b.x - b.checkX, b.z - b.checkZ);
+        const jammed = b.crowded >= (T.stuckMs / T.tickMs) * 0.4;
         b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
-        if (moved < T.stuckDist) this.recover(b, now);
-        else b.stuck = 0;
+        b.crowded = 0;
+        // Jammed in the crowd round its own player it never backs off: it reconsiders its place instead. Elsewhere (a doorway, a
+        // narrow street) it waits for two checks, then backs off like any stuck bot.
+        const v = b.target;
+        const close = v !== null && Math.hypot(v.info.x - b.x, v.info.z - b.z) < ENGAGE + 2.5;
+        const settling = b.goalSlack < 0.5 && Math.hypot(b.goalX - b.x, b.goalZ - b.z) < 1.2; // all but in its place
+        if (moved >= T.stuckDist || settling) { b.stuck = 0; b.jams = 0; }
+        else if (jammed && (close || b.jams < 2)) { b.jams++; b.decideAt = now; }
+        else { b.jams = 0; this.recover(b, now); }
       }
     } else if (want === 0) {
       b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
+      b.crowded = 0;
     }
   }
 
-  /** Stuck: back away towards open space for a moment, then wander on; after repeated failures, a fresh spot. */
+  /**
+   * Stuck: back away towards open space for a moment, then wander on; after repeated failures, a fresh spot. A hunter (Phase
+   * 3.21.2) keeps its player: it backs away a little further each time, then plans a fresh way to them (Unstuck).
+   */
   private recover(b: Bot, now: number): void {
     this.stats.recoveries++;
     b.stuck++;
@@ -961,8 +1491,10 @@ export class BotManager {
       if (r > bestRoom) { bestRoom = r; bestA = a; }
     }
     b.rx = Math.sin(bestA); b.rz = Math.cos(bestA);
+    const hunting = b.target !== null;
     b.state = BotState.Recover;
-    b.until = now + T.recoverMs;
+    this.setMode(b, hunting ? BotMode.Unstuck : BotMode.Recover, now);
+    b.until = now + T.recoverMs * (hunting ? 1 + 0.5 * (b.stuck - 1) : 1);
     b.pathLen = 0; b.needsPath = false; b.hasGoal = false;
     b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
   }
@@ -986,7 +1518,8 @@ export class BotManager {
     b.speed = 0;
     b.state = BotState.Idle;
     b.until = this.clock() + 400;
-    b.target = null; b.hasGoal = false; b.pathLen = 0; b.needsPath = false;
+    this.release(b); b.hasGoal = false; b.pathLen = 0; b.needsPath = false;
+    this.setMode(b, BotMode.Wander, this.clock());
     b.checkAt = this.clock(); b.checkX = b.x; b.checkZ = b.z;
   }
 

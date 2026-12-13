@@ -1,0 +1,85 @@
+{
+  "when": "2026-12-13T10:36:55.665Z",
+  "note": "Phase 3.19.1. wave1 = a real page plays wave 1 (Auto graphics); horde = 24 zombies gathered in front of the page; repeat = eight matches in a row (server memory and cleanup).",
+  "wave1": null,
+  "horde": {
+    "kind": "horde",
+    "client": {
+      "fpsMean": 59.9,
+      "fpsMin": 56,
+      "frameMs": {
+        "p50": 16.7,
+        "p95": 16.9,
+        "p99": 17,
+        "max": 83.5,
+        "over33": 1,
+        "frames": 2396
+      },
+      "canvas": "1280x720",
+      "features": "medium",
+      "tier": "medium",
+      "tiersSeen": [
+        "1280x720 medium medium"
+      ],
+      "drawCalls": {
+        "mean": 112.68,
+        "max": 143
+      },
+      "zombies": {
+        "drawnMean": 12.55,
+        "drawnMax": 16,
+        "total": 24
+      },
+      "jsHeapMB": {
+        "start": 83.3,
+        "end": 71.35
+      }
+    },
+    "network": {
+      "bytesPerSecond": 7729,
+      "messagesPerSecond": 14.98,
+      "zombieBytesPerSecond": 7482,
+      "stateBytesPerSecond": 27
+    },
+    "server": {
+      "process": {
+        "seconds": 40,
+        "cpuPctOfOneCore": {
+          "mean": 1.48,
+          "p95": 3.2,
+          "max": 6.19
+        },
+        "eventLoopUtilization": {
+          "mean": 0.01,
+          "max": 0.02
+        },
+        "eventLoopDelayMs": {
+          "p50": 16.62,
+          "p95": 18.24,
+          "p99": 20.17,
+          "worstSampleP99": 20.17,
+          "max": 22.64
+        },
+        "rssMB": {
+          "start": 73.64,
+          "end": 74,
+          "max": 74.73
+        },
+        "heapUsedMB": {
+          "start": 15.8,
+          "end": 15.94,
+          "max": 15.94
+        }
+      },
+      "reachedLimit": true,
+      "zombiesNearHover": 23,
+      "aliveAtEnd": 2,
+      "rawClientBytesPerSecond": {
+        "all": 7358,
+        "zombies": 7335,
+        "state": 23
+      }
+    }
+  },
+  "repeat": null
+}
