@@ -131,7 +131,7 @@ export interface UpgradeMods {
   healthBonus: number;
   /** Multiplier on the primary's cooldown (< 1 is faster). */
   cooldownFactor: number;
-  /** Multiplier on attack damage (primary and snowballs). */
+  /** Multiplier on attack damage (the primary ability). */
   damageFactor: number;
   /** Multiplier on the primary's reach. */
   rangeFactor: number;

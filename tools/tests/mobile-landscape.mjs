@@ -226,7 +226,9 @@ async function session(size, mode) {
       }
       await shot('09-boss-fight');
       await audit('boss fight', { hud: true, buttonsWithin: '#touch' });
-      for (let end = Date.now() + 120000; Date.now() < end && !(await page.evaluate(() => window.koreez.round().results));) {
+      // Elimination by standing among the zombies. The suite's server tuning hits for 1 (the King 2), and the upgrade card tapped
+      // above may be Max Health, so this takes from about 100 s to a little over 2 minutes: wait up to 4.
+      for (let end = Date.now() + 240000; Date.now() < end && !(await page.evaluate(() => window.koreez.round().results));) {
         const zz = (await page.evaluate(() => window.koreez.bots()))[0];
         if (zz) await page.evaluate(([x, q]) => window.koreez.teleport(x + 0.6, q, 0), [zz.targetX, zz.targetZ]);
         await sleep(250);

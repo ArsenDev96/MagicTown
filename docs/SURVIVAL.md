@@ -30,7 +30,7 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
 ```
 
 - **Combat.** The alien primary attack (click / tap, the Energy Pulse: 7.8 m in Survival and Aliens vs. Zombies, stopped by walls; see
-  Phase 3.20 in the README) hits a zombie in front of you for 25; a snowball hit does 25 too. A Normal zombie has
+  Phase 3.20 in the README) hits a zombie in front of you for 25. A Normal zombie has
   60 HP (three hits; more with more players, see below); Runners and Tanks differ (see Zombie types). A hit zombie flinches (pop, puff sound); a defeated one bursts (green burst,
   stars) and is removed from play and from navigation at once. Each zombie is defeated and scored exactly once (to the attacker).
 - **Health.** Players have 100 HP. A Normal zombie's landed swipe takes 15 (Runner 10, Tank 30); each zombie can land at most one
@@ -43,6 +43,9 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
   a player standing out of reach (higher than 2 m over the ground) makes them switch to a reachable target or gather beneath.
 - **At most 24 zombies are in play at once.** A wave that needs more sends replacements as zombies fall.
 - **Power-ups** (speed, jump, shield) are on as before; a shield blocks zombie damage for its duration.
+- **No snowballs** (Phase 3.21): Survival has no snow piles or supply crates, no snowball count and no throw. The fight is the
+  Energy Pulse, the special, power-ups and upgrades. The server refuses a refill or throw in a Survival room (it answers
+  `snowball:count` 0). Free-for-All and Aliens vs. Zombies keep snowballs exactly as before (`snowballs` in `shared/modes.ts`).
 - **Full Health pickups** (Survival only): a floating, rotating green medical cross with a soft glow. Walking into one restores
   your health to the maximum (green burst, healing chime, "Full Health!"). At most 2 lie in the town at once, only at reachable ground
   spots; a collected one returns after a random 25–40 s. A player at full health walks through it without using it; an
@@ -107,7 +110,7 @@ your hits).
 - **Rage Mode.** Once, when his health falls below 30%: ×1.3 speed and slams and summons 30% sooner. His bar turns red with
   *Enraged!*, a red-orange glow rises around him, and a banner says so.
 - **Frost Touch** slows him half as much and for half as long. Power Surge, Recovery (on him and his zombies), Resistance, shields,
-  Full Health, snowballs and all the other upgrades work on him as on any zombie.
+  Full Health and all the other upgrades work on him as on any zombie.
 - **Presentation.** The banner "👑 Boss wave 10 · The Zombie King rises! · N zombies with him" with how to dodge the slam. A big
   bar under the wave panel shows his name ("Zombie King II", "III" … for later ones), health, a mark at 30%, and chips for the slam
   (seconds / *Incoming!*), his summons (alive/max · seconds) and the rage. He rises out of the ground in a green burst with a
@@ -144,7 +147,7 @@ banner names the Runners and Tanks ("Defeat 12 zombies! · 3 Runners · 2 Tanks"
 - **Everything else as before, per type.** Health, damage and defeats stay server-authoritative; Power Surge (more damage per hit),
   Frost Touch (slows any type by the same share), Recovery (health per defeat, any type), Resistance (cuts each type's swipe:
   13 / 9 / 26 at level 1), shields (block any swipe), Full Health, the solo pause and multiplayer sync all apply to every type. A
-  snowball's hit area and the crowd's spacing scale with the body (a Tank is a bigger target and needs more room).
+  zombie's hit area and the crowd's spacing scale with the body (a Tank is a bigger target and needs more room).
 - **Looks.** The same zombie model, rig, materials and animations; a type changes its jacket (two crowd-only jackets, not player
   items), hairstyle, size and gait (`src/character/zombieTypes.ts`). All vertex colours, so the far-detail merge draws the same
   clothes and hair at every distance and preset (no change of clothes at the near/far switch). Geometry is built once per item and
@@ -206,8 +209,8 @@ uses the same helpers for its cooldown, reach and walking speed. Upgrades exist 
 ## HUD and results
 
 Top panel: **Wave n** (and "next in N s" during the intermission), **🧟 zombies remaining** (queued ones included), **👽 surviving
-teammates / players**, **💥 your defeats**, a wave progress bar. Bottom: your **health bar** (green, turns red when low; flashes on a
-hit, glows on a heal) plus a red screen-edge flash when you are hurt. Banners: "Wave n — Defeat X zombies!" (from wave 6 with the
+teammates / players**, **💥 your defeats**, a wave progress bar. Bottom centre, where the snowball count is in the other modes: your
+**health bar** (green, turns red when low; flashes on a hit, glows on a heal) plus a red screen-edge flash when you are hurt. Banners: "Wave n — Defeat X zombies!" (from wave 6 with the
 stronger-horde note), "Wave n cleared!", the golden milestone every five waves, "Game over"; "You are down!" while eliminated.
 In a boss wave the King's bar sits under the panel (see Boss waves), with his banners: the boss wave, his rage, his fall.
 Results: see Endless waves above; the board ranks the zombies each player defeated.
@@ -233,7 +236,7 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | `playerHealth` | 100 | |
 | `zombieTypes` | see Zombie types | per type: `health` (before scaling), `speed` (final), `damage`, `attackCooldownMs`, `scale` |
 | `hurtImmunityMs` | 800 | after any hit |
-| `primaryDamage` / `snowballDamage` | 25 / 25 | |
+| `primaryDamage` | 25 | the primary attack's damage (there are no snowballs in Survival, Phase 3.21) |
 | `intermissionHeal` / `reviveHealth` | 30 / 50 | survivors' recovery (capped) / returning players' health |
 | `healthPickups` | 2 | Full Health pickups at once |
 | `healthRespawnMinMs` / `MaxMs` | 25 000 / 40 000 | random respawn delay |
@@ -250,7 +253,7 @@ shared/survival.ts      balancing, zombie types, SurvivalState, HealthMessage, Z
 server/survival.ts      SurvivalDirector: endless waves, goals, queue and replacements, defeat, time in play, intermission hook, one timer per match
 server/boss.ts          BossFight: the King's Ground Slam, Zombie Summon and Rage, on the bots' clock (frozen by the solo pause)
 server/bots.ts          BotManager: per-zombie health, damage(), activate() for replacements, Survival hunt mode
-server/world.ts         players' health, hurt / immunity / elimination / revive, hitting zombies (swing + snowballs), Full Health
+server/world.ts         players' health, hurt / immunity / elimination / revive, hitting zombies (the primary attack), Full Health
 server/rooms.ts         the room: everyone is an alien, ends the round on defeat (or the host's end), each player's upgrades in the standings
 src/net/BotCrowd.ts     zombie hit pop and a short defeat animation before removal
 src/ui/SurvivalHud.ts   panel, health bar, hurt flash, banners (milestones, stronger-horde note, boss waves)
@@ -269,7 +272,7 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
   by]`, cause `hit` | `heal` | `pickup` | `revive` | `regen` | `upgrade`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated, frost?]`); the Full Health
   pickup reuses `powerup:spawn` / `powerup:taken` with ability `health`. `world:init` carries each player's `hp`.
 - **No duplicate defeats.** `damage()` ignores a zombie already at 0 HP or inactive; the defeat is counted, scored and deactivated
-  in the same step, so a second hit (swing and snowball in one tick, two players at once) does nothing.
+  in the same step, so a second hit (two players' attacks in one tick) does nothing.
 - **Bounded navigation.** One pool of 24 slots per match, reused across waves (`setPopulation`, `activate`); a defeated zombie
   leaves the pool at once, so the navigation work never exceeds 24 zombies. Ground-relative chase is unchanged.
 - **Cleanup**: ending the round, a rematch, closing the room or the last player leaving disposes the director, bots, pickups and
@@ -290,6 +293,7 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 | `tools/tests/endless-ui.mjs` | real Chrome: "Wave X", queued zombies left, milestone cards and banner, two- and one-card offers, stronger-horde note, results on desktop and phone, bests across a rematch and a reload |
 | `tools/tests/boss.mjs` | the King's numbers and caps, boss waves at any number, the bar's texts, the bests; headless: wave 10's King and escorts, his rise, the slam (warning, wind-up standing still, the ring, a jump), the solo pause freezing his timers, summons (placement, limits, 1 and 4 players at 24 in play), rage, later Kings, his and a Tank's routes across the town; over the wire: a solo boss wave, slam, pause, summons, Frost, rage, his fall, the next King, the results, the rematch, two players in step. Server command in the file header. |
 | `tools/tests/boss-ui.mjs` | real Chrome: his look at 10, 22 and 50 m for every preset (no change at the near/far switch, ×2 size); a fight: banner, bar, chips, slam ring, rage, fall, "Zombie King II", desktop / resized and touch phone layouts, the results tile |
+| `tools/tests/survival-no-snowballs.mjs` | no snowballs in Survival (Phase 3.21): refill and throw refused over the wire and still working in Free-for-All and Aliens vs. Zombies; real Chrome, desktop and a phone held sideways: no count, supply points, prompt or throw, the help, the Energy Pulse defeating a zombie, the health bar's place. Server command in the file header. |
 | `tools/tests/survival-nav.mjs` | slot pool, gathering beneath an out-of-reach player, jump stability, crowd spacing, cost |
 | `tools/performance/survival.mjs` | FPS, server CPU, network, memory; `--only repeat` plays eight short combat matches and checks cleanup |
 

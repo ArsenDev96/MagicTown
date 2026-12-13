@@ -1,5 +1,9 @@
 # MagicTown release notes
 
+## Next (not deployed yet)
+
+- **Survival has no snowballs.** No snow piles, no snowball count and no throwing in Survival. You fight with the Energy Pulse, Teleport, power-ups and upgrades. The health bar moves down into the space the snowball count used. Free-for-All and Aliens vs. Zombies keep snowballs as before.
+
 ## v0.4.0: the Survival update
 
 Replaces v0.3.0, which is live at https://magictown.onrender.com/ (commit `a4ab119`). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).

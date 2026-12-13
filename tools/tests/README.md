@@ -886,3 +886,19 @@ and three processes can run in parallel. The checks are the review's checks plus
 panel, health, boss bar, round bar, team tag, power-ups, snowballs, minimap) must keep out of the middle of the screen, where your
 character and the zombies in front of it are. That middle is the 30–70 % band across and 36–74 % band down. Without the landscape
 pass's fixes it fails 36 checks.
+
+## Phase 3.21 — no snowballs in Survival
+
+```
+npm run build
+PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+node server/index.ts
+node --disable-warning=ExperimentalWarning tools/tests/survival-no-snowballs.mjs http://localhost:3360/ [--shots DIR]
+```
+
+- Over the wire: in a Survival room a refill and a throw are refused (`snowball:count` 0, nothing refilled or thrown, no flights
+  in `world:init`); in Free-for-All and Aliens vs. Zombies the same requests refill to 5 and throw.
+- Real Chrome, desktop 1280×720 and a phone held sideways (844×390, touch): no count, supply points, prompt, interact button or
+  throw; the help has no snowball line; the attack button is the Energy Pulse; the Energy Pulse defeats a zombie; the health bar
+  sits at the bottom centre (52 px / 10 px up), overlapping nothing.

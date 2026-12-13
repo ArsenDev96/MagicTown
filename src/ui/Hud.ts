@@ -250,7 +250,8 @@ export class Hud {
       el.hidden = !kit;
       $('app').classList.toggle('has-kit', !!kit);
       $('help-special').hidden = !kit?.special;
-      $('help-primary').innerHTML = kit ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · ${kit.survival ? 'hit a zombie (snowballs hit them too)' : 'tag an opponent to score'}` : '<b>Click</b>: primary ability · tag a player to score';
+      $('help-snow').hidden = !!kit?.survival; // no snowballs in Survival (Phase 3.21)
+      $('help-primary').innerHTML = kit ? `<b>Click</b>: ${PRIMARIES[kit.primary].name} · ${kit.survival ? 'hit a zombie' : 'tag an opponent to score'}` : '<b>Click</b>: primary ability · tag a player to score';
       if (kit?.special) $('help-special').innerHTML = `<kbd>Q</kbd>: ${SPECIALS[kit.special].name}`;
       this.kitPrimaryCd = this.kitSpecialCd = this.kitSpecialSecs = -1;
       this.kitPrimaryState = '';

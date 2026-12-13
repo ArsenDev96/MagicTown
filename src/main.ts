@@ -296,12 +296,16 @@ async function start(): Promise<void> {
   keyboard.onPress('KeyF', () => hud.toggleFps());
   keyboard.onPress('KeyH', () => hud.toggleHelp());
   keyboard.onPress('KeyM', () => audioStore.toggleMuted());
+  // Snowballs only in a mode that has them (Phase 3.21: none in Survival: no supply points, no count, no throw); offline
+  // exploring keeps them. `snowNow` is the count the game acts on: 0 in a mode without snowballs.
+  const snowballsOn = (): boolean => !net.survival && (rooms.room ? MODES[rooms.room.mode].snowballs : true);
+  const snowNow = (): number => (snowballsOn() ? net.snow : 0);
   // Primary action, left click (cursor captured) or the touch primary button: the Flame Blaster
   // while it lasts, else a snowball throw while any are carried (Phase 3.10), else the primary
   // ability: the axe swing, or in Aliens vs. Zombies the team's Energy Pulse or Zombie Swipe
   // (Phase 3.16). The controller applies the primary's cooldown; requestThrow the throw's.
   input.on('primary', () => {
-    if (net.abilityLeft(3) <= 0 && net.snow > 0) requestThrow();
+    if (net.abilityLeft(3) <= 0 && snowNow() > 0) requestThrow();
     else if (worldReady) controller.requestSwing(); // (the controller exists once the town is built)
   });
   // Snowmen (Phase 3.9.5): a click on a standing snowman nearby knocks it over, for everyone (the
@@ -443,7 +447,6 @@ async function start(): Promise<void> {
   let frameNow = 0;
   const snowballs = new Snowballs(floorAt, (owner, visit) => {
     remotes.forEachTarget(owner, frameNow, visit);
-    if (net.survival) bots.forEachTarget(visit); // Survival (Phase 3.19.3): snowballs are for the zombies
     // The local player, if a remote snowball can tag us right now.
     const g = net.game;
     if (owner !== meId() && playing && !g.down && g.protectUntil <= frameNow && net.abilityLeft(2, frameNow) <= 0) {
@@ -679,7 +682,7 @@ async function start(): Promise<void> {
    */
   const requestThrow = (aimYaw?: number): { seq: number; stop: number } | null => {
     const t = performance.now() / 1000;
-    if (!playing || !controller.enabled || net.snow <= 0 || t < throwReadyAt) return null;
+    if (!playing || !controller.enabled || snowNow() <= 0 || t < throwReadyAt) return null;
     throwReadyAt = t + SNOWBALLS.throwCooldownMs / 1000;
     const yaw = wrapAngle(aimYaw ?? follow.yaw + Math.PI); // the camera looks along yaw + π
     state.yaw = yaw;
@@ -1569,7 +1572,7 @@ async function start(): Promise<void> {
     for (let i = 0; i < abilityLeft.length; i++) abilityLeft[i] = net.abilityLeft(i, now);
     state.blaster = abilityLeft[3];
     // Snowballs (Phase 3.10): held while any are carried (the Flame Blaster wins); the throw's clock.
-    state.snowballs = playing ? net.snow : 0;
+    state.snowballs = playing ? snowNow() : 0;
     state.throwTime = Math.min(state.throwTime + dt, NO_SWING);
     // Species abilities (Phase 3.16): the click's ability and its pace (the Flame Blaster keeps the
     // axe's), and the special's animation clock.
@@ -1625,7 +1628,8 @@ async function start(): Promise<void> {
     }
     snowballs.update(now, dt);
     // Supply point in reach: the ring under it and the prompt.
-    nearSupply = playing && !game.down && !customizing && !waiting ? supplies.inReach(state.position.x, state.position.y, state.position.z) : -1;
+    supplies.object.visible = snowballsOn();
+    nearSupply = playing && supplies.object.visible && !game.down && !customizing && !waiting ? supplies.inReach(state.position.x, state.position.y, state.position.z) : -1;
     supplies.highlight(nearSupply, now);
     stars.update(now);
     for (let i = pendingFx.length - 1; i >= 0; i--) {
@@ -1676,7 +1680,7 @@ async function start(): Promise<void> {
     // HUD (DOM touched only when something changed).
     hud.setKnockout(game.by, game.down && !net.survival ? Math.ceil(game.respawnAt - now) : null); // Survival: the HUD's own line says when an eliminated player returns
     hud.setAbilities(abilityLeft, net.abilities.total);
-    hud.setSnowballs(playing ? net.snow : null, SNOWBALLS.capacity);
+    hud.setSnowballs(playing && snowballsOn() ? net.snow : null, SNOWBALLS.capacity);
     hud.setRefillPrompt(nearSupply < 0 ? null : net.snow >= SNOWBALLS.capacity ? 'full' : 'refill');
     if (scoreVersion !== net.rosterVersion) {
       scoreVersion = net.rosterVersion;
@@ -1702,7 +1706,7 @@ async function start(): Promise<void> {
       primaryLeft: abilityLeft[3] > 0 ? 0 : Math.max(0, controller.tuning.swingCooldown - state.swingTime),
       primaryCooldown: controller.tuning.swingCooldown, // Quick Pulse (Phase 3.19.6) shortens it
       specialLeft,
-      equipment: abilityLeft[3] > 0 ? 'blaster' : net.snow > 0 ? 'snowball' : null,
+      equipment: abilityLeft[3] > 0 ? 'blaster' : snowNow() > 0 ? 'snowball' : null,
       survival: !!net.survival,
     } : null);
     const cooling = inGame && specialLeft > 0;
@@ -1788,7 +1792,7 @@ async function start(): Promise<void> {
       const blaster = abilityLeft[3] > 0;
       input.touch.setPrimary(
         blaster ? { kind: 'blaster', icon: BLASTER_ICON, label: 'Flame Blaster', badge: null }
-          : net.snow > 0 ? { kind: 'snowball', icon: '', label: 'Throw', badge: String(net.snow) }
+          : snowNow() > 0 ? { kind: 'snowball', icon: '', label: 'Throw', badge: String(snowNow()) }
             : { kind: 'ability', icon: ABILITY_ICON[kit.primary], label: PRIMARIES[kit.primary].name, badge: null },
       );
       input.touch.setSpecial(inGame && kit.special ? {
@@ -2148,6 +2152,8 @@ async function start(): Promise<void> {
     setEvening: (on: boolean, save = false) => setEvening(!!on, save),
     /** Snowballs (Phase 3.10): our count, the supply in reach, supplies, flights, what the hand holds. */
     snowballs: () => ({
+      enabled: snowballsOn(), // false in Survival (Phase 3.21)
+      suppliesShown: supplies.object.visible,
       count: net.snow,
       capacity: SNOWBALLS.capacity,
       near: nearSupply,

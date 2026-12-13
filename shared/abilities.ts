@@ -21,7 +21,8 @@
  *
  * Equipment priority (left click), the same in every mode: the Flame Blaster while it lasts, else a
  * snowball while any are carried, else the primary ability. When the blaster runs out or the last
- * snowball is thrown, the click is the primary ability again. The special (Q) never changes.
+ * snowball is thrown, the click is the primary ability again (Survival has no snowballs, Phase 3.21). The special (Q) never
+ * changes.
  *
  * The server checks everything: availability (mode, team, round state, knocked out), cooldowns
  * (server clock), reach and teams. The page only asks and shows. Balance lives here, in one place.

@@ -155,11 +155,6 @@ export class BotCrowd {
     return b ? b.state.position : null;
   }
 
-  /** Survival: every zombie a snowball could hit (the drawn prediction; the server decides). */
-  forEachTarget(visit: (t: { id: number; x: number; y: number; z: number; size?: number }) => void): void {
-    for (const b of this.bots.values()) visit({ id: b.id, x: b.state.position.x, y: b.state.position.y, z: b.state.position.z, size: ZOMBIE_LOOKS[b.kind].scale });
-  }
-
   private release(bot: Bot): void {
     this.scene.remove(bot.character.object);
     bot.character.object.visible = false;

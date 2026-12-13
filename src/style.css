@@ -2280,12 +2280,13 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   text-align: center;
   pointer-events: none;
 }
-/* Health: a bar above the bottom HUD, red when low; it shakes when hit and glows green when healed. */
+/* Health: a bar above the bottom HUD, red when low; it shakes when hit and glows green when healed. It sits where the snowball
+   count is in the other modes (Survival has no snowballs, Phase 3.21), just above the "Click to play" hint. */
 .sv-health {
   position: absolute;
   z-index: 2;
   left: 50%;
-  bottom: 96px;
+  bottom: 52px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -2307,6 +2308,8 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 .sv-health.out { opacity: 0.55; }
 .sv-health.hit { animation: sv-shake 0.32s ease; }
 .sv-health.healed { animation: sv-heal 0.9s ease; }
+/* Short notices ("Teleport ready in 3 s") just above the health bar. */
+#app.survival .snow-toast { bottom: 92px; }
 @keyframes sv-shake { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 6px)); } 75% { transform: translateX(calc(-50% + 6px)); } }
 @keyframes sv-heal { 0% { box-shadow: 0 0 0 0 rgba(63, 211, 122, 0.9); } 100% { box-shadow: 0 0 0 18px rgba(63, 211, 122, 0); } }
 .sv-hurt {
@@ -2613,15 +2616,15 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   #app.touch-ui .sv-banner-title { font-size: 28px; }
   #app.touch-ui .sv-banner-sub { font-size: 14px; }
   #app.touch-ui .sv-banner-note { margin-top: 4px; font-size: 12.5px; }
-  #app.touch-ui .sv-health { bottom: calc(var(--sab) + 44px); gap: 6px; padding: 3px 10px; }
+  #app.touch-ui .sv-health { bottom: calc(var(--sab) + 10px); gap: 6px; padding: 3px 10px; }
   #app.touch-ui .sv-health-ico { font-size: 13px; }
   #app.touch-ui .sv-health-bar { width: 110px; height: 9px; }
   #app.touch-ui .sv-health-text { min-width: 48px; font-size: 12.5px; }
-  #app.touch-ui.survival .snow-toast { bottom: calc(var(--sab) + 76px); }
+  #app.touch-ui.survival .snow-toast { bottom: calc(var(--sab) + 44px); }
 }
 /* Phones held upright. */
 @media (orientation: portrait) and (max-width: 600px) {
-  /* The health bar goes above the action buttons: it ran into Jump, Sprint and the snowball count. */
+  /* The health bar goes above the action buttons: at the bottom it ran into Jump and Sprint. */
   #app.touch-ui .sv-health { bottom: calc(var(--sab) + 262px); }
   /* The turn-sideways hint sits left of the minimap, at its natural width (centring with left: 50% squeezed it into three lines,
      down onto the boss bar and the wave banner); the banner starts below it, and the feed moves down while it shows. */

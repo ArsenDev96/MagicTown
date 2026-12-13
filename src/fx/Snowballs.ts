@@ -34,8 +34,6 @@ export interface SnowTarget {
   x: number;
   y: number;
   z: number;
-  /** Body size (Survival's Runner and Tank zombies, Phase 3.19.7); 1 when missing. */
-  size?: number;
 }
 
 interface Flight {
@@ -198,7 +196,7 @@ export class Snowballs {
       // Drawn hit: the first player it reaches between the last frame and this one.
       let hitS = Infinity, victim = -1;
       this.targets(f.owner, (p) => {
-        const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, f.handY, f.s, s1, p.x, p.y, p.z, p.size ?? 1);
+        const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, f.handY, f.s, s1, p.x, p.y, p.z);
         if (s >= 0 && s < hitS) { hitS = s; victim = p.id; }
       });
       const s = Math.min(s1, hitS);

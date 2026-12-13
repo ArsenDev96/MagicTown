@@ -786,7 +786,7 @@ export class GameWorld {
       protect: 0,
       abilities: [0, 0, 0, 0],
       // Snowballs carried before a refresh or a dropped connection are kept (none if knocked out meanwhile).
-      snow: reserved && reserved.respawnAt === 0 ? Math.min(SNOWBALLS.capacity, reserved.snow) : 0,
+      snow: this.mode.snowballs && reserved && reserved.respawnAt === 0 ? Math.min(SNOWBALLS.capacity, reserved.snow) : 0,
     };
     const team = this.teamMode ? e.team : null;
     // Phase 3.16.5: the species decides the abilities in every mode (the team's in a team mode, the
@@ -1180,6 +1180,7 @@ export class GameWorld {
   refill(rec: PlayerRecord, payload: unknown): void {
     const now = this.now();
     if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    if (!this.mode.snowballs) { rec.socket.emit('snowball:count', 0); return; } // none in this mode (Survival, Phase 3.21)
     const info = rec.info;
     const sid = parseSupplyId(payload, SNOWBALL_POINTS.length);
     if (sid === null || info.seq < 0) return;
@@ -1197,10 +1198,11 @@ export class GameWorld {
     this.emit('snowball:refilled', msg);
   }
 
-  /** Throw: a new throw counter, in play, at least one snowball, not faster than throwMinIntervalMs. */
+  /** Throw: a new throw counter, in play, at least one snowball, not faster than throwMinIntervalMs; never in a mode without snowballs. */
   throwSnowball(rec: PlayerRecord, payload: unknown): void {
     const now = this.now();
     if (!this.live(rec) || !this.takeToken(rec, now)) return;
+    if (!this.mode.snowballs) { rec.socket.emit('snowball:count', 0); return; } // none in this mode (Survival, Phase 3.21)
     const info = rec.info;
     const parsed = parseThrow(payload);
     if (!parsed || info.seq < 0) return;
@@ -1627,18 +1629,6 @@ export class GameWorld {
     return best ? { p: best, s: bestS } : null;
   }
 
-  /** Survival: the first zombie a snowball meets between `s0` and `s1` metres along its path (zombies stand on the ground, near 0). */
-  private zombieOnPath(f: Flight, s0: number, s1: number): { id: number; s: number } | null {
-    if (!this.bots) return null;
-    const handY = f.oy + SNOWBALLS.handUp;
-    let best: { id: number; s: number } | null = null;
-    this.bots.forEachActive((b) => {
-      const s = snowballSweep(f.bx, f.bz, f.dx, f.dz, handY, s0, s1, b.x, 0, b.z, b.scale); // a Tank is a bigger target (Phase 3.19.7)
-      if (s >= 0 && (!best || s < best.s)) best = { id: b.id, s };
-    });
-    return best;
-  }
-
   /** Advances every snowball to now: hits end it (one knockout per snowball), the end of its path removes it. */
   private flightTick(): void {
     const now = this.now();
@@ -1646,20 +1636,6 @@ export class GameWorld {
       if (!this.live(f.owner)) { this.flights.delete(f.id); continue; } // thrower left: no one to score
       if (now < f.releaseAt) continue;
       const s1 = Math.min(f.stop, SNOWBALLS.handAhead + (SNOWBALLS.speed * (now - f.releaseAt)) / 1000);
-      // Survival (Phase 3.19.3): snowballs are for the zombies.
-      if (this.survival) {
-        const z = this.zombieOnPath(f, f.s, s1);
-        if (z) {
-          this.flights.delete(f.id); // synchronous: never hits twice
-          const msg: SnowHitMessage = [f.id, z.id, f.bx + f.dx * z.s, f.oy + SNOWBALLS.handUp + snowballHeight(z.s), f.bz + f.dz * z.s];
-          this.emit('snowball:hit', msg);
-          this.hitZombie(f.owner, z.id, this.sv!.snowballDamage);
-          continue;
-        }
-        f.s = s1;
-        if (s1 >= f.stop || now - f.releaseAt > SNOWBALL_MAX_FLIGHT_S * 1000 + 100) this.flights.delete(f.id);
-        continue;
-      }
       const hit = this.flightTarget(f, f.s, s1, now);
       if (hit) {
         this.flights.delete(f.id); // synchronous: never scores twice

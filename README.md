@@ -5182,7 +5182,7 @@ koreez.setEvening(true)  // Evening Mode on/off (0.8 s fade); not saved unless t
 koreez.snowmen()       // { built, snowmen, active: [[id, ms since the fall]], trianglesEach: { full, low }, bursts, poseUpdates } (Phase 3.9.5)
 koreez.clickSnowman(x?, y?)  // click at client (x, y), or the screen centre, as the mouse would; returns the snowman id hit or -1
 koreez.snowmanOnScreen(id)   // { x, y, onScreen }: where snowman id's middle ball is on screen (client px)
-koreez.snowballs()     // { count, capacity, near (supply id or -1), prompt, hud, supplies, flights, held, throwTime, online } (Phase 3.10)
+koreez.snowballs()     // { enabled (false in Survival, 3.21), suppliesShown, count, capacity, near (supply id or -1), prompt, hud, supplies, flights, held, throwTime, online } (Phase 3.10)
 koreez.throwSnowball(yaw?)  // throw as a click would (towards yaw instead of the camera); null if it can't
 koreez.refill()        // press E: refill at the supply in reach; false if none in reach, full, down or too soon
 koreez.snowballStop(x, y, z, yaw)  // where a throw from (x, y, z) towards yaw would stop (m)
@@ -5494,3 +5494,17 @@ In **Aliens vs. Zombies** and **Survival** the two species now play differently;
 - Tests: `tools/tests/strengths.mjs` (values, AI zombies' speed and navigation, server reach in AvZ / FFA / Survival with and
   without walls, swipe unchanged) and `tools/tests/strengths-ui.mjs` (two Chrome pages: measured speed, animation references,
   pulse length on both pages, at a wall, and a 6 m server tag).
+
+## Phase 3.21 — no snowballs in Survival
+
+Survival is fought with the Energy Pulse, the special (Teleport), power-ups and the between-wave upgrades; snowballs are gone from it.
+**Free-for-All and Aliens vs. Zombies keep snowballs exactly as before.**
+
+- **One switch:** `snowballs` on each mode in `shared/modes.ts` (Free-for-All and Aliens vs. Zombies `true`, Survival `false`).
+- **Server:** in a mode without snowballs, `snowball:refill` and `snowball:throw` are refused (answered with `snowball:count` 0) and
+  a returning player carries none. Survival's snowball damage to zombies (`snowballDamage`, the zombie path check) is removed.
+- **Page:** no snow piles or supply crates, no snowball count, no refill prompt or touch button, no throw on a click or on the
+  touch attack button (it is always the species attack), no snowball line in the help ("Click: Energy Pulse · hit a zombie").
+- **HUD:** the health bar takes the snowball count's place at the bottom centre (52 px up on desktop, 10 px on a phone held
+  sideways); short notices sit just above it. Phones held upright keep the bar above the action buttons.
+- Tests: `tools/tests/survival-no-snowballs.mjs` (server command in its header). Details in `docs/SURVIVAL.md`.

@@ -21,7 +21,7 @@ export const ZOMBIE_KINDS: readonly ZombieKind[] = ['normal', 'runner', 'tank'];
 /**
  * One zombie type. `speed` is its final chase speed (m/s): the zombies' species strength (Phase 3.20, +15%) is already in it and
  * is never applied again (Normal: 3.2 × 1.15 = 3.68); it wanders at the same share of BOT_TUNING's wander speed. `health` is
- * before the multiplayer scaling (`healthPerExtraPlayer`). `scale` sizes the body, and with it the snowball hit area and spacing.
+ * before the multiplayer scaling (`healthPerExtraPlayer`). `scale` sizes the body, and with it the hit area and spacing.
  */
 export interface ZombieType {
   health: number;
@@ -141,9 +141,8 @@ export const SURVIVAL = {
   } as Record<ZombieKind, ZombieType>,
   /** After a hit, a player takes no damage for this long. */
   hurtImmunityMs: 800,
-  /** What the players' attacks take from a zombie. */
+  /** What a player's primary attack takes from a zombie (there are no snowballs in Survival, Phase 3.21). */
   primaryDamage: 25,
-  snowballDamage: 25,
   /** At each intermission: survivors recover this much (never above the maximum); the eliminated return with `reviveHealth`. */
   intermissionHeal: 30,
   reviveHealth: 50,

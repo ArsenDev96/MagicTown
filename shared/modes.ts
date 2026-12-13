@@ -11,7 +11,7 @@
  * A mode with `available: false` would stay out of rooms (the server refuses to create or start one)
  * and show as Coming Soon.
  *
- * What the engine reads: player limits, `roundSeconds`, `powerups`, `rules.joinInProgress`,
+ * What the engine reads: player limits, `roundSeconds`, `powerups`, `snowballs`, `rules.joinInProgress`,
  * `rules.teams` (two teams: team selection, team species and abilities, shared/abilities.ts;
  * survival: every player an alien, against the server's zombies), `rules.friendlyTagging`,
  * `rules.scoring` / `victory` / `results` through the round controller, and `teams`.
@@ -60,6 +60,11 @@ export interface ModeDefinition {
   unlimitedRounds: boolean;
   /** Power-ups in this mode: on or off, and which collectible kinds appear ('all' = the server's choice). */
   powerups: { enabled: boolean; kinds: 'all' | readonly CollectibleKind[] };
+  /**
+   * Snowballs (Phase 3.10): supply points, carrying and throwing. Off in Survival (Phase 3.21): no supply points and no count, and
+   * the server refuses every refill and throw there; the fight is the primary ability, the special, power-ups and upgrades.
+   */
+  snowballs: boolean;
   rules: ModeRules;
   /** Teams in this mode (empty = everyone for themselves) and the species each team plays. */
   teams: readonly { id: TeamId; name: string; species: SpeciesId }[];
@@ -81,6 +86,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     roundSeconds: 300,
     unlimitedRounds: true,
     powerups: { enabled: true, kinds: 'all' },
+    snowballs: true,
     rules: {
       teams: 'none',
       species: 'player',
@@ -103,6 +109,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     roundSeconds: 300,
     unlimitedRounds: true,
     powerups: { enabled: true, kinds: 'all' },
+    snowballs: true,
     rules: {
       teams: 'two-teams',
       species: 'team',
@@ -125,6 +132,7 @@ export const MODES: Readonly<Record<ModeId, ModeDefinition>> = {
     roundSeconds: 0,
     unlimitedRounds: true,
     powerups: { enabled: true, kinds: ['speed', 'jump', 'shield'] },
+    snowballs: false,
     rules: {
       teams: 'survival',
       species: 'team',
