@@ -72,8 +72,20 @@ The wire states above are unchanged; on top of them each bot has a server-only *
 - **Traits** (drawn once per bot from a random stream of their own, so its wandering randomness is unchanged): decision rhythm, scan
   pace, persistence, personal space (0.95–1.18 × separation), flank side, lead, wander leg, pause, drift, milling time.
   **Speeds, health, damage, cooldowns and sizes are the type's own and are never changed.**
-- **Per-kind leanings** (`KIND_PROFILES`): a Runner leads a moving player more and fans out wider (cuts them off), a Tank comes
-  straight on and pushes, a boss comes straight on and pushes. This table is where type-specific behaviour goes next.
+- **Per-type personalities** (`KIND_PROFILES`, Phase 3.21.3): the same traits above are drawn from ranges shaped by the bot's
+  type, so each type *feels* distinct with no new states, speeds or network. It is all reaction pace, turn rate, target
+  persistence, wander energy and how willingly a place round the player is given up — never health, damage, speed or cooldown.
+
+  | | Reaction | Turn | Persistence | Wander | Repositions | Approach (3.21.2) |
+  |---|---|---|---|---|---|---|
+  | **Normal** | base | base | base | base | base | leads a little, fans out, gives way |
+  | **Runner** | ×0.7 (quick) | ×1.2 (brisk) | ×0.75 (fickle) | restless | readily | leads most, fans out widest (cuts you off) |
+  | **Tank** | ×1.35 (deliberate) | ×0.68 (heavy) | ×1.6 (relentless) | plods | seldom | comes straight on, ploughs through movers |
+  | **Zombie King** | ×1.2 | ×0.75 (heavy) | ×1.5 | plods | seldom | comes straight on, ploughs through; all boss abilities kept |
+
+  Turn rate scales `T.turnRate` in movement (a Tank heaves itself round, a Runner snaps about); reaction scales the decision and
+  scan intervals; persistence scales the target-keep bonus and the time before a switch; wander energy scales the leg length and
+  (inversely) the pause; repositioning scales the keep bonus for a claimed place and the angle that counts as a detour.
 
 **Before and after** (`tools/performance/zombie-ai.mjs`, simulated clock, same scenarios and seeds; timings the median of 3 runs;
 results in `docs/performance/results/phase-3.21.2/`):

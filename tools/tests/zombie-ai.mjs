@@ -10,6 +10,7 @@
 // search is approached in stages; every zombie keeps its type's speed, health and damage; individual traits differ; the wire
 // format, the solo pause and Frost Touch are unchanged.
 import { BOT_TUNING as T, BotState } from '../../shared/bots.ts';
+import { wrapAngle } from '../../shared/protocol.ts';
 import { SURVIVAL, kindIndex, zombieHealthFor } from '../../shared/survival.ts';
 import { lineClear, nearestWalkable, room, walkable } from '../../server/navigation.ts';
 import { BotManager, BotMode } from '../../server/bots.ts';
@@ -227,6 +228,73 @@ head('7 types, traits and the wire');
   let top = 0; sim(m, 2, () => { top = Math.max(top, z.speed); });
   check('Frost Touch still slows (never above half its chase speed)', top <= Z.normal.speed * 0.5 + 0.01, `${top.toFixed(2)} m/s`);
   m.dispose();
+}
+
+head('8 distinct type personalities');
+{
+  const p = spot(4, 45);
+  const traitsOf = (kind, n, s) => {
+    const w = world([player(1, p)]);
+    const m = new BotManager(w.host, n, s, [], true);
+    m.activate(n, [], 0, Array.from({ length: n }, () => spec(kind)));
+    const ts = live(m).map((z) => z.traits);
+    m.dispose();
+    return ts;
+  };
+  const mean = (arr, f) => arr.reduce((s, t) => s + t[f], 0) / arr.length;
+  const N = 24;
+  const NM = traitsOf('normal', N, 101), RU = traitsOf('runner', N, 103), TK = traitsOf('tank', N, 105);
+  // Turn rate: a Runner swings round briskly (> the base), a Tank heaves itself round slowly (< the base), a Normal at the base.
+  check('Runners turn faster than the base, Tanks slower, Normals at the base',
+    RU.every((t) => t.turnK > 1) && TK.every((t) => t.turnK < 1) && NM.every((t) => t.turnK === 1),
+    `turnK normal ${NM[0].turnK}, runner ${RU[0].turnK}, tank ${TK[0].turnK}`);
+  // Reaction: a Runner is quickest to reconsider, a Tank the most deliberate.
+  check('Runners react quickest, Tanks most deliberately (decision interval)',
+    mean(RU, 'decideMs') < mean(NM, 'decideMs') && mean(NM, 'decideMs') < mean(TK, 'decideMs'),
+    `${mean(RU, 'decideMs').toFixed(0)} < ${mean(NM, 'decideMs').toFixed(0)} < ${mean(TK, 'decideMs').toFixed(0)} ms`);
+  // Persistence: a Tank keeps after one player relentlessly, a Runner changes its mind most freely.
+  check('Tanks are the most persistent on a target, Runners the least',
+    mean(RU, 'persist') < mean(NM, 'persist') && mean(NM, 'persist') < mean(TK, 'persist'),
+    `runner ${mean(RU, 'persist').toFixed(2)} < normal ${mean(NM, 'persist').toFixed(2)} < tank ${mean(TK, 'persist').toFixed(2)}`);
+  // Wander energy: a Runner is restless (longer legs, shorter pauses), a Tank plods (shorter legs, longer pauses).
+  check('Runners wander most energetically, Tanks plod (leg length and pause)',
+    mean(RU, 'legK') > mean(NM, 'legK') && mean(NM, 'legK') > mean(TK, 'legK') && mean(RU, 'idleK') < mean(NM, 'idleK') && mean(NM, 'idleK') < mean(TK, 'idleK'),
+    `legK ${mean(RU, 'legK').toFixed(2)}/${mean(NM, 'legK').toFixed(2)}/${mean(TK, 'legK').toFixed(2)}, idleK ${mean(RU, 'idleK').toFixed(2)}/${mean(NM, 'idleK').toFixed(2)}/${mean(TK, 'idleK').toFixed(2)}`);
+  // And it shows in movement: swinging round from facing away, a Runner comes about fastest, a Tank slowest.
+  // We measure one turn step while it is still pursuing and coming about (before it closes to a swipe, and before it
+  // has lined up on the player), so the step is the pace itself and not a value capped at the target heading.
+  const swing = (kind) => {
+    const q = spot(4, 35);
+    const w = world([player(1, q)]);
+    const m = new BotManager(w.host, 1, 207, [], true);
+    m.activate(1, [], 0, [spec(kind)]);
+    const b = m.bots[0];
+    b.x = q.x; b.z = q.z + 5; b.yaw = 0; b.checkX = b.x; b.checkZ = b.z; b.scanAt = m.now(); // 5 m north of the player, facing away
+    sim(m, 0.1); // it takes up the player and begins to come about
+    const before = b.yaw;
+    sim(m, 0.1); // one more turn step
+    const step = Math.abs(wrapAngle(b.yaw - before));
+    m.dispose();
+    return step;
+  };
+  const tR = swing('runner'), tN = swing('normal'), tK = swing('tank');
+  check('a Runner comes about faster than a Normal, a Tank slower (turning in play)', tR > tN && tN > tK,
+    `${tR.toFixed(2)} > ${tN.toFixed(2)} > ${tK.toFixed(2)} rad per tick`);
+  // Repositioning: in a crowd round one player the deliberate Tanks settle and reposition less than the restless Runners.
+  const reposShare = (kind) => {
+    const q = spot(4, 40);
+    const w = world([player(1, q)]);
+    const m = new BotManager(w.host, 12, 211, [], true);
+    m.activate(12, [], 0, Array.from({ length: 12 }, () => spec(kind)));
+    placeAround(m, q.x, q.z, 3, 9);
+    let repos = 0, ticks = 0;
+    sim(m, 20, () => { if (clock % 500 < T.tickMs) { ticks++; repos += live(m).filter((z) => z.mode === BotMode.Reposition).length; } });
+    m.dispose();
+    return repos / Math.max(1, ticks);
+  };
+  const rRU = reposShare('runner'), rTK = reposShare('tank');
+  check('Tanks reposition less than Runners once they have surrounded a player', rTK <= rRU,
+    `repositioning per sample: runner ${rRU.toFixed(2)}, tank ${rTK.toFixed(2)}`);
 }
 
 performance.now = realNow;

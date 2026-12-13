@@ -20,6 +20,12 @@
  * slot) are taken on a staggered per-bot clock; movement runs every tick. Each bot has small persistent traits (reaction,
  * persistence, spacing, flank side, lead, wander rhythm), so a crowd never moves in step. Speeds, health and damage are the
  * type's own and are never changed here.
+ *
+ * Phase 3.21.3 (personalities): those traits are drawn from ranges shaped by the bot's type (KindProfile), so each type feels
+ * distinct without new states or speeds. A Runner reacts quickly, turns briskly, is restless and repositions readily; a Tank is
+ * deliberate, relentless on one player, turns slowly and heavily, plods and seldom repositions; a Normal keeps its balanced
+ * shuffle; a boss stays heavy and keeps all its abilities. It is all feel: reaction pace, turn rate, target persistence, wander
+ * energy and how willingly a place round the player is given up — never health, damage, speed or cooldown.
  */
 import { BOT_ID_BASE, BOT_TUNING as T, BotState, type BotStateId, type BotsMessage, type BotWire } from '../shared/bots.ts';
 import { SWING_IMPACT_MS, wrapAngle } from '../shared/protocol.ts';
@@ -193,6 +199,8 @@ export interface BotTraits {
   /** The side it fans out to and walks round others on (−1…1), and how far ahead of a moving player it aims (s). */
   flank: number;
   lead: number;
+  /** Turn rate in movement (×): its type's heaviness (Phase 3.21.3). */
+  turnK: number;
   /** Wandering: leg length and pause (×), and how strongly it drifts towards the players (×). */
   legK: number;
   idleK: number;
@@ -202,18 +210,31 @@ export interface BotTraits {
 }
 
 /**
- * Per-kind leanings (Phase 3.21.2): the ground for type-specific behaviour later. Kinds: −1 development bot, 0 Normal, 1 Runner,
- * 2 Tank, BOSS_WIRE (100) and up bosses. `lead`: aim ahead of a moving player (s, a range); `flank`: how wide it fans out (×);
- * `push`: it does not give way to smaller zombies (a big body ploughs through, the others step aside).
+ * Per-kind personality (Phase 3.21.2's groundwork, filled in by Phase 3.21.3): how a zombie type feels to play against, on top of
+ * its own speed, health and damage (which are the type's own and are never changed here). Kinds: −1 development bot, 0 Normal,
+ * 1 Runner, 2 Tank, BOSS_WIRE (100) and up bosses.
+ *   `lead`:        aim this far ahead of a moving player (s, a range).
+ *   `flank`:       how wide it fans out on the way in (×).
+ *   `push`:        a big body that does not give way to smaller moving zombies (they step aside for it).
+ *   `decideK`:     reaction pace (× its decision and scan intervals): a Runner reacts quickly, a Tank deliberately.
+ *   `persistK`:    target persistence (×): a Tank keeps after one player relentlessly, a Runner changes its mind more freely.
+ *   `turnK`:       turn rate in movement (×): a Tank turns slowly and heavily, a Runner briskly; others as the base.
+ *   `energyK`:     wandering energy (× the leg length, ÷ the pause): a Runner is restless, a Tank plods.
+ *   `repositionK`: how readily it gives up a place round the player for a slightly better one: a Tank seldom bothers (< 1).
  */
-interface KindProfile { lead: readonly [number, number]; flank: number; push: boolean }
-const PROFILE_NORMAL: KindProfile = { lead: [0, 0.35], flank: 1, push: false };
+interface KindProfile {
+  lead: readonly [number, number]; flank: number; push: boolean;
+  decideK: number; persistK: number; turnK: number; energyK: number; repositionK: number;
+}
+const PROFILE_NORMAL: KindProfile = { lead: [0, 0.35], flank: 1, push: false, decideK: 1, persistK: 1, turnK: 1, energyK: 1, repositionK: 1 };
 const KIND_PROFILES: Record<number, KindProfile> = {
   0: PROFILE_NORMAL,
-  1: { lead: [0.25, 0.7], flank: 1.3, push: false }, // a Runner cuts the player off
-  2: { lead: [0, 0.15], flank: 0.5, push: true }, // a Tank comes straight on
+  // a Runner cuts the player off: quick to react and to change its mind, brisk turns, restless, repositions readily
+  1: { lead: [0.25, 0.7], flank: 1.3, push: false, decideK: 0.7, persistK: 0.75, turnK: 1.2, energyK: 1.3, repositionK: 1.3 },
+  // a Tank comes straight on: deliberate, relentless on one player, slow heavy turns, plodding, seldom repositions
+  2: { lead: [0, 0.15], flank: 0.5, push: true, decideK: 1.35, persistK: 1.6, turnK: 0.68, energyK: 0.82, repositionK: 0.45 },
 };
-const PROFILE_BOSS: KindProfile = { lead: [0.15, 0.3], flank: 0, push: true };
+const PROFILE_BOSS: KindProfile = { lead: [0.15, 0.3], flank: 0, push: true, decideK: 1.2, persistK: 1.5, turnK: 0.75, energyK: 0.85, repositionK: 0.5 };
 const profileOf = (kind: number): KindProfile => (kind >= 100 ? PROFILE_BOSS : KIND_PROFILES[kind] ?? PROFILE_NORMAL);
 
 export interface BotStats {
@@ -661,9 +682,10 @@ export class BotManager {
     const trng = mulberry32(seed ^ 0x9e3779b9);
     const between = (lo: number, hi: number): number => lo + trng() * (hi - lo);
     const traits: BotTraits = {
-      decideMs: between(450, 850), scanK: between(0.8, 1.35), persist: between(0.7, 1.4), space: between(0.95, 1.18),
-      flank: (trng() < 0.5 ? -1 : 1) * between(0.35, 1) * prof.flank, lead: between(prof.lead[0], prof.lead[1]),
-      legK: between(0.7, 1.3), idleK: between(0.8, 1.7), lureK: between(0.6, 1.4), millMs: between(2800, 7000),
+      decideMs: between(450, 850) * prof.decideK, scanK: between(0.8, 1.35) * prof.decideK, persist: between(0.7, 1.4) * prof.persistK,
+      space: between(0.95, 1.18), flank: (trng() < 0.5 ? -1 : 1) * between(0.35, 1) * prof.flank, lead: between(prof.lead[0], prof.lead[1]),
+      turnK: prof.turnK, legK: between(0.7, 1.3) * prof.energyK, idleK: between(0.8, 1.7) / prof.energyK, lureK: between(0.6, 1.4),
+      millMs: between(2800, 7000),
     };
     const hp = spec ? Math.max(1, Math.round(spec.health)) : this.health;
     const pursue = spec ? Math.max(0.1, spec.speed) : this.pursueSpeed;
@@ -1049,6 +1071,8 @@ export class BotManager {
     const inner = this.ringOf(b);
     const base = Math.atan2(b.x - px, b.z - pz);
     const side = b.traits.flank < 0 ? -1 : 1;
+    // How readily its type gives up a place for a slightly better one (Phase 3.21.3): a Tank keeps where it is, a Runner shifts about.
+    const rk = profileOf(b.kind).repositionK;
     const had = b.slotFor === v && b.slotA === b.slotA;
     if (had) {
       // Settled in a place that is still good (free, on open ground beside the player): nothing to reconsider.
@@ -1063,13 +1087,14 @@ export class BotManager {
         const gx = px + Math.sin(a) * r, gz = pz + Math.cos(a) * r;
         if (!walkable(gx, gz) || !lineClear(px, pz, gx, gz) || this.claimed(b, v, gx, gz)) continue;
         let cost = Math.abs(t);
-        if (had && Math.abs(r - b.slotR) < 0.1 && Math.abs(wrapAngle(a - b.slotA)) < 0.35) cost -= 1.6; // keep what it has
+        if (had && Math.abs(r - b.slotR) < 0.1 && Math.abs(wrapAngle(a - b.slotA)) < 0.35) cost -= 1.6 / rk; // keep what it has (a Tank, strongly)
         if (cost < bestCost) { bestCost = cost; bestA = a; bestR = r; }
       }
     }
     if (bestA !== bestA) { bestA = base; bestR = inner; } // every place taken: straight in, the crowd sorts itself out
     b.slotA = bestA; b.slotR = bestR; b.slotFor = v;
-    this.setMode(b, bestR > inner + 0.1 || Math.abs(wrapAngle(bestA - base)) > 0.6 ? BotMode.Reposition : BotMode.Pursue, now);
+    // Only a real detour counts as repositioning: a Tank takes a wide turn in its stride and keeps pursuing, a Runner shows it sooner.
+    this.setMode(b, bestR > inner + 0.1 || Math.abs(wrapAngle(bestA - base)) > 0.6 / rk ? BotMode.Reposition : BotMode.Pursue, now);
   }
 
   /** Is (x, z) already another hunter's place round `v`, or its gathering spot beneath `v`? */
@@ -1402,19 +1427,21 @@ export class BotManager {
     if (want > 0 && now < b.slowUntil) want *= b.slowFactor; // Frost Touch (Phase 3.19.6)
 
     // Turn (the swipe's facing is set in think), slow down for sharp turns, ease the speed.
+    // A type turns at its own pace (Phase 3.21.3): a Tank heaves itself round slowly, a Runner snaps round; others as the base.
+    const turnRate = T.turnRate * b.traits.turnK;
     if (want > 0 && face === face) {
       const diff = wrapAngle(face - b.yaw);
-      const turn = T.turnRate * dt;
+      const turn = turnRate * dt;
       b.yaw = wrapAngle(b.yaw + Math.max(-turn, Math.min(turn, diff)));
     } else if (want > 0) {
       const diff = wrapAngle(heading - b.yaw);
-      const turn = T.turnRate * dt;
+      const turn = turnRate * dt;
       b.yaw = wrapAngle(b.yaw + Math.max(-turn, Math.min(turn, diff)));
       want *= Math.max(0.25, Math.cos(Math.min(Math.abs(diff), Math.PI / 2)));
     } else if (b.target && b.speed < 0.3 && (b.state === BotState.Pursue || b.state === BotState.Navigate) && now >= b.holdUntil) {
       // Standing in its place (waiting its turn, or beneath a roof): it keeps its eyes on the player (Phase 3.21.2).
       const diff = wrapAngle(Math.atan2(b.target.info.x - b.x, b.target.info.z - b.z) - b.yaw);
-      if (Math.abs(diff) > 0.25) { const turn = T.turnRate * 0.5 * dt; b.yaw = wrapAngle(b.yaw + Math.max(-turn, Math.min(turn, diff))); }
+      if (Math.abs(diff) > 0.25) { const turn = turnRate * 0.5 * dt; b.yaw = wrapAngle(b.yaw + Math.max(-turn, Math.min(turn, diff))); }
     }
     const dv = T.accel * dt;
     b.speed += Math.max(-dv * 1.6, Math.min(dv, want - b.speed));
