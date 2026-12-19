@@ -108,9 +108,9 @@ export class PlayerController {
    */
   private aimHold = 0;
   /**
-   * The facing to hold during a combat-aim window, solved by the caller from the crosshair (the
-   * over-the-shoulder camera is beside the character, so this is not simply the camera's yaw). Null
-   * falls back to the camera's own aim direction.
+   * The facing to hold during a combat-aim window, solved by the caller from the crosshair (combat/aim.ts: with the centred camera
+   * this is the camera's own heading, but it stays the caller's to decide, e.g. for a weapon that aims differently). Null falls back
+   * to the camera's aim direction.
    */
   aimYaw: number | null = null;
   /** 0 = walking speed, 1 = sprinting speed; eased toward Shift's state (smooth speed-up and slow-down). */

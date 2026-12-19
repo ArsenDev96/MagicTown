@@ -45,22 +45,19 @@ export class ThirdPersonCamera {
   rotateSpeed = 0.0045;
 
   /**
-   * Over-the-shoulder composition (tune here after playtesting). Both are fractions of the orbit
-   * distance, so the character holds the same place on screen at any zoom:
-   *  - side: how far right of the character the camera and its look-at point sit. The character
-   *    appears left of centre and the crosshair (screen centre) stays clear of its head. 0.23 puts it
-   *    at ~39% of the screen width at 16:9 and ~40% on a 19.5:9 phone (vertical FOV 60°).
-   *  - lift: how far above the pivot the camera looks, which puts the character lower on screen.
-   * The distance itself is unchanged. Set both to 0 for the old centred orbit.
+   * Framing (tune here after playtesting): the camera stays centred behind the character but looks a little above it, so the
+   * character sits below the middle of the screen and the crosshair (screen centre) is clear of its head.
+   *  - lift: metres above the pivot the camera looks, whatever the zoom (up there the crosshair clears the head even close up);
+   *  - liftPerMetre: and this much more per metre of orbit distance (the character keeps a similar place on screen when zoomed out).
+   * The distance, FOV and zoom are the plain orbit's. Both 0 = the character exactly in the middle.
    */
-  readonly shoulder = { side: 0.23, lift: 0.07 };
-  /** 0..1: how much of the shoulder composition is wanted now (0 on the welcome screen). Eased. */
-  shoulderScale = 1;
+  readonly framing = { lift: 0.5, liftPerMetre: 0.04 };
+  /** 0..1: how much of the framing is wanted now (0 on the welcome screen). Eased, never snapped. */
+  framingScale = 1;
   private blend = 0;
-  private lateral = 0;
   /** 1 = the camera sits where the orbit puts it; less = pulled toward the character to clear a building's corner. */
   private corner = 1;
-  /** The point the camera looks at (the pivot plus the shoulder offset): the crosshair's world anchor. */
+  /** The point the camera looks at (the pivot lifted a little): the crosshair's world anchor. */
   private readonly look = new Vector3();
 
   constructor(readonly camera: PerspectiveCamera) {}
@@ -111,23 +108,9 @@ export class ThirdPersonCamera {
     const cp = Math.cos(this.pitch);
     this.dir.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
 
-    // Shoulder offset: slide the look-at point to the character's right (and a little up) so the
-    // character reads left of centre and lower. The sideways step is checked against walls from the
-    // character's own pivot — beside a building it shrinks, quickly, then eases back out — so the
-    // camera never starts inside geometry. Everything below orbits `look` instead of the pivot.
-    this.blend = damp(this.blend, this.shoulderScale, 4, dt);
-    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw); // right of the camera's view
-    const wantSide = this.shoulder.side * this.distance * this.blend;
-    const sideHit = wantSide > 0.001
-      ? world.raycastCamera(this.pivot.x, this.pivot.y, this.pivot.z, rx, 0, rz, wantSide + 0.35)
-      : Infinity;
-    const allowedSide = Math.max(0, Math.min(wantSide, sideHit - 0.35));
-    this.lateral = damp(this.lateral, allowedSide, allowedSide < this.lateral ? 18 : 4, dt);
-    this.look.set(
-      this.pivot.x + rx * this.lateral,
-      this.pivot.y + this.shoulder.lift * this.distance * this.blend,
-      this.pivot.z + rz * this.lateral,
-    );
+    // Framing: look a little above the character so it sits below the aiming area. Everything below orbits `look`.
+    this.blend = damp(this.blend, this.framingScale, 4, dt);
+    this.look.set(this.pivot.x, this.pivot.y + (this.framing.lift + this.framing.liftPerMetre * this.distance) * this.blend, this.pivot.z);
 
     // Collision avoidance: snap in immediately, ease back out.
     const hit = world.raycastCamera(
@@ -153,9 +136,9 @@ export class ThirdPersonCamera {
 
     const cam = this.camera.position;
     cam.copy(this.look).addScaledVector(this.dir, Math.min(this.collidedDistance, this.softDistance));
-    // With the camera off to the side, a building's corner can stand between the character and the camera while the orbit's own
-    // ray (from the shifted look-at point) is clear. Check the line from the character too, and slide the camera in along it:
-    // at once when blocked, easing back out. Never closer than 0.6 m, the orbit's own minimum (a roof or a tight spot is no worse than before).
+    // A building's corner can stand between the character and the camera while the orbit's own ray (from the lifted look-at point)
+    // is clear. Check the line from the character too, and slide the camera in along it: at once when blocked, easing back out.
+    // Never closer than 0.6 m, the orbit's own minimum (a roof or a tight spot is no worse than before).
     let wantCorner = 1;
     if (this.blend > 0.02) {
       const ex = cam.x - this.pivot.x, ey = cam.y - this.pivot.y, ez = cam.z - this.pivot.z;
@@ -178,9 +161,8 @@ export class ThirdPersonCamera {
   }
 
   /**
-   * The crosshair's ground-plane ray: from the camera along its view direction. The character is
-   * `shoulder.side` to the left of this line, so attacks must be aimed at where it points (see
-   * combat/aim.ts), not simply along the camera's yaw.
+   * The crosshair's ground-plane ray: from the camera along its view direction. The camera is centred behind the character, so
+   * this ray runs through the character and its direction is the camera's yaw (see combat/aim.ts).
    */
   aimRay(out: AimRay): AimRay {
     return aimRayFrom(this.camera.position.x, this.camera.position.z, -Math.sin(this.yaw), -Math.cos(this.yaw), out);

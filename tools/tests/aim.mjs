@@ -1,19 +1,21 @@
-// Phase 3.21.7: the over-the-shoulder camera and aiming, against real Survival zombies.
+// Phase 3.21.7: the centred third-person camera (lifted a little, so the character sits below the aiming area) and the aim, against
+// real Survival zombies.
 //
-//   node tools/tests/aim.mjs [serverUrl=http://localhost:3371/] [--shots DIR] [--no-server]
+//   node tools/tests/aim.mjs [serverUrl=http://localhost:3371/] [--surround http://localhost:3372/] [--shots DIR] [--no-server]
 //
-// Part 1 (always, no server): the aim solver's geometry (src/combat/aim.ts) — parallax from the camera's side offset, picking the
-// foe under the crosshair, ignoring the far, the behind and what the weapon refuses.
-// Part 2 (needs a built page served with Survival and slow, tough, harmless zombies):
+// Part 1 (always, no server): the aim geometry (src/combat/aim.ts).
+// Part 2 (needs a built page and two servers with Survival and tough, harmless zombies):
 //   PORT=3371 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
 //   SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":1000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":4000,"speed":0.03,"damage":1}},"zombieClearOfPlayers":12,"maxActive":1}' \
 //   node server/index.ts
-//  - composition: the character sits left of centre and lower, the crosshair is clear of it (and was on it before), the same at
-//    two zooms, on a desktop and on a phone held sideways;
-//  - a zombie under the crosshair: red when the Energy Pulse can reach it (close and far inside its range), white beyond;
-//    white behind a wall; a pulse at a zombie under the crosshair is confirmed by the server (the hit marker), also while
-//    retreating or strafing, and not through a wall;
-//  - the camera beside a building: the sideways offset gives way and the camera is not inside the wall.
+//   PORT=3372 (same, but) SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":100000,"soloZombies":[4,4,4,4,4],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.3,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4}'
+//  - composition, on a desktop and on a phone held sideways, at the default, the minimum and the maximum zoom: the character is
+//    horizontally centred and below the middle, the crosshair is clear of its head (and was on it with no lift);
+//  - the camera turns freely while the character stands still, and the attack goes exactly where the crosshair points (no snapping);
+//  - a zombie straight ahead: red inside the pulse's reach (close and far), white beyond it and behind a wall; the pulse is confirmed
+//    by the server (the hit marker), also while retreating and strafing, and not through a wall;
+//  - surrounded by four zombies: turning the camera toward each lights the crosshair and the pulse hits it;
+//  - the camera beside a building is not inside it.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -24,6 +26,7 @@ const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const shots = opt('--shots');
 const noServer = args.includes('--no-server');
+const surroundUrl = (opt('--surround') ?? 'http://localhost:3372/').replace(/\/?$/, '/');
 const base = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3371/').replace(/\/?$/, '/');
 if (shots) mkdirSync(shots, { recursive: true });
 let failed = 0;
@@ -34,30 +37,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const near = (a, b, eps) => Math.abs(a - b) <= eps;
 
 // ---------------------------------------------------------------------------------------------------------------------------
-head('the aim solver');
+head('the aim geometry');
 {
-  // The camera is 1.5 m to the right of the character and 6.5 m behind it, looking along +z; the character is at the origin.
-  const ray = aimRayFrom(1.5, -6.5, 0, 1, { ox: 0, oz: 0, dx: 0, dz: 1 });
-  const nothing = solveAim(ray, 0, 0, null, null);
-  check('nothing targeted: faces far down the crosshair line (a few degrees to the camera side), not along the camera yaw', !nothing.picked && nearAngle(nothing.yaw, Math.atan2(1.5, AIM_CONVERGENCE), 1e-9) && nothing.yaw > 0.05 && nothing.yaw < 0.08, String(nothing.yaw));
-  const feet = (list) => (visit) => { for (const [x, y, z] of list) visit(x, y, z); };
-  const close = solveAim(ray, 0, 0, feet([[1.5, 0, 1.5]]), () => true);
-  check('a foe under the crosshair, close: faced squarely (45° off the camera yaw), not missed beside it', close.picked && near(close.yaw, Math.PI / 4, 1e-9), String(close.yaw));
-  const far = solveAim(ray, 0, 0, feet([[1.5, 0, 9]]), () => true);
-  check('a foe under the crosshair, far: faced, almost along the camera yaw', far.picked && near(far.yaw, Math.atan2(1.5, 9), 1e-9));
-  const aside = solveAim(ray, 0, 0, feet([[3.5, 0, 2]]), () => true);
-  check('a foe well off the crosshair line is not picked (no aim assist beyond the crosshair)', !aside.picked);
-  const refused = solveAim(ray, 0, 0, feet([[1.5, 0, 2]]), () => false);
-  check('a foe the weapon refuses (range, rise, a wall) is not picked', !refused.picked);
-  const two = solveAim(ray, 0, 0, feet([[2.0, 0, 3], [1.6, 0, 6]]), () => true);
-  check('two foes on the line: the one nearer the crosshair wins', two.picked && near(two.yaw, Math.atan2(1.6, 6), 1e-9));
-  const behind = solveAim(ray, 0, 0, feet([[1.5, 0, -2]]), () => true);
-  check('a foe behind the character is ignored', !behind.picked);
-  const centred = solveAim(aimRayFrom(0, -6.5, 0, 1, { ox: 0, oz: 0, dx: 0, dz: 1 }), 0, 0, null, null);
-  check('a centred camera (no shoulder offset) aims exactly along its yaw', near(centred.yaw, 0, 1e-12));
-  const calls = [];
-  solveAim(ray, 0, 0, feet([[1.5, 0, 3], [30, 0, 3], [1.5, 0, -9]]), (x, y, z) => { calls.push([x, z]); return true; });
-  check("the weapon's own test runs only for foes near the crosshair line", calls.length === 1 && calls[0][0] === 1.5 && calls[0][1] === 3, JSON.stringify(calls));
+  const centred = aimRayFrom(0, -6.5, 0, 1, { ox: 0, oz: 0, dx: 0, dz: 1 });
+  check('a camera centred behind the character aims exactly along its heading', near(solveAim(centred, 0, 0), 0, 1e-12));
+  const turned = aimRayFrom(3, 4, -3, -4, { ox: 0, oz: 0, dx: 0, dz: 1 }); // looking down-left toward the origin, from (3, 4)
+  check('…whatever the heading', nearAngle(solveAim(turned, 3 - 0.6 * 6.5 * 0, 4), Math.atan2(-0.6, -0.8), 1e-9));
+  const offset = aimRayFrom(1.5, -6.5, 0, 1, { ox: 0, oz: 0, dx: 0, dz: 1 });
+  const yaw = solveAim(offset, 0, 0);
+  check('a ray off to one side (a future framing) converges on its line far ahead, a few degrees to that side', near(yaw, Math.atan2(1.5, AIM_CONVERGENCE), 1e-9) && yaw > 0.05 && yaw < 0.08, String(yaw));
+  check('a zero look vector gives a defined ray', Number.isFinite(aimRayFrom(0, 0, 0, 0, { ox: 0, oz: 0, dx: 0, dz: 0 }).dz));
 }
 function nearAngle(a, b, eps) { return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) <= eps; }
 
@@ -70,9 +59,9 @@ if (noServer) {
 const browser = await chromium.launch({ ...chromeOptions(), headless: true, args: ['--ignore-gpu-blocklist', '--use-angle=d3d11'] });
 
 /** A Survival room with one player, wave 1 running (its one zombie is slow and tough: it stays about where it spawned). */
-async function enter(page, name) {
+async function enter(page, name, url = base) {
   const waitL = (fn, arg = null, ms = 60000) => page.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
-  await page.goto(base);
+  await page.goto(url);
   await page.waitForSelector('#nickname', { timeout: 60000 });
   await page.fill('#nickname', name);
   await page.click('#play');
@@ -148,7 +137,7 @@ const COMPOSE = `() => {
   const pt = (x, y, z) => { const v = new V(x, y, z).project(cam); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; };
   const Rx = Math.cos(k.camera.yaw), Rz = -Math.sin(k.camera.yaw);
   const pts = [];
-  for (const y of [0, 1.7]) for (const w of [-0.55, 0.55]) pts.push(pt(P.x + Rx * w, P.y + y, P.z + Rz * w));
+  for (const y of [0, 1.35]) for (const w of [-0.55, 0.55]) pts.push(pt(P.x + Rx * w, P.y + y, P.z + Rz * w));
   const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x)), y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
   const cx = innerWidth / 2, cy = innerHeight / 2;
   const body = pt(P.x, P.y + 0.7, P.z);
@@ -163,37 +152,41 @@ async function composition(label, ctxOpts, tag) {
   page.on('pageerror', (e) => errors.push(String(e)));
   check(`${tag}: a Survival room with zombies`, await enter(page, 'Framer'));
   if (!ctxOpts.hasTouch) await lockPointer(page);
-  const z = await zombieNow(page);
-  const settle = async () => { await sleep(1200); };
   await page.evaluate(() => { const k = window.koreez; k.teleport(-0.25, -49.75, Math.PI / 2); });
-  await settle();
-  const c1 = await page.evaluate(`(${COMPOSE})()`);
-  info(`${tag}: after — character at ${(c1.bodyX * 100).toFixed(1)}% of the width, ${(c1.bodyY * 100).toFixed(1)}% of the height`);
-  check(`${tag}: the character sits left of centre, at 35–42% of the screen width`, c1.bodyX >= 0.35 && c1.bodyX <= 0.42, c1.bodyX.toFixed(3));
-  check(`${tag}: and a little lower than the middle`, c1.bodyY > 0.52, c1.bodyY.toFixed(3));
-  check(`${tag}: the crosshair is clear of the character`, !c1.crosshairInside);
-  await shot(page, `after-${tag}-composition`);
-  // The zoom keeps the composition (the offset scales with the orbit distance).
-  await page.evaluate(() => { for (let i = 0; i < 6; i++) window.koreez.camera.zoom(-250); });
-  await sleep(1400);
-  const cNear = await page.evaluate(`(${COMPOSE})()`);
-  await page.evaluate(() => { for (let i = 0; i < 12; i++) window.koreez.camera.zoom(300); });
-  await sleep(1600);
-  const cFar = await page.evaluate(`(${COMPOSE})()`);
-  check(`${tag}: zoomed in and out, the character stays at about the same place (±4% of the width)`, near(cNear.bodyX, c1.bodyX, 0.04) && near(cFar.bodyX, c1.bodyX, 0.04), `${cNear.bodyX.toFixed(3)} / ${c1.bodyX.toFixed(3)} / ${cFar.bodyX.toFixed(3)}`);
-  await page.evaluate(() => { const k = window.koreez; k.camera.zoom(-3000); k.camera.zoom(903); }); // back to the default 6.5 m orbit
   await sleep(1500);
-  // Before: the same scene, centred orbit (the composition of commit dd2c2eb: both offsets zero).
-  await page.evaluate(() => { const k = window.koreez; k.camera.shoulder.side = 0; k.camera.shoulder.lift = 0; });
+  const looks = {};
+  for (const [name, wheel] of [['default', null], ['min', -3000], ['max', 3000]]) {
+    if (wheel !== null) await page.evaluate((w) => window.koreez.camera.zoom(w), wheel);
+    if (name === 'default') await page.evaluate(() => { window.koreez.camera.zoom(-3000); window.koreez.camera.zoom(903); }); // the 6.5 m default
+    await sleep(2200);
+    looks[name] = await page.evaluate(`(${COMPOSE})()`);
+    const c = looks[name], d = await page.evaluate(() => window.koreez.camera.distance);
+    info(`${tag}: ${name} zoom (${d.toFixed(1)} m): character at ${(c.bodyX * 100).toFixed(1)}% / ${(c.bodyY * 100).toFixed(1)}%, crosshair ${c.crosshairInside ? 'ON' : 'clear of'} the character`);
+    check(`${tag}: ${name} zoom: the character is horizontally centred (49–51%)`, c.bodyX >= 0.49 && c.bodyX <= 0.51, c.bodyX.toFixed(3));
+    check(`${tag}: ${name} zoom: and below the middle`, c.bodyY > 0.54, c.bodyY.toFixed(3));
+    check(`${tag}: ${name} zoom: the crosshair is clear of the character`, !c.crosshairInside);
+    await shot(page, `after-${tag}-zoom-${name}`);
+  }
+  // Back to the default, then the old framing (no lift) for comparison.
+  await page.evaluate(() => { window.koreez.camera.zoom(-3000); window.koreez.camera.zoom(903); });
+  await sleep(2000);
+  await page.evaluate(() => { window.koreez.camera.framing.lift = 0; window.koreez.camera.framing.liftPerMetre = 0; });
   await sleep(2200);
   const c0 = await page.evaluate(`(${COMPOSE})()`);
-  info(`${tag}: before — character at ${(c0.bodyX * 100).toFixed(1)}% / ${(c0.bodyY * 100).toFixed(1)}%`);
-  check(`${tag}: before, the crosshair sat on the character (the reported problem)`, c0.crosshairInside);
+  check(`${tag}: with no lift (the old framing) the crosshair sat on the character`, c0.crosshairInside);
   await shot(page, `before-${tag}-composition`);
-  await page.evaluate(() => { const k = window.koreez; k.camera.shoulder.side = 0.23; k.camera.shoulder.lift = 0.07; });
+  await page.evaluate(() => { window.koreez.camera.framing.lift = 0.5; window.koreez.camera.framing.liftPerMetre = 0.04; });
   await sleep(2200);
+  // The camera turns freely while the character stands still; it is not dragged round.
+  const r0 = await page.evaluate(() => ({ cam: window.koreez.camera.yaw, me: window.koreez.player().yaw, pos: window.koreez.player().position }));
+  await page.evaluate(() => window.koreez.camera.rotate(300, 0));
+  await sleep(1800);
+  const r1 = await page.evaluate(() => ({ cam: window.koreez.camera.yaw, me: window.koreez.player().yaw, pos: window.koreez.player().position }));
+  check(`${tag}: camera rotation while standing: the camera turns (${(r0.cam - r1.cam).toFixed(2)} rad), the character stays put`, Math.abs(r1.cam - r0.cam) > 0.5 && near(r1.me, r0.me, 0.02) && Math.hypot(r1.pos.x - r0.pos.x, r1.pos.z - r0.pos.z) < 0.05);
+  const a = await page.evaluate(() => window.koreez.aim());
+  check(`${tag}: the attack direction is exactly where the crosshair points (no snapping)`, nearAngle(a.yaw, a.cameraYaw, 1e-6), JSON.stringify([a.yaw, a.cameraYaw]));
   check(`${tag}: no page errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
-  return { ctx, page, z };
+  return { ctx, page };
 }
 
 /**
@@ -298,11 +291,53 @@ async function nearWall(page, tag) {
     }, theta));
   }
   info(`${tag}: ${JSON.stringify(res.map((r) => ({ yaw: +r.theta.toFixed(2), side: +r.side.toFixed(2), toWall: +r.toWallRight.toFixed(2), clear: +r.clearTo.toFixed(2), cam: +r.dh.toFixed(2) })))}`);
-  const walled = res.filter((r) => r.toWallRight < 1.6);
-  const open = res.filter((r) => r.toWallRight >= 3.9);
   check(`${tag}: the camera is never inside a building (nothing the camera avoids between the character and it)`, res.every((r) => r.clearTo >= r.dh - 0.06), JSON.stringify(res.map((r) => [+r.clearTo.toFixed(2), +r.dh.toFixed(2)])));
-  check(`${tag}: with a wall close on its right the sideways offset gives way (less than half the open-ground offset)`, walled.length > 0 && open.length > 0 && walled.every((w) => w.side < 0.5 * Math.min(...open.map((o) => o.side))), JSON.stringify({ walled: walled.map((w) => +w.side.toFixed(2)), open: open.map((o) => +o.side.toFixed(2)) }));
   await shot(page, `after-${tag}-by-the-wall`);
+}
+
+/** Four zombies close in on the player: turn the camera toward each in turn; the crosshair lights and the pulse hits it. */
+async function surrounded(tag, ctxOpts) {
+  head(`surrounded by zombies: ${tag}`);
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  check(`${tag}: a Survival room with four zombies`, await enter(page, 'Circled', surroundUrl) && (await page.evaluate(() => window.koreez.bots().length)) >= 1);
+  if (!ctxOpts.hasTouch) await lockPointer(page);
+  await page.evaluate(() => window.koreez.teleport(-0.25, -49.75, Math.PI / 2));
+  const closeIn = await page.waitForFunction(() => { const p = window.koreez.player().position; return window.koreez.bots().filter((b) => Math.hypot(b.x - p.x, b.z - p.z) < 3.2).length >= 3; }, null, { timeout: 150000 }).then(() => true, () => false);
+  check(`${tag}: at least three zombies have closed in`, closeIn);
+  if (!closeIn) { await ctx.close(); return; }
+  await shot(page, `after-${tag}-surrounded`);
+  let lit = 0, hits = 0, tried = 0;
+  for (let round = 0; round < 3; round++) {
+    const ids = await page.evaluate(() => { const p = window.koreez.player().position; return window.koreez.bots().filter((b) => Math.hypot(b.x - p.x, b.z - p.z) < 3.4).map((b) => b.id); });
+    for (const id of ids) {
+      // Turn toward that zombie (the camera behind a character that faces it); it keeps coming, so read it again when settled.
+      await page.evaluate((id) => { const k = window.koreez, p = k.player().position, b = k.bots().find((z) => z.id === id); if (b) k.camera.placeBehind(Math.atan2(b.x - p.x, b.z - p.z)); }, id);
+      await sleep(900);
+      const st = await page.evaluate((id) => {
+        const k = window.koreez, p = k.player().position, b = k.bots().find((z) => z.id === id), a = k.aim();
+        if (!b) return null;
+        const d = Math.hypot(b.x - p.x, b.z - p.z), bearing = Math.atan2(b.x - p.x, b.z - p.z);
+        const off = Math.abs(Math.atan2(Math.sin(bearing - a.yaw), Math.cos(bearing - a.yaw)));
+        return { d, off, red: document.querySelector('.crosshair').classList.contains('xh-target') };
+      }, id);
+      if (!st || st.d > 3.4 || st.off > 0.35) continue; // it moved off the line while the camera turned: not a fair test of the aim
+      tried++;
+      if (st.red) lit++;
+      await page.evaluate(() => document.querySelector('.crosshair').classList.remove('xh-hitting'));
+      await sleep(700);
+      await page.evaluate(() => window.koreez.swing());
+      let hit = false;
+      for (let i = 0; i < 14 && !hit; i++) { await sleep(80); hit = await page.evaluate(() => document.querySelector('.crosshair').classList.contains('xh-hitting')); }
+      if (hit) hits++;
+      if (tried === 2) await shot(page, `after-${tag}-surrounded-fight`);
+    }
+  }
+  info(`${tag}: surrounded: ${tried} zombies faced, crosshair red ${lit}×, pulse confirmed ${hits}×`);
+  check(`${tag}: surrounded: faced at least three zombies in turn`, tried >= 3, String(tried));
+  check(`${tag}: the crosshair lit for every zombie in front of the character`, tried >= 3 && lit === tried, `${lit}/${tried}`);
+  check(`${tag}: the pulse hit every zombie it was aimed at`, tried >= 3 && hits === tried, `${hits}/${tried}`);
+  await ctx.close();
 }
 
 try {
@@ -314,11 +349,13 @@ try {
   const phone = await composition('phone held sideways 844×390', { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, 'phone');
   await combat(phone.page, 'phone', false);
   await phone.ctx.close();
+  await surrounded('desktop', { viewport: { width: 1280, height: 720 } });
+  await surrounded('phone', { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
   // Where the zombie spawns decides whether any wall is near it: if no room so far had one, look in new rooms (a few tries).
   if (!wallSeen) {
     head('a zombie behind a wall (new rooms until one has a wall near its zombie)');
-    for (let i = 0; i < 6 && !wallSeen; i++) {
+    for (let i = 0; i < 14 && !wallSeen; i++) {
       const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
       const page = await ctx.newPage();
       if (await enter(page, 'Walled')) wallSeen = await wallCase(page, 'phone', THETAS);

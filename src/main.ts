@@ -688,7 +688,7 @@ async function start(): Promise<void> {
     const t = performance.now() / 1000;
     if (!playing || !controller.enabled || snowNow() <= 0 || t < throwReadyAt) return null;
     throwReadyAt = t + SNOWBALLS.throwCooldownMs / 1000;
-    const yaw = wrapAngle(aimYaw ?? farAimYaw()); // toward where the crosshair points (the camera is beside us)
+    const yaw = wrapAngle(aimYaw ?? aimYawNow()); // toward where the crosshair points 
     state.yaw = yaw;
     controller.aimYaw = yaw;
     controller.faceAim(SNOWBALLS.throwCooldownMs / 1000); // hold the throw's aim so the player can strafe mid-throw (Phase 3.21.6)
@@ -1208,7 +1208,7 @@ async function start(): Promise<void> {
    * there, inside the town's bounds. Null if there is no room (closer than TELEPORT.minDistance).
    */
   const teleportTarget = (): { x: number; y: number; z: number; yaw: number } | null => {
-    const yaw = farAimYaw(); // toward where the crosshair points
+    const yaw = aimYawNow(); // toward where the crosshair points
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
     const p = state.position;
     const r = controller.tuning.radius;
@@ -1385,7 +1385,7 @@ async function start(): Promise<void> {
       // Face where the camera aims for the strike (Phase 3.21.6): the primary ability and the Flame
       // Blaster are both directional, so the character turns to the aim and holds it through the
       // animation, letting the player strafe or retreat while the cone still points at the target.
-      const aimYaw = attackAimYaw(performance.now() / 1000);
+      const aimYaw = aimYawNow();
       controller.aimYaw = aimYaw;
       controller.faceAim(PRIMARIES[primary].durationMs / 1000);
       // Measure the wall-stop along the aim direction (where the strike will point at impact), not the
@@ -1567,11 +1567,9 @@ async function start(): Promise<void> {
   // between always hides the target. Only the directional cone abilities (Energy Pulse, Zombie Swipe)
   // light up red; a thrown snowball or the Flame Blaster shows ready/grey only, never a false target.
   //
-  // Over-the-shoulder aiming (Phase 3.21.7): the camera sits beside the character, so the crosshair ray
-  // and the character's forward are parallel but apart. The facing for an attack is solved by
-  // combat/aim.ts — toward the foe under the crosshair, else toward a far point on the ray — and the
-  // crosshair then tests the real cone from that facing, so what it shows is what the server will rule.
-  // The weapon's reach (`primaryAim`) is read, never assumed, so another weapon only supplies its own.
+  // Aiming (Phase 3.21.7): the camera is centred behind the character, so an attack points where the crosshair does (combat/aim.ts keeps
+  // that geometry weapon-agnostic) and the crosshair then tests the real cone, range, rise and walls from that facing, so what it shows
+  // is what the server will rule. The weapon's reach (`primaryAim`) is read, never assumed, so another weapon only supplies its own.
   let crosshairTargetAt = 0;
   let crosshairTargeted = false;
   const aimRay: AimRay = { ox: 0, oz: 0, dx: 0, dz: 1 };
@@ -1598,26 +1596,11 @@ async function start(): Promise<void> {
     }
     return true;
   };
-  /** Facing toward where the crosshair points, far away (projectiles, blasts, teleports: no target snap). */
-  const farAimYaw = (): number => {
+  /** The facing of an attack, throw or teleport: exactly where the crosshair points (the camera is centred behind us, so its yaw). No snapping toward foes. */
+  const aimYawNow = (): number => {
     if (!town) return wrapAngle(follow.yaw + Math.PI);
     follow.aimRay(aimRay);
-    return solveAim(aimRay, state.position.x, state.position.z, null, null).yaw;
-  };
-  /**
-   * Facing for an attack now: toward the foe under the crosshair that the primary can reach (so a close
-   * zombie on the crosshair is faced squarely despite the shoulder offset), otherwise the far point. A foe
-   * hidden by a wall is faced too (range and rise only): the wall-stop is then measured along the real line to
-   * it, so the pulse is clipped there instead of reaching round the obstacle; the crosshair stays white for it.
-   */
-  const attackAimYaw = (now: number): number => {
-    if (!town) return wrapAngle(follow.yaw + Math.PI);
-    follow.aimRay(aimRay);
-    const p = state.position;
-    const snowy = !net.survival && snowNow() > 0;
-    if (net.abilityLeft(3) > 0 || snowy) return solveAim(aimRay, p.x, p.z, null, null).yaw; // blast or throw: where the crosshair points
-    const { def, range } = primaryAim();
-    return solveAim(aimRay, p.x, p.z, (visit) => eachFoe(now, visit), (x, y, z) => canStrike(def, range, 0, 0, false, false, x, y, z)).yaw;
+    return solveAim(aimRay, state.position.x, state.position.z);
   };
   /** A foe inside the primary's real hit area (cone, range, rise, no wall) when facing `yaw`. */
   const aimHasTarget = (now: number, yaw: number): boolean => {
@@ -1639,7 +1622,7 @@ async function start(): Promise<void> {
     const cdLeft = snowy ? throwReadyAt - now : Math.max(0, controller.tuning.swingCooldown - state.swingTime);
     if (cdLeft > 0.08) { crosshair.set('cooldown'); return; }
     if (blaster || snowy) { crosshair.set('ready'); return; } // directional-cone target test is for the primary ability only
-    if (now - crosshairTargetAt >= 0.05) { crosshairTargetAt = now; crosshairTargeted = aimHasTarget(now, attackAimYaw(now)); } // ~20 Hz
+    if (now - crosshairTargetAt >= 0.05) { crosshairTargetAt = now; crosshairTargeted = aimHasTarget(now, aimYawNow()); } // ~20 Hz
     crosshair.set(crosshairTargeted ? 'target' : 'ready');
   };
 
@@ -1695,8 +1678,8 @@ async function start(): Promise<void> {
     controller.tuning.sprintSpeed = character.sprintSpeedRef = DEFAULT_TUNING.sprintSpeed * moveK;
     controller.jumpHeight = abilityLeft[1] > 0 ? POWERUPS.jump.jumpHeight : 0;
 
-    follow.shoulderScale = playing ? 1 : 0; // over-the-shoulder in play, centred orbit on the welcome screen
-    if (controller.aiming) controller.aimYaw = attackAimYaw(now); // keep facing the crosshair through the strike
+    follow.framingScale = playing ? 1 : 0; // the lifted framing in play, the plain orbit on the welcome screen
+    if (controller.aiming) controller.aimYaw = aimYawNow(); // keep facing the crosshair through the strike
     controller.update(dt, input.moveIntent(), follow.yaw); // keys and the touch joystick
     net.update();
     // Touching a collectible asks the server for it (it decides; the effect plays on its answer).
@@ -2110,7 +2093,7 @@ async function start(): Promise<void> {
     /** Tests (Phase 3.21.7): the aim as solved now: the facing, the camera's own facing, whether a foe is in the primary's real hit area, the aim ray. */
     aim: () => {
       const now = performance.now() / 1000;
-      const yaw = attackAimYaw(now);
+      const yaw = aimYawNow();
       follow.aimRay(aimRay);
       return { yaw, cameraYaw: wrapAngle(follow.yaw + Math.PI), target: aimHasTarget(now, yaw), ray: { ...aimRay }, reach: primaryAim().range, character: state.yaw };
     },
