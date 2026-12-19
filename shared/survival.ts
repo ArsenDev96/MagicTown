@@ -75,11 +75,11 @@ export const SURVIVAL = {
   /** A milestone banner after every this many waves cleared (5, 10, 15, …). */
   milestoneEvery: 5,
   /**
-   * Boss waves (Phase 3.19.9): every `every`th wave (10, 20, 30, …) brings the Zombie King, with `escortShare` of the zombies the
-   * wave would otherwise have (at least `minEscorts`; their kinds and endless strength as usual). Waves 1–9 are untouched.
+   * Boss waves (Phase 3.19.9): every `every`th wave (5, 10, 15, …) brings the Zombie King, with `escortShare` of the zombies the
+   * wave would otherwise have (at least `minEscorts`; their kinds and endless strength as usual). Waves 1–4 are untouched.
    */
   boss: {
-    every: 10,
+    every: 5,
     escortShare: 0.4,
     minEscorts: 4,
     /**
@@ -87,7 +87,7 @@ export const SURVIVAL = {
      * top); `damage` one landed swipe; `reach` his swipe's reach (centre to centre, m; a zombie's is 1.35); `hitRadius` how much
      * farther the players' attacks reach him (his big body, m); `introMs` he rises and stands still this long after appearing.
      */
-    king: { health: 1000, speed: 3.0, damage: 35, attackCooldownMs: 2200, scale: 2, reach: 2.3, hitRadius: 0.75, introMs: 1800 },
+    king: { health: 600, speed: 3.0, damage: 25, attackCooldownMs: 2200, scale: 2, reach: 2.3, hitRadius: 0.75, introMs: 1800 },
     /**
      * Each later King (the nth: n - 1 steps) is stronger: health, damage (swipe and slam) and speed × (1 + perAppearance × steps),
      * never above the max…Factor. Each player beyond the first adds `healthPerExtraPlayer` of his health, at most ×`maxPlayerFactor`.
@@ -108,7 +108,7 @@ export const SURVIVAL = {
      * m up: a jump clears it) and not shielded takes `damage` (less Resistance). He stands for `recoverMs` more, then hunts again.
      * The first slam is ready `firstMs` after he appears, the next `cooldownMs` after the last one landed.
      */
-    slam: { firstMs: 6000, cooldownMs: 9000, windupMs: 1800, recoverMs: 700, radius: 6, damage: 30, triggerRange: 7, jumpClear: 0.6 },
+    slam: { firstMs: 6000, cooldownMs: 9000, windupMs: 1800, recoverMs: 700, radius: 6, damage: 25, triggerRange: 7, jumpClear: 0.6 },
     /**
      * Zombie Summon: every `cooldownMs` (the first `firstMs` after he appears) up to `count` Normal zombies of the wave rise
      * `minDistance`–`maxDistance` m from him and at least `clearOfPlayers` m from every player; never more than `maxAlive` of his

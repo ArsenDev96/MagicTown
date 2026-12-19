@@ -2236,6 +2236,9 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   text-align: center;
   pointer-events: none;
   white-space: nowrap;
+  /* Phase 3.21.3: a lighter, more translucent panel so more of the gameplay shows through (less obstruction of the action).
+     No backdrop blur on purpose — see --panel: the blur cost ~6% FPS on a weak GPU, and Survival is the most crowded mode. */
+  background: rgba(255, 255, 255, 0.72);
 }
 .sv-wave { font: 800 15px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.03em; color: #3b2d63; }
 .sv-stats { display: flex; justify-content: center; gap: 14px; margin-top: 3px; font-size: 14px; }
@@ -2293,7 +2296,8 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   gap: 8px;
   padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86);
+  /* Phase 3.21.3: a touch more translucent, matching the wave panel, so it obstructs the action less (no blur — see --panel). */
+  background: rgba(255, 255, 255, 0.76);
   box-shadow: 0 2px 10px rgba(30, 14, 60, 0.25);
   color: #3b2d63;
   font-weight: 800;

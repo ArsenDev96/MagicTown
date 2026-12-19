@@ -1,8 +1,8 @@
 // Phase 3.19.9 regression: boss waves (the Zombie King). Three parts:
-//   1. rules: the configuration, which waves are boss waves (10, 20, 30, …; 1–9 untouched), the smaller horde, the King's numbers
+//   1. rules: the configuration, which waves are boss waves (5, 10, 15, …; 1–4 untouched), the smaller horde, the King's numbers
 //      for each appearance and for 1–64 players (bounded at any input), the tuning's overrides, the boss bar's texts and the
 //      personal best for Kings defeated;
-//   2. headless (no server; the real director and bots on a fake clock): the King first in wave 10 with his own numbers, his rise,
+//   2. headless (no server; the real director and bots on a fake clock): the King first in wave 5 with his own numbers, his rise,
 //      his Ground Slam (warning, wind-up standing still, landing on the ground but not on a jumper or someone who left the ring,
 //      cooldown), a solo pause freezing every ability timer, his Zombie Summon (near him, away from the players, within the
 //      limits and never above 24 in play), Rage Mode, his defeat (the wave waits for the rest), later and huge appearances, the
@@ -57,16 +57,16 @@ const finite = (...v) => v.every((x) => typeof x === 'number' && Number.isFinite
 // --- 1. Rules --------------------------------------------------------------------------------------------------------------
 function rules() {
   head('rules: configuration');
-  check('a boss every 10 waves; the King: 1000 HP, 3.0 m/s, scale 2', B.every === 10 && B.king.health === 1000 && B.king.speed === 3 && B.king.scale === 2 && BOSS_NAMES.king === 'Zombie King');
-  check('Ground Slam: 6 m ring, 1.8 s warning, 30 damage, 9 s cooldown, cleared by a jump (feet above 0.6 m)', B.slam.radius === 6 && B.slam.windupMs === 1800 && B.slam.damage === 30 && B.slam.cooldownMs === 9000 && B.slam.jumpClear === 0.6);
+  check('a boss every 5 waves; the King: 600 HP, 3.0 m/s, scale 2', B.every === 5 && B.king.health === 600 && B.king.speed === 3 && B.king.scale === 2 && BOSS_NAMES.king === 'Zombie King');
+  check('Ground Slam: 6 m ring, 1.8 s warning, 25 damage, 9 s cooldown, cleared by a jump (feet above 0.6 m)', B.slam.radius === 6 && B.slam.windupMs === 1800 && B.slam.damage === 25 && B.slam.cooldownMs === 9000 && B.slam.jumpClear === 0.6);
   check('Zombie Summon: 3 Normal zombies every 15 s, at most 6 of his at once and 24 in all; Rage below 30%: ×1.3 speed, ×0.7 cooldowns', B.summon.count === 3 && B.summon.cooldownMs === 15000 && B.summon.maxAlive === 6 && B.summon.maxPerBoss === 24 && B.rage.threshold === 0.3 && B.rage.speedFactor === 1.3 && B.rage.cooldownFactor === 0.7);
   check('the population limit is unchanged: 24 in play', SURVIVAL.maxActive === 24);
   check('the boss is kind 3 on the wire (after Normal, Runner, Tank), never mistaken for a zombie type', BOSS_WIRE === ZOMBIE_KINDS.length && bossAt(3) === 'king' && bossAt(2) === null && bossAt(undefined) === null && bossAt(9) === null);
 
   head('rules: which waves');
-  check('boss waves 10, 20, 30, 100, 1000; never 1–9, 11–19, 0, negatives or NaN', [10, 20, 30, 100, 1000].every((w) => isBossWave(w)) && ![...Array(9).keys()].map((i) => i + 1).concat([11, 15, 19, 21, 0, -10, NaN, Infinity, 9.9]).some((w) => isBossWave(w)));
-  check('appearances: wave 10 → 1st King, 20 → 2nd, 30 → 3rd; any other wave → 0', bossAppearance(10) === 1 && bossAppearance(20) === 2 && bossAppearance(30) === 3 && bossAppearance(15) === 0 && bossAppearance(9) === 0);
-  check('waves 1–9 unchanged (sizes as Phase 3.19.8: 6, 9, 12, 15, 18, 21, 24, 27, 30)', [1, 2, 3, 4, 5, 6, 7, 8, 9].map((w) => zombiesForWave(w, 1)).join() === '6,9,12,15,18,21,24,27,30');
+  check('boss waves 5, 10, 15, 100, 1000; never 1–4, 6–9, 11–14, 0, negatives or NaN', [5, 10, 15, 100, 1000].every((w) => isBossWave(w)) && ![1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 0, -10, NaN, Infinity, 9.9].some((w) => isBossWave(w)));
+  check('appearances: wave 5 → 1st King, 10 → 2nd, 15 → 3rd; any other wave → 0', bossAppearance(5) === 1 && bossAppearance(10) === 2 && bossAppearance(15) === 3 && bossAppearance(12) === 0 && bossAppearance(4) === 0);
+  check('wave sizes before escorts (6, 9, 12, 15, 18, 21, 24, 27, 30)', [1, 2, 3, 4, 5, 6, 7, 8, 9].map((w) => zombiesForWave(w, 1)).join() === '6,9,12,15,18,21,24,27,30');
   const esc = [[10, 1], [10, 2], [10, 4], [20, 1], [30, 4], [1000, 16]].map(([w, p]) => bossEscorts(w, p));
   check('a smaller horde: 40% of the wave (wave 10 alone: 13 of 33; two players 20; four 32; wave 20 alone 19), at most 79', esc.join() === '13,20,32,25,32,32', esc.join());
   check('…at least 4 even for a tiny wave, and at most room for the boss under the wave cap', bossEscorts(10, 1, withTuning({ soloZombies: [1], waveMix: [[1, 0, 0]], endless: { zombiesPerWave: 0 } })) === 4
@@ -75,19 +75,19 @@ function rules() {
 
   head('rules: the King\'s numbers');
   const k1 = bossStats(1), k2 = bossStats(2), k3 = bossStats(3);
-  check('1st King: 1000 HP, swipe 35, slam 30, 3.0 m/s', k1.health === 1000 && k1.damage === 35 && k1.slamDamage === 30 && near(k1.speed, 3), JSON.stringify(k1));
-  check('2nd: 1250 HP, swipe 39, slam 33, 3.09 m/s; 3rd: 1500, 42, 36, 3.18', k2.health === 1250 && k2.damage === 39 && k2.slamDamage === 33 && near(k2.speed, 3.09) && k3.health === 1500 && k3.damage === 42 && k3.slamDamage === 36 && near(k3.speed, 3.18), JSON.stringify([k2, k3]));
+  check('1st King: 600 HP, swipe 25, slam 25, 3.0 m/s', k1.health === 600 && k1.damage === 25 && k1.slamDamage === 25 && near(k1.speed, 3), JSON.stringify(k1));
+  check('2nd: 750 HP, swipe 28, slam 28, 3.09 m/s; 3rd: 900, 30, 30, 3.18', k2.health === 750 && k2.damage === 28 && k2.slamDamage === 28 && near(k2.speed, 3.09) && k3.health === 900 && k3.damage === 30 && k3.slamDamage === 30 && near(k3.speed, 3.18), JSON.stringify([k2, k3]));
   const kMax = bossStats(1e6);
-  check('capped for any later King: ×3 health (3000), ×2 damage (70 / 60), ×1.15 speed (3.45)', kMax.health === 3000 && kMax.damage === 70 && kMax.slamDamage === 60 && near(kMax.speed, 3.45), JSON.stringify(kMax));
+  check('capped for any later King: ×3 health (1800), ×2 damage (50 / 50), ×1.15 speed (3.45)', kMax.health === 1800 && kMax.damage === 50 && kMax.slamDamage === 50 && near(kMax.speed, 3.45), JSON.stringify(kMax));
   const crowd = [1, 2, 3, 4, 16, 64].map((p) => bossStats(1, p).health);
-  check('multiplayer: +35% health per extra player, at most ×2 (1000, 1350, 1700, 2000, 2000, 2000)', crowd.join() === '1000,1350,1700,2000,2000,2000', crowd.join());
+  check('multiplayer: +35% health per extra player, at most ×2 (600, 810, 1020, 1200, 1200, 1200)', crowd.join() === '600,810,1020,1200,1200,1200', crowd.join());
   const weird = [0, -5, NaN, Infinity, 2 ** 53, 1.5];
-  check('any appearance or player count gives finite, bounded numbers', weird.every((a) => weird.every((p) => { const s = bossStats(a, p); return finite(s.health, s.damage, s.slamDamage, s.speed) && s.health >= 1000 && s.health <= 6000 && s.speed <= 3.45 + 1e-9 && s.damage <= 70; })));
+  check('any appearance or player count gives finite, bounded numbers', weird.every((a) => weird.every((p) => { const s = bossStats(a, p); return finite(s.health, s.damage, s.slamDamage, s.speed) && s.health >= 600 && s.health <= 3600 && s.speed <= 3.45 + 1e-9 && s.damage <= 50; })));
   const bad = withTuning({ boss: { scaling: { healthPerAppearance: -1, maxHealthFactor: NaN, maxPlayerFactor: -3 }, king: { health: -50 } } });
   const sb = bossStats(5, 4, bad);
   check('a broken boss tuning never gives a weaker-than-1 HP or non-finite King', finite(sb.health, sb.damage, sb.speed) && sb.health >= 1, JSON.stringify(sb));
   const t = withTuning({ boss: { every: 2, slam: { cooldownMs: 3000 } } });
-  check('overrides merge per group and field (the rest keeps its value)', t.boss.every === 2 && t.boss.slam.cooldownMs === 3000 && t.boss.slam.radius === 6 && t.boss.king.health === 1000 && SURVIVAL.boss.every === 10 && SURVIVAL.boss.slam.cooldownMs === 9000);
+  check('overrides merge per group and field (the rest keeps its value)', t.boss.every === 2 && t.boss.slam.cooldownMs === 3000 && t.boss.slam.radius === 6 && t.boss.king.health === 600 && SURVIVAL.boss.every === 5 && SURVIVAL.boss.slam.cooldownMs === 9000);
 
   head('rules: the boss bar and the bests');
   check('later Kings are numbered: II, III, IV, X, XX (the bar\'s name)', ['II', 'III', 'IV', 'X', 'XX'].join() === [2, 3, 4, 10, 20].map(roman).join() && roman(0) === '0');
@@ -152,27 +152,27 @@ const defeat = (m, d, id) => { m.damage(id, 1e9); m.deactivate(id); d.zombieDefe
 function headless() {
   fakeClock();
   try {
-    head('headless: wave 10 brings the King');
+    head('headless: wave 5 brings the King');
     const a = arena(1, {}, 7);
     const { m, d, ps, slams, sent } = a;
     d.start(); // its timer never fires: everything here runs synchronously on the fake clock (it is there for the pause)
     m.start();
-    for (let w = 1; w <= 9; w++) {
+    for (let w = 1; w <= 4; w++) {
       if (w > 1) d.beginWave(w);
       if (d.state().boss || d.order.includes('king')) check(`wave ${w} has no boss`, false);
       for (let guard = 0; guard < 100 && d.phase === 'wave'; guard++) for (const b of m.describe()) if (b.state !== BotState.Inactive) defeat(m, d, b.id);
     }
-    check('waves 1–9: no boss, sizes as before', d.cleared === 9 && d.stats.defeated === [1, 2, 3, 4, 5, 6, 7, 8, 9].reduce((s, w) => s + zombiesForWave(w, 1), 0));
+    check('waves 1–4: no boss, sizes as before', d.cleared === 4 && d.stats.defeated === [1, 2, 3, 4].reduce((s, w) => s + zombiesForWave(w, 1), 0));
     sent.length = 0;
     const t0 = clock;
-    d.beginWave(10);
+    d.beginWave(5);
     const st = d.state();
     const k = bossBot(m);
-    check('the King comes first, then 13 others (6 Normal, 4 Runners, 3 Tanks): 14 to defeat, all 14 in play at once', d.order[0] === 'king' && st.goal === 14 && st.mix.join() === '6,4,3' && m.active === 14, JSON.stringify({ goal: st.goal, mix: st.mix, active: m.active }));
-    check('the King on the bots: kind 3, 1000 HP, scale 2, reach 2.3 m, 3.0 m/s, swipe 35 every 2.2 s', !!k && k.maxHp === 1000 && k.hp === 1000 && k.scale === 2 && k.reach === 2.3 && near(k.pursue, 3) && k.damage === 35 && k.cooldownMs === 2200, JSON.stringify(k && { hp: k.maxHp, s: k.scale, r: k.reach, v: k.pursue, d: k.damage, c: k.cooldownMs }));
+    check('the King comes first, then 7 others (3 Normal, 2 Runners, 2 Tanks): 8 to defeat, all 8 in play at once', d.order[0] === 'king' && st.goal === 8 && st.mix.join() === '3,2,2' && m.active === 8, JSON.stringify({ goal: st.goal, mix: st.mix, active: m.active }));
+    check('the King on the bots: kind 3, 600 HP, scale 2, reach 2.3 m, 3.0 m/s, swipe 25 every 2.2 s', !!k && k.maxHp === 600 && k.hp === 600 && k.scale === 2 && k.reach === 2.3 && near(k.pursue, 3) && k.damage === 25 && k.cooldownMs === 2200, JSON.stringify(k && { hp: k.maxHp, s: k.scale, r: k.reach, v: k.pursue, d: k.damage, c: k.cooldownMs }));
     check('he appears with room round him (≥ 1.5 m from walls) and at least 24 m from the player', !!k && room(k.x, k.z) >= 3 && Math.hypot(k.x - ps[0].x, k.z - ps[0].z) >= 24, `room ${k && room(k.x, k.z)}`);
     const b0 = st.boss;
-    check('the state names him: id, King, 1st appearance, 1000/1000, slam in 6 s, summon in 9 s, 0/6 minions', !!b0 && b0.id === k.id && b0.kind === 'king' && b0.appearance === 1 && b0.hp === 1000 && b0.max === 1000 && b0.slamIn === 6000 && b0.summonIn === 9000 && b0.minions === 0 && b0.maxMinions === 6 && b0.slams === 0 && !b0.rage && !b0.slam, JSON.stringify(b0));
+    check('the state names him: id, King, 1st appearance, 600/600, slam in 6 s, summon in 9 s, 0/6 minions', !!b0 && b0.id === k.id && b0.kind === 'king' && b0.appearance === 1 && b0.hp === 600 && b0.max === 600 && b0.slamIn === 6000 && b0.summonIn === 9000 && b0.minions === 0 && b0.maxMinions === 6 && b0.slams === 0 && !b0.rage && !b0.slam, JSON.stringify(b0));
     check('the state stays small with him in it', JSON.stringify(st).length < 400, String(JSON.stringify(st).length));
 
     head('headless: his rise and his Ground Slam');
@@ -201,7 +201,7 @@ function headless() {
     ticks(m, 1700, () => held.push(bossBot(m)));
     check('he stands still through the wind-up (no step, no swipe)', held.every((b) => b.speed === 0 && near(b.x, marked.bot.x, 1e-6) && b.held) && slams.length === 0);
     ticks(m, 200);
-    check('it lands after 1.8 s: 30 damage in a 6 m ring at his feet; the player inside, on the ground, is hit', slams.length === 1 && slams[0].damage === 30 && slams[0].r === 6 && slams[0].hits === 1 && near(slams[0].x, sx, 0.006) && slams[0].at - marked.at >= 1800 && slams[0].at - marked.at <= 1900, JSON.stringify({ ...slams[0], after: slams[0]?.at - marked?.at }));
+    check('it lands after 1.8 s: 25 damage in a 6 m ring at his feet; the player inside, on the ground, is hit', slams.length === 1 && slams[0].damage === 25 && slams[0].r === 6 && slams[0].hits === 1 && near(slams[0].x, sx, 0.006) && slams[0].at - marked.at >= 1800 && slams[0].at - marked.at <= 1900, JSON.stringify({ ...slams[0], after: slams[0]?.at - marked?.at }));
     check('the state counts it (1 slam), the warning is gone, the next is 9 s away', d.state().boss.slams === 1 && !d.state().boss.slam && d.state().boss.slamIn > 8500);
     ticks(m, 800);
     check('he stands 0.7 s more, then hunts again', !bossBot(m).held);
@@ -253,14 +253,14 @@ function headless() {
     const summonState = [...sent].reverse().find((s) => s.boss?.summons >= 1)?.boss;
     check('he has summoned by now (first 9 s after appearing, then every 15 s)', !!summonState, JSON.stringify(d.state().boss));
     const fb = d.boss;
-    check('each summon: 3 Normal zombies, counted in the wave (its goal grows by them)', fb.stats.summons >= 1 && fb.stats.summoned === fb.stats.summons * 3 && d.state().goal === 14 + fb.stats.summoned && d.state().mix[0] === 6 + fb.stats.summoned, JSON.stringify({ stats: fb.stats, goal: d.state().goal, mix: d.state().mix }));
+    check('each summon: 3 Normal zombies, counted in the wave (its goal grows by them)', fb.stats.summons >= 1 && fb.stats.summoned === fb.stats.summons * 3 && d.state().goal === 8 + fb.stats.summoned && d.state().mix[0] === 3 + fb.stats.summoned, JSON.stringify({ stats: fb.stats, goal: d.state().goal, mix: d.state().mix }));
     d.dispose(); m.dispose();
 
     // Summons near him, away from the players, within every limit: four players (a full 24 in play) and one player.
     for (const players of [1, 4]) {
       const A = arena(players, {}, 11 + players);
       A.d.start(); A.d.stop();
-      A.d.beginWave(10);
+      A.d.beginWave(10); // a crowded later boss wave (escorts fill the board), to stress the 24-in-play cap against his summons
       const king = bossBot(A.m);
       let maxActive = 0, maxMinions = 0, placedOk = true;
       let arrivals = 0; // pooled slots come back under the same ids, so they are counted, not collected
@@ -319,20 +319,20 @@ function headless() {
     {
       const A = arena(1, {}, 23);
       A.d.start(); A.d.stop();
-      A.d.beginWave(10);
+      A.d.beginWave(5);
       const kid = bossBot(A.m).id;
       ticks(A.m, 2000);
       const before = A.d.state().boss;
-      A.m.damage(kid, 699);
+      A.m.damage(kid, 419);
       ticks(A.m, 100);
-      check('above 30% (301/1000): no rage', !A.d.state().boss.rage);
+      check('above 30% (181/600): no rage', !A.d.state().boss.rage);
       A.m.damage(kid, 2);
       ticks(A.m, 100);
       const kb = bossBot(A.m), st2 = A.d.state().boss;
       check('below 30%: Rage Mode at once (the state says so)', st2.rage === 1 && A.sent.some((s) => s.boss?.rage === 1));
       check('…faster (3.0 → 3.9 m/s) with a quicker swipe (2.2 → 1.54 s)', near(kb.pursue, 3.9) && kb.cooldownMs === 1540, JSON.stringify({ v: kb.pursue, c: kb.cooldownMs }));
       check('…and the slam and summon timers left shrink to 70%', st2.slamIn <= before.slamIn * 0.7 && st2.summonIn <= before.summonIn * 0.7, JSON.stringify([before.slamIn, before.summonIn, st2.slamIn, st2.summonIn]));
-      A.m.damage(kid, 200);
+      A.m.damage(kid, 100);
       ticks(A.m, 300);
       check('it happens once (no second boost)', near(bossBot(A.m).pursue, 3.9));
       A.d.dispose(); A.m.dispose();
@@ -343,7 +343,7 @@ function headless() {
       const A = arena(4, {}, 31);
       A.d.start(); A.d.stop();
       const seen = [];
-      for (const w of [20, 30, 1e6, 2 ** 31 * 10, 9007199254740990]) {
+      for (const w of [10, 15, 1e6, 2 ** 31 * 10, 9007199254740990]) {
         A.d.beginWave(w);
         const k = bossBot(A.m), st = A.d.state();
         const s = bossStats(bossAppearance(w), 4);
@@ -351,7 +351,7 @@ function headless() {
         else seen.push(`${w}: #${st.boss.appearance} ${k.maxHp} HP/${k.damage}/${k.pursue.toFixed(2)} + ${st.goal - 1}`);
       }
       info(seen.join(' | '));
-      check('four players: 2nd King 2500 HP (1250 × 2), 3rd 3000; huge waves: capped (6000 HP, 70, 3.45 m/s), 32 escorts, ≤ 24 in play', !seen.some((s) => s.startsWith('bad')) && seen[0].includes('2500 HP/39') && seen[1].includes('3000 HP/42') && seen[2].includes('6000 HP/70/3.45'), seen.join(' | '));
+      check('four players: 2nd King 1500 HP (750 × 2), 3rd 1800; huge waves: capped (3600 HP, 50, 3.45 m/s), ≤ 24 in play', !seen.some((s) => s.startsWith('bad')) && seen[0].includes('1500 HP/28') && seen[1].includes('1800 HP/30') && seen[2].includes('3600 HP/50/3.45'), seen.join(' | '));
       // A slam winding up when he falls never lands.
       A.d.beginWave(40);
       const kid = bossBot(A.m).id;

@@ -216,7 +216,7 @@ function directorRuns() {
     for (let wave = 1; wave <= 60; wave++) {
       if (wave > 1) { spawned.length = 0; d.beginWave(wave); } // wave 1 came with start()
       const st = d.state();
-      // Phase 3.19.9: every 10th wave is a boss wave (the King and fewer zombies: tools/tests/boss.mjs checks it in full).
+      // Phase 3.19.9: every 5th wave is a boss wave (the King and fewer zombies: tools/tests/boss.mjs checks it in full).
       const boss = isBossWave(wave);
       const goal = boss ? bossEscorts(wave, players) + 1 : zombiesForWave(wave, players);
       if (st.goal !== goal || goal > SURVIVAL.maxWaveZombies || boss !== !!st.boss) sizes = false;
@@ -458,7 +458,7 @@ async function longRun() {
     if (!(await inWave(A, w))) { check(`wave ${w} begins`, false, JSON.stringify(A.st)); break; }
     const st = A.st;
     const p = wavePower(w, T);
-    // Waves 10 and 20 are boss waves (Phase 3.19.9): the King and fewer escorts.
+    // Boss waves (Phase 3.19.9): every 5th wave (5, 10, 15, 20, 25) brings the King and fewer escorts.
     const bossWave = isBossWave(w, T);
     if (st.goal !== (bossWave ? bossEscorts(w, 1, T) + 1 : zombiesForWave(w, 1, T)) || bossWave !== !!st.boss) sizes = false;
     const kingId = st.boss?.id;
@@ -514,7 +514,8 @@ async function longRun() {
     }
   }
   info(`cards per offer: ${cardCounts.join('')}`);
-  check('every wave has its size: 1 zombie in waves 1–2, then +0.5 a wave (2, 2, 3, 3, 4 … 12 in wave 24); waves 10 and 20: the King and fewer', sizes && bossesMet === 2, `${bossesMet} boss waves`);
+  const expectedBosses = Array.from({ length: lastWave }, (_, i) => isBossWave(i + 1, T)).filter(Boolean).length; // every 5th wave (5, 10, 15, 20, 25)
+  check('every wave has its size: 1 zombie in waves 1–2, then +0.5 a wave (2, 2, 3, 3, 4 … 12 in wave 24); every 5th wave: the King and fewer', sizes && bossesMet === expectedBosses, `${bossesMet} boss waves (expected ${expectedBosses})`);
   check('the state names the strength factors from wave 3 (the test\'s endless start) on, capped at ×2 / ×3 / ×1.1', powers);
   check('each wave\'s zombies have its health: 10, then 15 in wave 3, then 20 (the cap) — measured from the hits (the King aside)', hpOk);
   check('wave 8: the zombies left count those still queued (4 left, at most 2 in play)', queuedOk);
