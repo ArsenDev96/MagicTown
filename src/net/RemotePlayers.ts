@@ -473,6 +473,22 @@ export class RemotePlayers {
     }
   }
 
+  /**
+   * Visits every remote player the local player could tag right now (Phase 3.21.6, for the aiming
+   * crosshair): in play, not protected, not shielded, and an opponent — everyone in Free-for-All (no
+   * team), only the other team in a team mode. Feet positions as displayed. Same team rule as the
+   * labels' ally/foe and the server's canTag.
+   */
+  forEachFoe(now: number, visit: (t: { id: number; x: number; y: number; z: number }) => void): void {
+    const t = this.target;
+    for (const r of this.players.values()) {
+      if (r.down || r.protectUntil > now || r.abilityUntil[2] > now) continue;
+      if (this.myTeam !== null && (r.team === null || r.team === this.myTeam)) continue; // team mate (or teamless) in a team mode
+      t.id = r.id; t.x = r.state.position.x; t.y = r.state.position.y; t.z = r.state.position.z;
+      visit(t);
+    }
+  }
+
   private readonly target = { id: 0, x: 0, y: 0, z: 0 };
 
   /** A remote player got a power-up ability (index in ABILITY_KINDS) until `until` (local s). */

@@ -24,13 +24,15 @@ const STICK_ZONE = 0.42;
 /** A touch on the camera side shorter than this (ms) that moved less than TAP_SLOP (px) is a tap on the world. */
 const TAP_MS = 260;
 const TAP_SLOP = 10;
+/** A finger on the attack button must drag this far (px) before it starts turning the camera, so a tap to fire never drifts the aim. */
+const AIM_SLOP = 10;
 /** The stick's base follows a finger that drags this far past the rim (×radius), so reversing is quick. */
 const FOLLOW = 1.35;
 
 type Role =
   | { kind: 'stick'; ox: number; oy: number; x: number; y: number }
   | { kind: 'look'; x: number; y: number; sx: number; sy: number; at: number; travel: number }
-  | { kind: 'aim'; x: number; y: number };
+  | { kind: 'aim'; x: number; y: number; travel: number; armed: boolean };
 
 const ICONS: Record<'jump' | 'sprint' | 'pause' | 'scoreboard' | 'interact', string> = {
   jump: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 11h4.5v6h6v-6h4.5z" fill="currentColor"/><path d="M7 21h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
@@ -156,8 +158,9 @@ export class TouchControls {
         e.preventDefault();
         e.stopPropagation();
         if (!this.active) return;
-        // The primary button also aims: dragging it turns the camera (fire and aim with one thumb).
-        if (action === 'primary') this.roles.set(e.pointerId, { kind: 'aim', x: e.clientX, y: e.clientY });
+        // The primary button also aims: dragging it turns the camera (fire and aim with one thumb). A
+        // short slop before it arms keeps a tap-to-fire from nudging the camera (Phase 3.21.6).
+        if (action === 'primary') this.roles.set(e.pointerId, { kind: 'aim', x: e.clientX, y: e.clientY, travel: 0, armed: false });
         this.press(action);
       });
       b.addEventListener('click', (e) => e.preventDefault());
@@ -270,10 +273,16 @@ export class TouchControls {
     r.x = e.clientX;
     r.y = e.clientY;
     if (r.kind === 'stick') this.updateStick(e.pointerId);
-    else {
+    else if (r.kind === 'aim') {
+      // Discard the first few pixels so firing doesn't jog the camera; past the slop, drag aims freely.
+      r.travel += Math.abs(dx) + Math.abs(dy);
+      if (!r.armed) { if (r.travel < AIM_SLOP) return; r.armed = true; }
       this.lookDx += dx;
       this.lookDy += dy;
-      if (r.kind === 'look') r.travel += Math.abs(dx) + Math.abs(dy);
+    } else {
+      this.lookDx += dx;
+      this.lookDy += dy;
+      r.travel += Math.abs(dx) + Math.abs(dy);
     }
   }
 

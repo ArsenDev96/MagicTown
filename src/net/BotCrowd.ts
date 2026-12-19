@@ -155,6 +155,17 @@ export class BotCrowd {
     return b ? b.state.position : null;
   }
 
+  /**
+   * Visits every zombie in play now (Phase 3.21.6, for the aiming crosshair in Survival): feet
+   * positions as displayed. Defeated and dying ones are already out of this set.
+   */
+  forEachTarget(visit: (x: number, y: number, z: number) => void): void {
+    for (const bot of this.bots.values()) {
+      const p = bot.state.position;
+      visit(p.x, p.y, p.z);
+    }
+  }
+
   private release(bot: Bot): void {
     this.scene.remove(bot.character.object);
     bot.character.object.visible = false;

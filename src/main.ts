@@ -5,7 +5,7 @@ import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/P
 import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
 import { applyPreset, DEFAULT_LOOKS, PRESETS, sanitizeLook, type Look, type SpeciesId } from '../shared/cosmetics.ts';
-import { moveSpeedFactor, primaryRange, PRIMARIES, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } from '../shared/abilities.ts';
+import { moveSpeedFactor, primaryRange, PRIMARIES, PULSE_WALL_SLACK, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } from '../shared/abilities.ts';
 import type { UsedMessage } from '../shared/protocol';
 import { DEFAULT_TUNING, PlayerController } from './character/PlayerController';
 import { createPlayerState, NO_SWING, serializePlayerState } from './character/PlayerState';
@@ -53,6 +53,7 @@ import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
 import { MODES, type TeamId } from '../shared/modes.ts';
 import { Hud, isolate } from './ui/Hud';
+import { Crosshair } from './ui/Crosshair';
 import { Lobby } from './ui/Lobby';
 import { PortraitStudio } from './ui/Portraits';
 import { RoundUi } from './ui/RoundUi';
@@ -113,6 +114,8 @@ async function start(): Promise<void> {
   mark('town-fetch-start');
   const app = document.getElementById('app')!;
   const hud = new Hud();
+  // Aiming crosshair (Phase 3.21.6): driven each frame from the real ability geometry; hidden until a game is on.
+  const crosshair = new Crosshair(app);
   // Phones and tablets (Phase 3.16.2): detected from capabilities, not the user-agent string.
   const device = detectDevice();
   document.documentElement.classList.toggle('handheld', device.handheld);
@@ -686,6 +689,7 @@ async function start(): Promise<void> {
     throwReadyAt = t + SNOWBALLS.throwCooldownMs / 1000;
     const yaw = wrapAngle(aimYaw ?? follow.yaw + Math.PI); // the camera looks along yaw + π
     state.yaw = yaw;
+    controller.faceAim(SNOWBALLS.throwCooldownMs / 1000); // hold the throw's aim so the player can strafe mid-throw (Phase 3.21.6)
     state.throwTime = 0;
     const p = state.position;
     const stop = Math.round(snowballStop(p.x, p.y, p.z, yaw) * 100) / 100;
@@ -783,6 +787,7 @@ async function start(): Promise<void> {
       const p = victim === me ? state.position : remotes.positionOf(victim);
       if (p) stars.play(p.x, p.y, p.z, t);
       audio.knockout(p, victim === me, by === me);
+      if (by === me && victim !== me) crosshair.hit(); // our tag landed: the reticle's hit marker (Phase 3.21.6)
       // Survival (Phase 3.19.3): a player whose health ran out is down until the wave is cleared.
       if (net.survival) {
         hud.feed(victim === me ? 'You are down! Your team must clear the wave.' : `${nameOf(victim)} is down!`, victim === me);
@@ -852,6 +857,7 @@ async function start(): Promise<void> {
       if (boss) bossHud.hit(id, hp, max); // the boss bar follows every hit (Phase 3.19.9)
       const at = bots.hit(id, defeated === 1, t);
       const mine = by === net.you?.id;
+      if (mine) crosshair.hit(); // our attack connected: the reticle's hit marker (Phase 3.21.6)
       if (!at) return;
       if (boss && defeated) speciesFx.bossFall(at.x, at.y, at.z); // his fall: gold and green (the banner comes with the state)
       if (frost === 1) speciesFx.frost(at.x, at.y, at.z); // Frost Touch (Phase 3.19.6): an icy ring where the zombie was slowed
@@ -1160,8 +1166,8 @@ async function start(): Promise<void> {
    * Flame Blaster (Phase 3.6.1): how far the flame gets before a wall, along its axis from the
    * character's centre (at most the range). Sent with the click: the server can't see walls.
    */
-  const flameReach = () => {
-    const f = POWERUPS.flame, p = state.position, yaw = state.yaw;
+  const flameReach = (yaw = state.yaw) => {
+    const f = POWERUPS.flame, p = state.position;
     const x = p.x + Math.cos(yaw) * f.nozzleSide, z = p.z - Math.sin(yaw) * f.nozzleSide;
     return town.collision.raycastSolid(x, p.y + f.nozzleUp, z, Math.sin(yaw), Math.cos(yaw), net.flameRange);
   };
@@ -1374,9 +1380,17 @@ async function start(): Promise<void> {
       const blaster = net.abilityLeft(3) > 0;
       const primary = state.primary;
       const team = teamNow();
+      // Face where the camera aims for the strike (Phase 3.21.6): the primary ability and the Flame
+      // Blaster are both directional, so the character turns to the aim and holds it through the
+      // animation, letting the player strafe or retreat while the cone still points at the target.
+      controller.faceAim(PRIMARIES[primary].durationMs / 1000);
+      // Measure the wall-stop along the aim direction (where the strike will point at impact), not the
+      // character's current facing which has not yet turned, so obstacle blocking stays honest and the
+      // server's cone (from our reported yaw, which eases to the aim before impact) agrees (Phase 3.21.6).
+      const aimYaw = wrapAngle(follow.yaw + Math.PI);
       const pulse = !blaster && primary === 'energy-pulse' && primaryRange(primary, team) !== PRIMARIES[primary].range;
       const mods = net.mods;
-      net.sendSwing(blaster ? flameReach() : pulse ? pulseReach(state.position.x, state.position.y, state.position.z, state.yaw, team, mods) : undefined);
+      net.sendSwing(blaster ? flameReach(aimYaw) : pulse ? pulseReach(state.position.x, state.position.y, state.position.z, aimYaw, team, mods) : undefined);
       audio.swing(blaster, primary);
       if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state, team, mods));
     };
@@ -1540,6 +1554,57 @@ async function start(): Promise<void> {
     welcome.renderPreview(ctx.renderer, dt);
     lobby.renderPreview(ctx.renderer, dt);
   };
+
+  // --- Aiming crosshair (Phase 3.21.6) -----------------------------------------------------------
+  // The reticle's colour comes from the real ability geometry, so it never promises a hit the attack
+  // can't make: grey on cooldown, red when a valid enemy is inside the current primary's hit area
+  // (its cone and effective range — Survival upgrades and the alien's longer reach included — at a
+  // reachable height and not behind a wall), otherwise white. The target test is world-space from the
+  // player, not screen picking, so the third-person camera offset never makes it lie, and a wall
+  // between always hides the target. Only the directional cone abilities (Energy Pulse, Zombie Swipe)
+  // light up red; a thrown snowball or the Flame Blaster shows ready/grey only, never a false target.
+  let crosshairTargetAt = 0;
+  let crosshairTargeted = false;
+  const aimHasTarget = (now: number): boolean => {
+    if (!town) return false;
+    const team = teamNow();
+    const primary = state.primary;
+    const def = PRIMARIES[primary];
+    const range = net.survival ? upgradedRange(primaryRange(primary, team), net.mods) : primaryRange(primary, team);
+    const aimYaw = wrapAngle(follow.yaw + Math.PI);
+    const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
+    const minDot = Math.cos(def.halfAngle);
+    const ox = state.position.x, oy = state.position.y, oz = state.position.z;
+    const hy = oy + PULSE_HEIGHT;
+    let found = false;
+    const consider = (tx: number, ty: number, tz: number): void => {
+      if (found) return;
+      const dx = tx - ox, dz = tz - oz;
+      const d = Math.hypot(dx, dz);
+      if (d > range || Math.abs(ty - oy) > def.maxRise) return;
+      if (d > 0.3) {
+        if ((dx * fx + dz * fz) / d < minDot) return; // outside the cone the attack sweeps
+        if (town.collision.raycastSolid(ox, hy, oz, dx / d, dz / d, d) < d - PULSE_WALL_SLACK) return; // a wall stands between us
+      }
+      found = true;
+    };
+    if (net.survival) bots.forEachTarget((x, y, z) => consider(x, y, z));
+    else remotes.forEachFoe(now, (t) => consider(t.x, t.y, t.z));
+    return found;
+  };
+  const updateCrosshair = (now: number): void => {
+    const show = playing && worldReady && !welcome.visible && !welcome.editing && !roundUi.resultsShown && controller.enabled && (input.touchUi || mouse.locked);
+    crosshair.setVisible(show);
+    if (!show) return;
+    const blaster = abilityLeft[3] > 0;
+    const snowy = !net.survival && snowNow() > 0 && !blaster;
+    const cdLeft = snowy ? throwReadyAt - now : Math.max(0, controller.tuning.swingCooldown - state.swingTime);
+    if (cdLeft > 0.08) { crosshair.set('cooldown'); return; }
+    if (blaster || snowy) { crosshair.set('ready'); return; } // directional-cone target test is for the primary ability only
+    if (now - crosshairTargetAt >= 0.05) { crosshairTargetAt = now; crosshairTargeted = aimHasTarget(now); } // ~20 Hz
+    crosshair.set(crosshairTargeted ? 'target' : 'ready');
+  };
+
   const frame = () => {
     requestAnimationFrame(frame);
     const cpuStart = performance.now();
@@ -1641,6 +1706,7 @@ async function start(): Promise<void> {
     speciesFx.update(dt);
     energyOrbHalo()?.color.setScalar(0.8 + 0.2 * Math.sin(now * 7));
     follow.update(dt, cameraFollow(), walkCollision, walkGround);
+    updateCrosshair(now); // the aiming reticle, after the camera has its fresh aim (Phase 3.21.6)
     collectibles.update(now, camera.position.x, camera.position.z);
     flames.update(dt, camera, ctx.renderer.domElement.height);
     flameBlasterGlow().color.setScalar(0.86 + 0.14 * Math.sin(now * 6)); // the gadgets' crystals gently pulse

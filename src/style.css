@@ -2342,6 +2342,41 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 }
 @media (prefers-reduced-motion: reduce) { .sv-banner.pop, .sv-health.hit, .sv-health.healed, .sv-hurt.on { animation: none; } .sv-bar i, .sv-health-bar i { transition: none; } }
 
+/* --- Aiming crosshair (Phase 3.21.6): a small centre reticle. White = ready, red = a valid target in reach, grey = on
+   cooldown, a brief ring = a confirmed hit. Compact and unobtrusive; no laser line, no large overlay; drawn only in play. --- */
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  pointer-events: none;
+  color: rgba(255, 255, 255, 0.92);
+  filter: drop-shadow(0 0 1.5px rgba(20, 12, 40, 0.8));
+  transition: color 0.12s ease;
+}
+.crosshair.xh-target { color: #ff3b30; }
+.crosshair.xh-cooldown { color: rgba(214, 214, 226, 0.45); }
+.xh-dot { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%; background: currentColor; }
+.xh-t { position: absolute; left: 50%; top: 50%; background: currentColor; border-radius: 1px; transition: transform 0.1s ease; }
+.xh-up, .xh-down { width: 2px; height: 6px; margin-left: -1px; }
+.xh-left, .xh-right { width: 6px; height: 2px; margin-top: -1px; }
+.xh-up { transform: translateY(-13px); }
+.xh-down { transform: translateY(7px); }
+.xh-left { transform: translateX(-13px); }
+.xh-right { transform: translateX(7px); }
+/* On target the four ticks close in a little, so the lock reads even in peripheral vision. */
+.crosshair.xh-target .xh-up { transform: translateY(-10px); }
+.crosshair.xh-target .xh-down { transform: translateY(4px); }
+.crosshair.xh-target .xh-left { transform: translateX(-10px); }
+.crosshair.xh-target .xh-right { transform: translateX(4px); }
+.xh-hit { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%; opacity: 0; transform: scale(0.5); filter: drop-shadow(0 0 2px rgba(20, 12, 40, 0.9)); }
+.crosshair.xh-hitting .xh-hit { animation: xh-hit 0.32s ease-out; }
+@keyframes xh-hit { 0% { opacity: 0.95; transform: scale(0.5); } 100% { opacity: 0; transform: scale(2.4); } }
+@media (prefers-reduced-motion: reduce) { .xh-t { transition: none; } .crosshair.xh-hitting .xh-hit { animation: none; } }
+
 /* --- Survival boss waves (Phase 3.19.9): the boss bar under the wave panel, and the boss's banners --------------------- */
 .sv-boss {
   top: 178px;

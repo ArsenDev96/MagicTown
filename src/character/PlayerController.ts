@@ -26,6 +26,11 @@ export interface ControllerTuning {
   /** Rate used while airborne with no movement key held: lets players stick a landing on a bench. */
   airBrake: number;
   turnRate: number;
+  /**
+   * Turn rate (1/s) while a combat-aim window is open (Phase 3.21.6): a little snappier than
+   * `turnRate` so a swing lands where the player aims, but still eased (no snap).
+   */
+  aimTurnRate: number;
   radius: number;
   /** Peak jump height (m) and total airtime on flat ground (s); gravity and launch speed follow. */
   jumpHeight: number;
@@ -53,6 +58,7 @@ export const DEFAULT_TUNING: ControllerTuning = {
   airAcceleration: 5,
   airBrake: 10,
   turnRate: 12,
+  aimTurnRate: 18,
   radius: 0.36,
   // Phase 3.3: 1.4 m (was 1.2) with the same gravity (15 m/s²), so the airtime grows to 0.86 s.
   // Measured: 1.2 m reaches benches, truck beds and small containers, but a van's hood only with
@@ -95,6 +101,12 @@ export class PlayerController {
   /** Set when a swing starts between frames: its clock starts at the next step, not a frame early. */
   private swingFresh = false;
   private jumpQueued = false;
+  /**
+   * Seconds left in the combat-aim window (Phase 3.21.6). While > 0 the character faces the camera's
+   * aim direction instead of its movement, so directional attacks go where the player aims and they
+   * can strafe or retreat while still facing the target. A directional attack opens it via faceAim.
+   */
+  private aimHold = 0;
   /** 0 = walking speed, 1 = sprinting speed; eased toward Shift's state (smooth speed-up and slow-down). */
   private sprintBlend = 0;
   /** Called whenever a swing starts (immediately or from the buffer), e.g. to tell other players. */
@@ -143,6 +155,24 @@ export class PlayerController {
   }
 
   /**
+   * Face the camera's aim direction for the next `seconds` (Phase 3.21.6). A directional attack opens
+   * this window so the character turns to the aim and holds it through the strike, letting the player
+   * strafe or back away while still facing — and hitting — the target. Weapon-agnostic: the caller,
+   * which knows the weapon's timing, decides how long, so melee, blasts, projectiles and future
+   * weapons each open it for their own duration. Non-directional abilities (e.g. Zombie Stomp) don't
+   * call it. Ignored while knocked out. Repeats extend, never shorten, the window.
+   */
+  faceAim(seconds: number): void {
+    if (!this.enabled) return;
+    this.aimHold = Math.max(this.aimHold, Math.max(0, seconds));
+  }
+
+  /** Whether a combat-aim window is open (the character is facing where the camera aims). */
+  get aiming(): boolean {
+    return this.aimHold > 0;
+  }
+
+  /**
    * Jump request (one per Space press; holding Space does not repeat). Only from the ground:
    * no double jumps. A press just before landing is kept and performed on landing.
    */
@@ -181,6 +211,7 @@ export class PlayerController {
     if (!this.enabled) {
       this.swingQueued = false;
       this.jumpQueued = false;
+      this.aimHold = 0;
       s.velocity.x = 0;
       s.velocity.z = 0;
       s.vy = 0;
@@ -315,14 +346,24 @@ export class PlayerController {
       }
     }
 
-    // Turn toward movement intent (or current velocity when coasting).
+    // Orientation (Phase 3.21.6). While a combat-aim window is open the character faces the camera's
+    // aim direction (cameraYaw + π), so attacks go where the player aims and they can strafe or back
+    // away while still facing the target. Otherwise it turns toward movement (the current velocity
+    // when coasting), as before. The turn is always eased, so the two blend with no snap.
     const speed = Math.hypot(s.velocity.x, s.velocity.z);
-    let faceX = dirX, faceZ = dirZ;
-    if (il === 0) { faceX = s.velocity.x; faceZ = s.velocity.z; }
-    if (Math.hypot(faceX, faceZ) > 0.05 && (il > 0 || speed > 0.3)) {
-      const targetYaw = Math.atan2(faceX, faceZ);
+    const aiming = this.aimHold > 0;
+    this.aimHold = Math.max(0, this.aimHold - dt);
+    let targetYaw: number | null = null;
+    if (aiming) {
+      targetYaw = wrapAngle(cameraYaw + Math.PI);
+    } else {
+      let faceX = dirX, faceZ = dirZ;
+      if (il === 0) { faceX = s.velocity.x; faceZ = s.velocity.z; }
+      if (Math.hypot(faceX, faceZ) > 0.05 && (il > 0 || speed > 0.3)) targetYaw = Math.atan2(faceX, faceZ);
+    }
+    if (targetYaw !== null) {
       const diff = wrapAngle(targetYaw - s.yaw);
-      s.yaw = wrapAngle(s.yaw + diff * (1 - Math.exp(-t.turnRate * dt)));
+      s.yaw = wrapAngle(s.yaw + diff * (1 - Math.exp(-(aiming ? t.aimTurnRate : t.turnRate) * dt)));
     }
 
     s.anim = speed > 0.15 ? 'walk' : 'idle';
