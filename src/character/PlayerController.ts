@@ -107,6 +107,12 @@ export class PlayerController {
    * can strafe or retreat while still facing the target. A directional attack opens it via faceAim.
    */
   private aimHold = 0;
+  /**
+   * The facing to hold during a combat-aim window, solved by the caller from the crosshair (the
+   * over-the-shoulder camera is beside the character, so this is not simply the camera's yaw). Null
+   * falls back to the camera's own aim direction.
+   */
+  aimYaw: number | null = null;
   /** 0 = walking speed, 1 = sprinting speed; eased toward Shift's state (smooth speed-up and slow-down). */
   private sprintBlend = 0;
   /** Called whenever a swing starts (immediately or from the buffer), e.g. to tell other players. */
@@ -355,7 +361,7 @@ export class PlayerController {
     this.aimHold = Math.max(0, this.aimHold - dt);
     let targetYaw: number | null = null;
     if (aiming) {
-      targetYaw = wrapAngle(cameraYaw + Math.PI);
+      targetYaw = this.aimYaw ?? wrapAngle(cameraYaw + Math.PI);
     } else {
       let faceX = dirX, faceZ = dirZ;
       if (il === 0) { faceX = s.velocity.x; faceZ = s.velocity.z; }

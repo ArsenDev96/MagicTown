@@ -19,7 +19,7 @@ export function playedClock(ms: number): string {
 }
 
 /**
- * Survival's HUD (Phase 3.19.1; zombie combat since Phase 3.19.3): a small panel (wave, zombies left, players still standing, our
+ * Survival's HUD (Phase 3.19.1; zombie combat since Phase 3.19.3; one compact row since Phase 3.21.7): a small panel (wave, zombies left, players still standing, our
  * own zombie defeats, the intermission countdown), our health bar, a red flash when a zombie hits us, a banner for wave changes,
  * intermissions, milestones (every five waves cleared: Phase 3.19.8) and the end, and a line for an eliminated player. Self-contained DOM, touched only when a value changes.
  * Everything shown comes from the server (shared/survival.ts); nothing here decides anything.
@@ -72,7 +72,7 @@ export class SurvivalHud {
     };
     this.left = stat('🧟', 'Zombies left in this wave (those still to come included)');
     this.alive = stat('👽', 'Players still standing', 'sv-alive');
-    this.mine = stat('💥', 'Zombies you defeated');
+    this.mine = stat('★', 'Score: zombies you defeated', 'sv-score');
     this.bar = el('div', 'sv-bar');
     this.bar.append(el('i', ''));
     this.panel.append(this.wave, stats, this.bar);

@@ -303,7 +303,7 @@ async function fight() {
   await shot('boss-intro-banner');
   const b0 = await BS();
   info(`at the start: ${JSON.stringify(b0.hud)} fx ${JSON.stringify(b0.fx)}`);
-  check('the big bar: "Zombie King", full health (250 / 250), shown with the ability chips', b0.hud.shown && b0.hud.name === 'Zombie King' && /250\s*\/\s*250/.test(b0.hud.hp) && b0.hud.pct === 100 && !!b0.hud.slam && !!b0.hud.summon && /30%/.test(b0.hud.rage), JSON.stringify(b0.hud));
+  check('the big bar: "Zombie King", full health (250 / 250), and no permanent ability chips (Phase 3.21.7)', b0.hud.shown && b0.hud.name === 'Zombie King' && /250\s*\/\s*250/.test(b0.hud.hp) && b0.hud.pct === 100 && b0.hud.slam === '' && b0.hud.rage === '' && b0.hud.tag === '' && (await page.evaluate(() => !document.querySelector('.sv-ab, .sv-boss-abilities'))), JSON.stringify(b0.hud));
   check('his rise is played (and his aura is on)', await waitL(() => window.koreez.boss().bursts.bossRise >= 1 && window.koreez.boss().fx.aura, null, 4000), JSON.stringify((await BS()).bursts));
   const kingBot = (await page.evaluate(() => window.koreez.bots())).find((b) => b.kind === 'king');
   check('the King is on the page, crowned and caped, ×2', !!kingBot && kingBot.hat === 'king-crown' && kingBot.clothing === 'king-cape' && kingBot.scale === KING.scale, JSON.stringify(kingBot && { hat: kingBot.hat, c: kingBot.clothing, s: kingBot.scale }));
@@ -317,7 +317,7 @@ async function fight() {
   // His Ground Slam: stand 4 m from him (within reach of the slam's trigger) until the red ring shows.
   const seenSlam = await attack('king', () => window.koreez.boss().fx.warning, 15000, 4);
   const bw = await BS();
-  check('Ground Slam: a red ring on the ground before it lands, the chip says "Incoming!"', seenSlam && bw.fx.warning && bw.fx.warningRadius > 1 && /Incoming/i.test(bw.hud.slam), JSON.stringify({ fx: bw.fx, slam: bw.hud.slam }));
+  check('Ground Slam: a red ring on the ground before it lands, the warning says "Incoming!" (only now)', seenSlam && bw.fx.warning && bw.fx.warningRadius > 1 && /Incoming/i.test(bw.hud.slam), JSON.stringify({ fx: bw.fx, slam: bw.hud.slam }));
   info(`slam marked: ${JSON.stringify(bw.state?.slam)} ring ${bw.fx.warningRadius}`);
   await shot('boss-slam-warning');
   // Out of the ring before it lands.
@@ -329,11 +329,11 @@ async function fight() {
   const enraged = await attack('king', () => window.koreez.boss().state?.rage === 1, 60000);
   await sleep(400);
   const br = await BS();
-  check('below 30%: he rages: the bar turns red ("Enraged!"), the chip says ON, his rage glow is on', enraged && /rage/.test(br.hud.classes) && /Enraged/.test(br.hud.tag) && /ON/i.test(br.hud.rage) && br.fx.rage, JSON.stringify({ hud: br.hud, fx: br.fx }));
+  check('below 30%: he rages: the bar turns red and says "Enraged!" (for a moment), his rage glow is on', enraged && /rage/.test(br.hud.classes) && /Enraged/.test(br.hud.tag) && /ON/i.test(br.hud.rage) && br.fx.rage, JSON.stringify({ hud: br.hud, fx: br.fx }));
   check('…with the rage burst and banner', br.bursts.bossRage >= 1 && /rage/i.test((await banner()).cls + (await banner()).title), JSON.stringify(await banner()));
   await shot('boss-rage');
   const summoned = (await BS()).state?.summons ?? 0;
-  info(`summons so far: ${summoned}; chip "${br.hud.summon}"`);
+  info(`summons so far: ${summoned}`);
   const down = await attack('king', () => window.koreez.boss().state?.down === 1, 60000);
   await sleep(500);
   const bd = await BS();
@@ -360,10 +360,10 @@ async function fight() {
   for (const [w, h, name] of [[844, 390, 'landscape'], [390, 844, 'portrait']]) {
     await page.setViewportSize({ width: w, height: h });
     await sleep(700);
-    const b = await rect('.sv-boss'), p = await rect('.sv-panel'), ab = await rect('.sv-boss-abilities');
+    const b = await rect('.sv-boss'), p = await rect('.sv-panel'), ab = await rect('.sv-boss-abilities'), rb = await rect('.round-bar');
     const hl = await rect('.sv-health');
     check(`phone ${name} (${w}×${h}): the bar fits the screen, clear of the panel and the health`, !!b && b.x >= 0 && b.x + b.w <= w && b.y >= 0 && b.y + b.h <= h * 0.65 && !overlap(b, p) && !overlap(b, hl), JSON.stringify({ b, p, hl }));
-    check(`phone ${name}: the ability chips ${h < 520 ? 'step aside on a short screen' : 'stay'}`, h < 520 ? !ab : !!ab);
+    check(`phone ${name}: no ability chips and no round bar in Survival (one compact row + a thin boss strip)`, !ab && !rb);
     await shot(`boss-phone-${name}`);
   }
   await page.setViewportSize({ width: 1280, height: 720 });

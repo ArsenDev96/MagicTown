@@ -1,6 +1,7 @@
 import './style.css';
 import { Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3, type Object3D } from 'three';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
+import { solveAim, type AimRay } from './combat/aim';
 import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/PlayerCharacter';
 import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
@@ -687,8 +688,9 @@ async function start(): Promise<void> {
     const t = performance.now() / 1000;
     if (!playing || !controller.enabled || snowNow() <= 0 || t < throwReadyAt) return null;
     throwReadyAt = t + SNOWBALLS.throwCooldownMs / 1000;
-    const yaw = wrapAngle(aimYaw ?? follow.yaw + Math.PI); // the camera looks along yaw + π
+    const yaw = wrapAngle(aimYaw ?? farAimYaw()); // toward where the crosshair points (the camera is beside us)
     state.yaw = yaw;
+    controller.aimYaw = yaw;
     controller.faceAim(SNOWBALLS.throwCooldownMs / 1000); // hold the throw's aim so the player can strafe mid-throw (Phase 3.21.6)
     state.throwTime = 0;
     const p = state.position;
@@ -1206,7 +1208,7 @@ async function start(): Promise<void> {
    * there, inside the town's bounds. Null if there is no room (closer than TELEPORT.minDistance).
    */
   const teleportTarget = (): { x: number; y: number; z: number; yaw: number } | null => {
-    const yaw = wrapAngle(follow.yaw + Math.PI); // the camera looks along yaw + π
+    const yaw = farAimYaw(); // toward where the crosshair points
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
     const p = state.position;
     const r = controller.tuning.radius;
@@ -1383,11 +1385,12 @@ async function start(): Promise<void> {
       // Face where the camera aims for the strike (Phase 3.21.6): the primary ability and the Flame
       // Blaster are both directional, so the character turns to the aim and holds it through the
       // animation, letting the player strafe or retreat while the cone still points at the target.
+      const aimYaw = attackAimYaw(performance.now() / 1000);
+      controller.aimYaw = aimYaw;
       controller.faceAim(PRIMARIES[primary].durationMs / 1000);
       // Measure the wall-stop along the aim direction (where the strike will point at impact), not the
       // character's current facing which has not yet turned, so obstacle blocking stays honest and the
       // server's cone (from our reported yaw, which eases to the aim before impact) agrees (Phase 3.21.6).
-      const aimYaw = wrapAngle(follow.yaw + Math.PI);
       const pulse = !blaster && primary === 'energy-pulse' && primaryRange(primary, team) !== PRIMARIES[primary].range;
       const mods = net.mods;
       net.sendSwing(blaster ? flameReach(aimYaw) : pulse ? pulseReach(state.position.x, state.position.y, state.position.z, aimYaw, team, mods) : undefined);
@@ -1563,33 +1566,68 @@ async function start(): Promise<void> {
   // player, not screen picking, so the third-person camera offset never makes it lie, and a wall
   // between always hides the target. Only the directional cone abilities (Energy Pulse, Zombie Swipe)
   // light up red; a thrown snowball or the Flame Blaster shows ready/grey only, never a false target.
+  //
+  // Over-the-shoulder aiming (Phase 3.21.7): the camera sits beside the character, so the crosshair ray
+  // and the character's forward are parallel but apart. The facing for an attack is solved by
+  // combat/aim.ts — toward the foe under the crosshair, else toward a far point on the ray — and the
+  // crosshair then tests the real cone from that facing, so what it shows is what the server will rule.
+  // The weapon's reach (`primaryAim`) is read, never assumed, so another weapon only supplies its own.
   let crosshairTargetAt = 0;
   let crosshairTargeted = false;
-  const aimHasTarget = (now: number): boolean => {
-    if (!town) return false;
-    const team = teamNow();
+  const aimRay: AimRay = { ox: 0, oz: 0, dx: 0, dz: 1 };
+  /** The current primary's reach, with Survival upgrades and the alien's longer pulse folded in. */
+  const primaryAim = () => {
     const primary = state.primary;
-    const def = PRIMARIES[primary];
-    const range = net.survival ? upgradedRange(primaryRange(primary, team), net.mods) : primaryRange(primary, team);
-    const aimYaw = wrapAngle(follow.yaw + Math.PI);
-    const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
-    const minDot = Math.cos(def.halfAngle);
-    const ox = state.position.x, oy = state.position.y, oz = state.position.z;
-    const hy = oy + PULSE_HEIGHT;
+    const team = teamNow();
+    return { def: PRIMARIES[primary], range: net.survival ? upgradedRange(primaryRange(primary, team), net.mods) : primaryRange(primary, team) };
+  };
+  /** Every foe the crosshair may light up: the Survival crowd, or the opposing players. Never ourselves. */
+  const eachFoe = (now: number, visit: (x: number, y: number, z: number) => void): void => {
+    if (net.survival) bots.forEachTarget(visit);
+    else remotes.forEachFoe(now, (t) => visit(t.x, t.y, t.z));
+  };
+  /** Could a primary strike from the character reach a foe at (x, y, z)? Range and rise always; the cone and the walls only when asked. */
+  const canStrike = (def: { halfAngle: number; maxRise: number }, range: number, fx: number, fz: number, cone: boolean, walls: boolean, x: number, y: number, z: number): boolean => {
+    const o = state.position;
+    const dx = x - o.x, dz = z - o.z;
+    const d = Math.hypot(dx, dz);
+    if (d > range || Math.abs(y - o.y) > def.maxRise) return false;
+    if (d > 0.3) {
+      if (cone && (dx * fx + dz * fz) / d < Math.cos(def.halfAngle)) return false; // outside the cone the attack sweeps
+      if (walls && town.collision.raycastSolid(o.x, o.y + PULSE_HEIGHT, o.z, dx / d, dz / d, d) < d - PULSE_WALL_SLACK) return false; // a wall stands between us
+    }
+    return true;
+  };
+  /** Facing toward where the crosshair points, far away (projectiles, blasts, teleports: no target snap). */
+  const farAimYaw = (): number => {
+    if (!town) return wrapAngle(follow.yaw + Math.PI);
+    follow.aimRay(aimRay);
+    return solveAim(aimRay, state.position.x, state.position.z, null, null).yaw;
+  };
+  /**
+   * Facing for an attack now: toward the foe under the crosshair that the primary can reach (so a close
+   * zombie on the crosshair is faced squarely despite the shoulder offset), otherwise the far point. A foe
+   * hidden by a wall is faced too (range and rise only): the wall-stop is then measured along the real line to
+   * it, so the pulse is clipped there instead of reaching round the obstacle; the crosshair stays white for it.
+   */
+  const attackAimYaw = (now: number): number => {
+    if (!town) return wrapAngle(follow.yaw + Math.PI);
+    follow.aimRay(aimRay);
+    const p = state.position;
+    const snowy = !net.survival && snowNow() > 0;
+    if (net.abilityLeft(3) > 0 || snowy) return solveAim(aimRay, p.x, p.z, null, null).yaw; // blast or throw: where the crosshair points
+    const { def, range } = primaryAim();
+    return solveAim(aimRay, p.x, p.z, (visit) => eachFoe(now, visit), (x, y, z) => canStrike(def, range, 0, 0, false, false, x, y, z)).yaw;
+  };
+  /** A foe inside the primary's real hit area (cone, range, rise, no wall) when facing `yaw`. */
+  const aimHasTarget = (now: number, yaw: number): boolean => {
+    if (!town) return false;
+    const { def, range } = primaryAim();
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
     let found = false;
-    const consider = (tx: number, ty: number, tz: number): void => {
-      if (found) return;
-      const dx = tx - ox, dz = tz - oz;
-      const d = Math.hypot(dx, dz);
-      if (d > range || Math.abs(ty - oy) > def.maxRise) return;
-      if (d > 0.3) {
-        if ((dx * fx + dz * fz) / d < minDot) return; // outside the cone the attack sweeps
-        if (town.collision.raycastSolid(ox, hy, oz, dx / d, dz / d, d) < d - PULSE_WALL_SLACK) return; // a wall stands between us
-      }
-      found = true;
-    };
-    if (net.survival) bots.forEachTarget((x, y, z) => consider(x, y, z));
-    else remotes.forEachFoe(now, (t) => consider(t.x, t.y, t.z));
+    eachFoe(now, (x, y, z) => {
+      if (!found && canStrike(def, range, fx, fz, true, true, x, y, z)) found = true;
+    });
     return found;
   };
   const updateCrosshair = (now: number): void => {
@@ -1601,7 +1639,7 @@ async function start(): Promise<void> {
     const cdLeft = snowy ? throwReadyAt - now : Math.max(0, controller.tuning.swingCooldown - state.swingTime);
     if (cdLeft > 0.08) { crosshair.set('cooldown'); return; }
     if (blaster || snowy) { crosshair.set('ready'); return; } // directional-cone target test is for the primary ability only
-    if (now - crosshairTargetAt >= 0.05) { crosshairTargetAt = now; crosshairTargeted = aimHasTarget(now); } // ~20 Hz
+    if (now - crosshairTargetAt >= 0.05) { crosshairTargetAt = now; crosshairTargeted = aimHasTarget(now, attackAimYaw(now)); } // ~20 Hz
     crosshair.set(crosshairTargeted ? 'target' : 'ready');
   };
 
@@ -1657,6 +1695,8 @@ async function start(): Promise<void> {
     controller.tuning.sprintSpeed = character.sprintSpeedRef = DEFAULT_TUNING.sprintSpeed * moveK;
     controller.jumpHeight = abilityLeft[1] > 0 ? POWERUPS.jump.jumpHeight : 0;
 
+    follow.shoulderScale = playing ? 1 : 0; // over-the-shoulder in play, centred orbit on the welcome screen
+    if (controller.aiming) controller.aimYaw = attackAimYaw(now); // keep facing the crosshair through the strike
     controller.update(dt, input.moveIntent(), follow.yaw); // keys and the touch joystick
     net.update();
     // Touching a collectible asks the server for it (it decides; the effect plays on its answer).
@@ -2036,7 +2076,7 @@ async function start(): Promise<void> {
     teleport: (x: number, z: number, yaw?: number, y?: number) => {
       placeOnGround(x, z);
       if (y !== undefined) state.position.y = state.ground = y;
-      if (yaw !== undefined) state.yaw = yaw;
+      if (yaw !== undefined) { state.yaw = yaw; follow.placeBehind(yaw); } // facing follows the camera's aim (Phase 3.21.6), so turn it too
     },
     jump: () => controller.requestJump(),
     tuning: controller.tuning,
@@ -2067,6 +2107,13 @@ async function start(): Promise<void> {
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),
     netDrop: () => net.simulateDrop(),
     swing: () => controller.requestSwing(),
+    /** Tests (Phase 3.21.7): the aim as solved now: the facing, the camera's own facing, whether a foe is in the primary's real hit area, the aim ray. */
+    aim: () => {
+      const now = performance.now() / 1000;
+      const yaw = attackAimYaw(now);
+      follow.aimRay(aimRay);
+      return { yaw, cameraYaw: wrapAngle(follow.yaw + Math.PI), target: aimHasTarget(now, yaw), ray: { ...aimRay }, reach: primaryAim().range, character: state.yaw };
+    },
     /**
      * Teams and species abilities (Phase 3.16): our team, kit and cooldowns, the team totals, the
      * ability bar, the effects played, the team marker and the look shown.

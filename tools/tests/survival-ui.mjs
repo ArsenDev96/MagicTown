@@ -4,7 +4,8 @@
 //   node tools/tests/survival-ui.mjs [serverUrl=http://localhost:3360/] [--shots DIR]
 //
 // Needs a built page (npm run build) served by a server started like in tools/tests/survival.mjs (its test tuning: short waves,
-// at most two zombies in play, 50 HP zombies). One real page plays a short solo match: it steps up to the nearest zombie (the debug
+// at most two zombies in play, 50 HP zombies) plus "boss":{"every":99}: since v0.4.1 wave 5 is a Zombie King wave, which this test (it plays
+// to wave 6 against plain zombies) does not fight. One real page plays a short solo match: it steps up to the nearest zombie (the debug
 // teleport) and attacks it (the debug swing, the same path as a click); the check is what the page shows at each step.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -77,7 +78,7 @@ try {
   check('wave 1: three zombies to defeat, two in play (the test cap)', await waitL(page, () => { const s = window.koreez.survival(); return s.state?.wave === 1 && s.state.goal === 3 && s.zombiesTotal === 2; }, null, 40000), JSON.stringify(await SV().then((s) => ({ w: s.state?.wave, g: s.state?.goal, z: s.zombiesTotal }))));
   await page.waitForTimeout(600);
   const panel = await hudOf('sv-panel');
-  check('the panel shows the wave, zombies left, players standing and our defeats', !!panel && !panel.hidden && /Wave 1\b/.test(panel.text) && !/\//.test(panel.text.split('\n')[0]) && /🧟\s*3/.test(panel.text) && /1\/1/.test(panel.text) && /💥\s*0/.test(panel.text), JSON.stringify(panel));
+  check('the panel shows the wave, zombies left, players standing and our score (zombies defeated)', !!panel && !panel.hidden && /Wave 1\b/.test(panel.text) && !/\//.test(panel.text.split('\n')[0]) && /🧟\s*3/.test(panel.text) && /1\/1/.test(panel.text) && /★\s*0/.test(panel.text), JSON.stringify(panel));
   const health = await hudOf('sv-health');
   check('the health bar shows full health', !!health && !health.hidden && /100 \/ 100/.test(health.text), JSON.stringify(health));
   check('the wave banner names the goal', (await SV()).hud.some((h) => h.cls === 'sv-banner' && !h.hidden && /Wave 1/.test(h.text) && /Defeat 3 zombies/.test(h.text)));
@@ -100,7 +101,7 @@ try {
     swings += await fightWave(w);
     if (w === 1) {
       const s = await SV();
-      check('our defeats count up on the panel', s.defeats >= 3 && /💥\s*[3-9]/.test((await hudOf('sv-panel')).text), String(s.defeats));
+      check('our defeats count up on the panel', s.defeats >= 3 && /★\s*[3-9]/.test((await hudOf('sv-panel')).text), String(s.defeats));
     }
     if (w < 5) {
       check(`wave ${w}: the intermission is shown with its countdown`, await waitL(page, (n) => { const s = window.koreez.survival(); return (s.state?.phase === 'intermission' && s.hud.some((h) => h.cls === 'sv-panel' && /next in/.test(h.text))) || s.state?.wave > n; }, w, 8000));

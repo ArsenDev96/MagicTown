@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
+import { aimRayFrom, type AimRay } from '../combat/aim';
 import type { CollisionWorld } from '../world/CollisionWorld';
 import type { Heightfield } from '../world/Heightfield';
 
@@ -42,6 +43,25 @@ export class ThirdPersonCamera {
   /** Pivot height above the character's feet. */
   pivotHeight = 1.05;
   rotateSpeed = 0.0045;
+
+  /**
+   * Over-the-shoulder composition (tune here after playtesting). Both are fractions of the orbit
+   * distance, so the character holds the same place on screen at any zoom:
+   *  - side: how far right of the character the camera and its look-at point sit. The character
+   *    appears left of centre and the crosshair (screen centre) stays clear of its head. 0.23 puts it
+   *    at ~39% of the screen width at 16:9 and ~40% on a 19.5:9 phone (vertical FOV 60°).
+   *  - lift: how far above the pivot the camera looks, which puts the character lower on screen.
+   * The distance itself is unchanged. Set both to 0 for the old centred orbit.
+   */
+  readonly shoulder = { side: 0.23, lift: 0.07 };
+  /** 0..1: how much of the shoulder composition is wanted now (0 on the welcome screen). Eased. */
+  shoulderScale = 1;
+  private blend = 0;
+  private lateral = 0;
+  /** 1 = the camera sits where the orbit puts it; less = pulled toward the character to clear a building's corner. */
+  private corner = 1;
+  /** The point the camera looks at (the pivot plus the shoulder offset): the crosshair's world anchor. */
+  private readonly look = new Vector3();
 
   constructor(readonly camera: PerspectiveCamera) {}
 
@@ -91,9 +111,27 @@ export class ThirdPersonCamera {
     const cp = Math.cos(this.pitch);
     this.dir.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
 
+    // Shoulder offset: slide the look-at point to the character's right (and a little up) so the
+    // character reads left of centre and lower. The sideways step is checked against walls from the
+    // character's own pivot — beside a building it shrinks, quickly, then eases back out — so the
+    // camera never starts inside geometry. Everything below orbits `look` instead of the pivot.
+    this.blend = damp(this.blend, this.shoulderScale, 4, dt);
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw); // right of the camera's view
+    const wantSide = this.shoulder.side * this.distance * this.blend;
+    const sideHit = wantSide > 0.001
+      ? world.raycastCamera(this.pivot.x, this.pivot.y, this.pivot.z, rx, 0, rz, wantSide + 0.35)
+      : Infinity;
+    const allowedSide = Math.max(0, Math.min(wantSide, sideHit - 0.35));
+    this.lateral = damp(this.lateral, allowedSide, allowedSide < this.lateral ? 18 : 4, dt);
+    this.look.set(
+      this.pivot.x + rx * this.lateral,
+      this.pivot.y + this.shoulder.lift * this.distance * this.blend,
+      this.pivot.z + rz * this.lateral,
+    );
+
     // Collision avoidance: snap in immediately, ease back out.
     const hit = world.raycastCamera(
-      this.pivot.x, this.pivot.y, this.pivot.z,
+      this.look.x, this.look.y, this.look.z,
       this.dir.x, this.dir.y, this.dir.z,
       this.distance + 0.3,
     );
@@ -105,7 +143,7 @@ export class ThirdPersonCamera {
     // Tree canopies (soft): ease in front of them quickly but smoothly, and back out slowly, so the
     // character stays visible near trees without the camera pumping as leaves pass by.
     const softHit = world.raycastCamera(
-      this.pivot.x, this.pivot.y, this.pivot.z,
+      this.look.x, this.look.y, this.look.z,
       this.dir.x, this.dir.y, this.dir.z,
       this.distance + 0.3,
       true,
@@ -114,10 +152,37 @@ export class ThirdPersonCamera {
     this.softDistance = damp(this.softDistance, softAllowed, softAllowed < this.softDistance ? 12 : 3, dt);
 
     const cam = this.camera.position;
-    cam.copy(this.pivot).addScaledVector(this.dir, Math.min(this.collidedDistance, this.softDistance));
+    cam.copy(this.look).addScaledVector(this.dir, Math.min(this.collidedDistance, this.softDistance));
+    // With the camera off to the side, a building's corner can stand between the character and the camera while the orbit's own
+    // ray (from the shifted look-at point) is clear. Check the line from the character too, and slide the camera in along it:
+    // at once when blocked, easing back out. Never closer than 0.6 m, the orbit's own minimum (a roof or a tight spot is no worse than before).
+    let wantCorner = 1;
+    if (this.blend > 0.02) {
+      const ex = cam.x - this.pivot.x, ey = cam.y - this.pivot.y, ez = cam.z - this.pivot.z;
+      const len = Math.hypot(ex, ey, ez);
+      if (len > 0.7) {
+        const wall = world.raycastCamera(this.pivot.x, this.pivot.y, this.pivot.z, ex / len, ey / len, ez / len, len);
+        if (wall < len) wantCorner = Math.max(0.6 / len, (wall - 0.3) / len);
+      }
+    }
+    this.corner = wantCorner < this.corner ? wantCorner : damp(this.corner, wantCorner, 4, dt);
+    if (this.corner < 0.999) {
+      cam.x = this.pivot.x + (cam.x - this.pivot.x) * this.corner;
+      cam.y = this.pivot.y + (cam.y - this.pivot.y) * this.corner;
+      cam.z = this.pivot.z + (cam.z - this.pivot.z) * this.corner;
+    }
     // Never dip below the walkable surface.
     const minY = ground.sample(cam.x, cam.z) + 0.25;
     if (cam.y < minY) cam.y = minY;
-    this.camera.lookAt(this.pivot);
+    this.camera.lookAt(this.look);
+  }
+
+  /**
+   * The crosshair's ground-plane ray: from the camera along its view direction. The character is
+   * `shoulder.side` to the left of this line, so attacks must be aimed at where it points (see
+   * combat/aim.ts), not simply along the camera's yaw.
+   */
+  aimRay(out: AimRay): AimRay {
+    return aimRayFrom(this.camera.position.x, this.camera.position.z, -Math.sin(this.yaw), -Math.cos(this.yaw), out);
   }
 }

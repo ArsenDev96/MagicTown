@@ -906,3 +906,24 @@ node --disable-warning=ExperimentalWarning tools/tests/survival-no-snowballs.mjs
 - Real Chrome, desktop 1280×720 and a phone held sideways (844×390, touch): no count, supply points, prompt, interact button or
   throw; the help has no snowball line; the attack button is the Energy Pulse; the Energy Pulse defeats a zombie; the health bar
   sits at the bottom centre (52 px / 10 px up), overlapping nothing.
+
+## Phase 3.21.7: the over-the-shoulder camera and aiming
+
+```
+npm run build
+PORT=3371 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":1000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":4000,"speed":0.03,"damage":1}},"zombieClearOfPlayers":12,"maxActive":1}' \
+node server/index.ts
+node tools/tests/aim.mjs http://localhost:3371/ [--shots DIR]
+node tools/tests/aim.mjs --no-server        # only the aim solver's geometry (src/combat/aim.ts)
+```
+
+`aim.mjs` plays real Survival rooms (a desktop and a phone held sideways) against one slow, tough zombie: the character's place on
+screen (left of centre, lower, the crosshair clear of it, the same at two zooms, and the old centred composition for comparison),
+the crosshair red for a zombie under it inside the pulse's reach (1.5, 4 and 7 m) and white out of range and behind a wall, a pulse at
+that zombie confirmed by the server (the hit marker) also while retreating and strafing, a pulse through a wall hitting nothing,
+and the camera beside a building (the sideways offset gives way; the camera is not inside it). Zombies stay near where they
+spawned, so the wall case looks in new rooms until one has a wall near its zombie.
+
+Debug API note: `koreez.teleport(x, z, yaw)` now also turns the camera to that yaw. Since 3.21.6 a swing faces the camera's aim,
+so a test that stands next to a zombie and calls `koreez.swing()` needs the camera turned too.
