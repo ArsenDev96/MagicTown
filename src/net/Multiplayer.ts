@@ -1,8 +1,9 @@
 import { io, type Socket } from 'socket.io-client';
 import { RESPAWN_POINTS } from '../../shared/respawn-points';
-import { SPECIALS, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
+import { SPECIALS, TEAM_SPECIES, isSpecialId, isTeamId, kitFor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
 import type { BotsMessage } from '../../shared/bots.ts';
+import { COMBAT, maxHealthFor } from '../../shared/combat.ts';
 import { SURVIVAL, type HealthMessage, type PausedMessage, type SurvivalState, type ZombieHitMessage } from '../../shared/survival.ts';
 import { NO_MODS, upgradeMods, upgradedMaxHealth, type PickReply, type UpgradeId, type UpgradeMods, type UpgradeState } from '../../shared/upgrades.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
@@ -13,6 +14,7 @@ import {
   type ClientToServerEvents,
   type CollectibleMessage,
   type HandshakeAuth,
+  type KnockMessage,
   type MoveMessage,
   type PlayerId,
   type PlayerInfo,
@@ -95,7 +97,9 @@ export interface MultiplayerHooks {
    * replaces; `init`: it came with world:init (nothing to announce, just show it).
    */
   onSurvival?(state: SurvivalState | null, prev: SurvivalState | null, init: boolean): void;
-  /** Survival (Phase 3.19.3): a player's health changed (`mine`: ours; `hp` and `maxHp` are already updated). */
+  /** Energy Pulse knockback (Phase 3.21.7): a player is being pushed back (`mine`: us: the page moves the character). */
+  onKnock?(msg: KnockMessage, mine: boolean): void;
+  /** A player's health changed (every mode since Phase 3.21.7; `mine`: ours; `hp` and `maxHp` are already updated). */
   onHealth?(msg: HealthMessage, mine: boolean): void;
   /** Survival (Phase 3.19.3): a player's attack hit a zombie (the attacker's score line is already updated). */
   onZombieHit?(msg: ZombieHitMessage): void;
@@ -199,6 +203,10 @@ export class Multiplayer {
   /** Survival (Phase 3.19.3): our health and its maximum as the server last said (null outside Survival). */
   hp: number | null = null;
   maxHp = 100;
+  /** Phase 3.21.7: the other players' health as the server last said, by id (their enemy bars read it). */
+  private readonly health = new Map<PlayerId, { hp: number; max: number }>();
+  /** Phase 3.21.7: an Energy Pulse is pushing us (set by the page every frame): our position goes out while it moves us, as when walking. */
+  shoving = false;
   /**
    * Survival upgrades (Phase 3.19.6): our levels and the cards on offer as the server last said (null outside Survival), and
    * the modifiers they imply (shared/upgrades.ts; neutral outside Survival). The server applies the same ones on its side.
@@ -291,6 +299,8 @@ export class Multiplayer {
       const t = now();
       this.remotes.selfId = msg.you.id;
       this.remotes.sync(msg.players, t);
+      this.health.clear();
+      for (const p of msg.players) this.noteHealth(p);
       this.roster.clear();
       for (const p of [msg.you, ...msg.players]) this.setRoster(p);
       this.rosterVersion++;
@@ -299,9 +309,11 @@ export class Multiplayer {
       g.down = msg.you.down > 0;
       g.respawnAt = t + msg.you.down / 1000;
       g.protectUntil = msg.you.protect > 0 ? t + msg.you.protect / 1000 : 0;
-      this.hp = msg.survival && typeof msg.you.hp === 'number' ? msg.you.hp : null;
-      // A new match (a rematch) starts from its own maximum, not the last one's Vitality (Phase 3.19.8 fix).
-      if (msg.survival) this.maxHp = typeof msg.maxHp === 'number' && msg.maxHp > 0 ? msg.maxHp : upgradedMaxHealth(SURVIVAL.playerHealth, upgradeMods(msg.upgrades?.levels ?? {}));
+      this.hp = typeof msg.you.hp === 'number' ? msg.you.hp : null; // every mode since Phase 3.21.7
+      // A new match (a rematch) starts from its own maximum, not the last one's Vitality (Phase 3.19.8 fix); the server says it (the species' in Aliens vs. Zombies, 100 in Free-for-All).
+      if (typeof msg.maxHp === 'number' && msg.maxHp > 0) this.maxHp = msg.maxHp;
+      else if (msg.survival) this.maxHp = upgradedMaxHealth(SURVIVAL.playerHealth, upgradeMods(msg.upgrades?.levels ?? {}));
+      else this.maxHp = COMBAT.freeForAll.maxHealth;
       // Our abilities as the server has them: a reconnect neither restarts nor extends them.
       const ab = this.abilities;
       for (let i = 0; i < ABILITY_KINDS.length; i++) {
@@ -368,8 +380,14 @@ export class Multiplayer {
       if (mine) {
         this.hp = m[1];
         this.maxHp = m[2];
-      }
+      } else this.health.set(m[0], { hp: m[1], max: m[2] });
       this.hooks.onHealth?.(m, mine);
+    });
+    // Energy Pulse knockback (Phase 3.21.7): the server decided; our page carries out a shove on us, everyone else sees us move.
+    gated('player:knock', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 5 || !m.every((v) => typeof v === 'number' && Number.isFinite(v))) return;
+      this.hooks.onKnock?.(m, m[0] === this.you?.id);
     });
     gated('zombie:hit', (m) => {
       this.stats.received++;
@@ -383,6 +401,7 @@ export class Multiplayer {
     });
     gated('player:joined', (p) => {
       this.stats.received++;
+      this.noteHealth(p);
       this.remotes.upsert(p, now());
       this.setRoster(p);
       this.rosterVersion++;
@@ -397,6 +416,7 @@ export class Multiplayer {
     });
     gated('player:left', (id) => {
       this.stats.received++;
+      this.health.delete(id);
       this.remotes.remove(id);
       this.radar.delete(id);
       if (this.roster.delete(id)) this.rosterVersion++;
@@ -655,6 +675,8 @@ export class Multiplayer {
     this.setSurvival(null, true);
     this.setUpgrades(null, true);
     this.hp = null;
+    this.health.clear();
+    this.shoving = false;
     this.specialReadyAt = 0;
     this.radar.clear();
     this.last.x = NaN; // the next game publishes our position at once
@@ -822,6 +844,20 @@ export class Multiplayer {
   }
 
   /** Call once per frame after the local controller has moved the player. */
+  /** The health the server last said for another player (null: not known). */
+  healthOf(id: PlayerId): { hp: number; max: number } | null {
+    return this.health.get(id) ?? null;
+  }
+
+  /** A player we just heard of (world:init, joined): their health, with the maximum their team or mode gives them. */
+  private noteHealth(p: PlayerInfo): void {
+    if (typeof p.hp !== 'number') return;
+    const known = this.health.get(p.id)?.max;
+    const species = p.team ? TEAM_SPECIES[p.team] : null;
+    const max = known ?? (this.survival ? Math.max(this.maxHp, p.hp) : maxHealthFor(COMBAT, species));
+    this.health.set(p.id, { hp: p.hp, max });
+  }
+
   update(): void {
     const g = this.game;
     if (g.down) {
@@ -838,7 +874,7 @@ export class Multiplayer {
     if (!this.joined || !this.socket.connected || document.hidden) return;
     const s = this.state;
     const l = this.last;
-    const moving = Math.hypot(s.velocity.x, s.velocity.z) > 0.05;
+    const moving = Math.hypot(s.velocity.x, s.velocity.z) > 0.05 || this.shoving; // a shove moves us too: sent at the usual pace
     const air = s.airborne;
     const dx = s.position.x - l.x, dz = s.position.z - l.z;
     const changed =

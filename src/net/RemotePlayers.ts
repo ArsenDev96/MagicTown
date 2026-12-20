@@ -360,6 +360,23 @@ export class RemotePlayers {
     return this.players.get(id)?.state.position ?? null;
   }
 
+  /**
+   * Where a remote player's health bar goes (Phase 3.21.7): the point above their name label's anchor, or null while they are unknown or down.
+   * The bar is drawn over the name, so the name stays readable.
+   */
+  barSpot(id: PlayerId): { x: number; y: number; z: number } | null {
+    const r = this.players.get(id);
+    if (!r || r.down) return null;
+    const p = r.state.position;
+    return { x: p.x, y: p.y + r.labelLift, z: p.z };
+  }
+
+  /** A remote player took a hit (Phase 3.21.7): the short squash-and-pop, a subtle flinch. */
+  flinch(id: PlayerId): void {
+    const r = this.players.get(id);
+    if (r && !r.down) r.character.convertPop();
+  }
+
   /** A remote player was tagged: hides it. Returns where it stood (for the star effect), or null. */
   knockOut(id: PlayerId): PlayerState['position'] | null {
     const r = this.players.get(id);
@@ -487,6 +504,13 @@ export class RemotePlayers {
       t.id = r.id; t.x = r.state.position.x; t.y = r.state.position.y; t.z = r.state.position.z;
       visit(t);
     }
+  }
+
+  /** Is this remote player an opponent of ours (Phase 3.21.7: enemy bars)? Everyone in Free-for-All, the other team in a team mode, nobody in Survival. */
+  isFoe(id: PlayerId): boolean {
+    const r = this.players.get(id);
+    if (!r) return false;
+    return !(this.myTeam !== null && (r.team === null || r.team === this.myTeam));
   }
 
   private readonly target = { id: 0, x: 0, y: 0, z: 0 };

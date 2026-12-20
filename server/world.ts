@@ -21,7 +21,8 @@
  * cooldown is server time, kept over a reconnect like the power-up timers.
  */
 import type { Server, Socket } from 'socket.io';
-import { abilitiesFor, botSpeedFactor, parseSpecial, primaryRange, PRIMARIES, PULSE_WALL_SLACK, SPECIALS, STOMP, TELEPORT, type PrimaryId, type SpecialId } from '../shared/abilities.ts';
+import { abilitiesFor, botSpeedFactor, parseSpecial, primaryRange, PRIMARIES, PULSE_WALL_SLACK, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type PrimaryId, type SpecialId } from '../shared/abilities.ts';
+import { maxHealthFor, playerKnockback, primaryDamageFor, withCombat, zombieKnockback, type CombatOverrides, type CombatSpecies, type CombatTuning } from '../shared/combat.ts';
 import { LOOK_MIN_INTERVAL_MS, parseLook, type LookWire } from '../shared/cosmetics.ts';
 import type { ModeDefinition, TeamId } from '../shared/modes.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
@@ -52,6 +53,7 @@ import {
   wrapAngle,
   type ClientToServerEvents,
   type CollectibleMessage,
+  type KnockMessage,
   type KnockoutMessage,
   type LookMessage,
   type MovedMessage,
@@ -101,6 +103,8 @@ export interface WorldConfig {
   botManager?: typeof BotManager;
   /** Survival (Phase 3.19.1): the director class, supplied with `botManager` once the server has loaded them (never in a plain server's startup). */
   survival?: { director: typeof SurvivalDirector; tuning?: SurvivalOverrides & { upgradeCards?: number } };
+  /** Development and tests (COMBAT_TUNING, never in production): overrides of the health, damage and knockback numbers (shared/combat.ts). */
+  combat?: CombatOverrides;
 }
 
 /** A player entering the world, as the room knows them (name already unique within the room). */
@@ -167,9 +171,14 @@ export interface PlayerRecord {
   stompTimer: ReturnType<typeof setTimeout> | undefined;
   /** Round statistics (Phase 3.18): kept across a reconnect, measured only from validated events. */
   tally: Tally;
-  /** Survival (Phase 3.19.3): health left, and until when a new hit does nothing (ms). Unused in the other modes. */
+  /**
+   * Health left (every mode since Phase 3.21.7: shared/combat.ts), and until when a new zombie hit does nothing (ms; Survival only).
+   * At 0 the player is eliminated: out until their respawn (a Survival player: until the next intermission).
+   */
   hp: number;
   hurtUntil: number;
+  /** Energy Pulse knockback (Phase 3.21.7): no new shove may start on this player before then (the world's clock, ms). */
+  knockUntil: number;
   /**
    * Survival upgrades (Phase 3.19.6): the player's build (kept by session, so a reconnect and an elimination keep it; it dies
    * with the world, so a rematch starts without any), and Regeneration's last step (world clock, ms) and fraction of an HP.
@@ -315,9 +324,15 @@ export class GameWorld {
   private readonly survivalEnd: ((result: SurvivalResult) => void) | null;
   /** Survival's balance (shared/survival.ts, with the server's test tuning); null in every other mode. */
   private readonly sv: SurvivalTuning | null;
-  /** Survival's Full Health pickups (Phase 3.19.3): how many may lie in the town at once (0 in the other modes) and where. */
+  /**
+   * Full Health pickups (Survival: Phase 3.19.3; the player-versus-player modes: Phase 3.21.7): how many may lie in the town at once,
+   * where, and how long a taken one takes to return (ms).
+   */
   private readonly healthMax: number;
   private readonly healthSpots: readonly number[];
+  private readonly healthRespawn: { min: number; max: number };
+  /** Health, damage and knockback (shared/combat.ts, with the server's test overrides). */
+  private readonly cb: CombatTuning;
   /** Survival upgrades (Phase 3.19.6): cards per offer (UPGRADES.offerSize; a development server's tests may ask for more). */
   private readonly cardCount: number;
 
@@ -326,8 +341,11 @@ export class GameWorld {
     this.survivalEnd = survivalEnd;
     this.survival = mode.rules.teams === 'survival';
     this.sv = this.survival ? withTuning(cfg.survival?.tuning) : null;
-    this.healthMax = this.sv && cfg.survival ? Math.max(0, Math.floor(this.sv.healthPickups)) : 0;
-    this.healthSpots = cfg.survival?.director.healthSpots ?? [];
+    this.cb = withCombat(cfg.combat);
+    // Survival's pickups need its director (the spots are checked against the navigation grid); the other modes use the ground-level power-up spots.
+    this.healthMax = this.sv ? (cfg.survival ? Math.max(0, Math.floor(this.sv.healthPickups)) : 0) : mode.powerups.enabled ? Math.max(0, Math.floor(this.cb.pickups.count)) : 0;
+    this.healthSpots = this.sv ? cfg.survival?.director.healthSpots ?? [] : GROUND_SPOTS;
+    this.healthRespawn = this.sv ? { min: this.sv.healthRespawnMinMs, max: this.sv.healthRespawnMaxMs } : { min: this.cb.pickups.respawnMinMs, max: this.cb.pickups.respawnMaxMs };
     this.cardCount = Math.max(1, Math.min(UPGRADE_IDS.length, Math.floor(cfg.survival?.tuning?.upgradeCards ?? UPGRADES.offerSize)));
     this.label = `${code}#${round}`;
     // Its own channel per round: nothing addressed to an earlier round's world can reach this one.
@@ -507,11 +525,20 @@ export class GameWorld {
     return upgradedMaxHealth(this.sv?.playerHealth ?? 0, build.mods);
   }
 
-  /** Survival: a player's health is now `hp` (everyone is told: the HUD's bar, and the team mates'). */
+  /**
+   * A player's maximum health in any mode (Phase 3.21.7): Survival's (the base, Vitality included); in Aliens vs. Zombies the species'
+   * own (alien 100, zombie 150); the same for everybody in Free-for-All (100).
+   */
+  private maxHealth(rec: PlayerRecord): number {
+    if (this.sv) return this.maxHp(rec.build);
+    return maxHealthFor(this.cb, this.mode.rules.teams === 'two-teams' && rec.team ? (TEAM_SPECIES[rec.team] as CombatSpecies) : null);
+  }
+
+  /** A player's health is now `hp` (everyone is told: the HUD's bar, the enemy bars, and the team mates'). */
   private setHealth(rec: PlayerRecord, hp: number, cause: HealthCause, by: number): void {
     rec.hp = hp;
     rec.info.hp = hp;
-    const msg: HealthMessage = [rec.info.id, hp, this.maxHp(rec.build), cause, by];
+    const msg: HealthMessage = [rec.info.id, hp, this.maxHealth(rec), cause, by];
     this.emit('player:health', msg);
   }
 
@@ -665,8 +692,10 @@ export class GameWorld {
     // Frost Touch (Phase 3.19.6): a zombie that survives the hit is slowed for a moment; a boss shrugs part of it off (Phase 3.19.9).
     const resist = (this.bots.info(id)?.kind ?? 0) >= BOSS_WIRE ? Math.max(0, Math.min(0.95, this.sv!.boss.frostResist)) : 0;
     const frost = !r.defeated && mods.frostMs > 0 && this.bots.slow(id, 1 - (1 - mods.frostFactor) * (1 - resist), mods.frostMs * (1 - resist));
+    const pushed = r.defeated ? 0 : this.knockZombie(rec, id);
     const msg: ZombieHitMessage = [id, r.hp, r.max, rec.info.id, rec.info.ko, r.defeated ? 1 : 0];
-    if (frost) msg.push(1);
+    if (frost || pushed > 0) msg.push(frost ? 1 : 0);
+    if (pushed > 0) msg.push(pushed);
     this.emit('zombie:hit', msg);
     if (!r.defeated) return;
     this.bots.deactivate(id);
@@ -676,6 +705,24 @@ export class GameWorld {
       this.setHealth(rec, Math.min(max, rec.hp + mods.healPerDefeat), 'regen', 0);
     }
     this.director.zombieDefeated(id);
+  }
+
+  /**
+   * Survival's Energy Pulse knockback (Phase 3.21.7): a zombie that survives the hit is pushed straight away from the player by its
+   * type's distance (Runner 1.0 m, Normal 0.8 m, Tank 0.3 m; the Zombie King is immune), smoothly and never through a wall or a
+   * building (the zombie manager moves it on the navigation grid). Returns the distance it was pushed (0: not at all).
+   */
+  private knockZombie(rec: PlayerRecord, id: number): number {
+    if (!this.bots || rec.primary !== 'energy-pulse') return 0;
+    const b = this.bots.info(id);
+    if (!b) return 0;
+    const dist = zombieKnockback(this.cb, b.kind);
+    if (!(dist > 0)) return 0;
+    const a = rec.info;
+    let dx = b.x - a.x, dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.05) { dx /= len; dz /= len; } else { dx = Math.sin(a.yaw); dz = Math.cos(a.yaw); }
+    return this.bots.knock(id, dx, dz, dist, this.cb.knock.durationMs, this.cb.knock.gapMs) ? dist : 0;
   }
 
   /**
@@ -807,13 +854,13 @@ export class GameWorld {
       // A special's cooldown keeps running while away (a reconnect never resets it).
       specialReadyAt: reserved?.specialReadyAt ?? 0, specialSeq: -1, stompTimer: undefined,
       tally: this.tallyFor(e.session ?? `#${e.id}`),
-      hp: 0, hurtUntil: 0,
+      hp: 0, hurtUntil: 0, knockUntil: 0,
       // Survival upgrades (Phase 3.19.6): a returning page finds its build (levels and open cards) where it left it.
       build: this.sv ? this.buildFor(e.session ?? `#${e.id}`) : newBuild(), regenAt: 0, regenAcc: 0,
     };
-    // Survival: full health (with Vitality's bonus), or what a returning page had.
-    if (this.sv) {
-      const max = this.maxHp(rec.build);
+    // Full health (Survival: with Vitality's bonus), or what a returning page had.
+    {
+      const max = this.maxHealth(rec);
       rec.hp = reserved ? Math.max(0, Math.min(max, reserved.hp)) : max;
       info.hp = rec.hp;
     }
@@ -836,7 +883,8 @@ export class GameWorld {
       ...(this.teamMode && !this.survival ? { teamScores: [this.teamScores.aliens, this.teamScores.zombies] as [number, number] } : {}),
       radar: this.radarFor(rec, now),
       ...(this.bots ? { bots: this.bots.snapshot() } : {}),
-      ...(this.director ? { survival: this.director.state(), upgrades: this.upgradeState(rec.build), maxHp: this.maxHp(rec.build) } : {}),
+      maxHp: this.maxHealth(rec),
+      ...(this.director ? { survival: this.director.state(), upgrades: this.upgradeState(rec.build) } : {}),
     });
     this.others(rec).emit('player:joined', wire(rec, now));
     this.emit('world:count', this.players.size);
@@ -1090,7 +1138,7 @@ export class GameWorld {
       if (tag) hits.push(p);
       else p.tally.blocked++; // the ring reached a shielded foe
     }
-    for (const p of hits) this.knockout(rec, p, now);
+    for (const p of hits) this.strike(rec, p, this.cb.stompDamage, now);
   }
 
   /**
@@ -1119,13 +1167,13 @@ export class GameWorld {
   }
 
   /**
-   * Survival's Full Health pickup (Phase 3.19.3): restores the taker's health at once. A player already at full health leaves it
-   * lying (it is not used up); an eliminated one can't reach collect() at all. Another appears 25–40 s later.
+   * The Full Health pickup (Survival: Phase 3.19.3; the player-versus-player modes: Phase 3.21.7): restores the taker's health at once,
+   * to their own maximum. A player already at full health leaves it lying (it is not used up); an eliminated one can't reach
+   * collect() at all. Another appears 25–40 s later.
    */
   private collectHealth(rec: PlayerRecord, c: Collectible, cid: number): void {
-    const sv = this.sv;
-    const max = this.maxHp(rec.build); // the upgraded maximum (Vitality, Phase 3.19.6)
-    if (!sv || rec.hp <= 0 || rec.hp >= max) return;
+    const max = this.maxHealth(rec); // Survival: the upgraded maximum (Vitality, Phase 3.19.6)
+    if (this.healthMax <= 0 || rec.hp <= 0 || rec.hp >= max) return;
     this.collectibles.delete(cid); // synchronous: a second request for it finds nothing
     rec.tally.powerups++;
     const msg: TakenMessage = [cid, rec.info.id, 'health', 0];
@@ -1303,8 +1351,9 @@ export class GameWorld {
     info.x = s.x; info.y = s.y; info.z = s.z; info.yaw = s.yaw; info.vx = 0; info.vz = 0; info.vy = 0;
     const msg: RespawnMessage = [info.id, s.x, s.y, s.z, s.yaw, SPAWN_PROTECTION_MS];
     this.emit('player:respawn', msg);
-    // Survival: an eliminated player returns (at an intermission) with some health back.
-    if (this.sv && rec.hp <= 0) this.setHealth(rec, Math.min(this.maxHp(rec.build), this.sv.reviveHealth), 'revive', 0);
+    rec.knockUntil = 0;
+    // An eliminated player returns with their health back: Survival (at an intermission) some of it, the other modes all of it (Phase 3.21.7).
+    if (rec.hp <= 0) this.setHealth(rec, this.sv ? Math.min(this.maxHealth(rec), this.sv.reviveHealth) : this.maxHealth(rec), 'revive', 0);
   }
 
   private scheduleRespawn(rec: PlayerRecord): void {
@@ -1355,7 +1404,9 @@ export class GameWorld {
     }
     // Counted when the shield stood between the swing and its target: the shielded player was nearer than whoever was hit (or nobody was).
     if (stopped && (!best || stoppedD <= bestD)) stopped.tally.blocked++;
-    if (best) this.knockout(rec, best, now);
+    // A landed primary takes the species' damage; an Energy Pulse in Aliens vs. Zombies also pushes the opponent back (Phase 3.21.7).
+    // A shielded or protected foe was never a candidate above, so a blocked attack neither hurts nor pushes.
+    if (best) this.strike(rec, best, this.primaryDamage(rec), now, true);
   }
 
   /**
@@ -1382,7 +1433,7 @@ export class GameWorld {
       const best = this.flameTarget(rec, Math.min(rec.flameReach, flameFront(now - rec.flameFrom, this.cfg.flameRange)), now);
       if (best) {
         rec.flameTagged = true; // this click has scored; the next click can tag again
-        this.knockout(rec, best, now);
+        this.strike(rec, best, this.cb.flameDamage, now);
       }
     }
     rec.flameTimer = setTimeout(() => this.flameTick(rec), POWERUPS.flame.tickMs);
@@ -1473,7 +1524,51 @@ export class GameWorld {
     return !(this.teamMode && !this.mode.rules.friendlyTagging && by.team !== null && by.team === p.team);
   }
 
-  /** `rec` tagged `best`: scores, the three-second respawn and the knockout message (axe, flame and snowball alike). */
+  /** The species a player fights as in a team mode (Aliens vs. Zombies), or null in Free-for-All. */
+  private teamSpecies(rec: PlayerRecord): CombatSpecies | null {
+    return this.mode.rules.teams === 'two-teams' && rec.team ? (TEAM_SPECIES[rec.team] as CombatSpecies) : null;
+  }
+
+  /** What one landed primary attack of `rec` takes from a player (HP): the species' in Aliens vs. Zombies, the same for everybody in Free-for-All. */
+  private primaryDamage(rec: PlayerRecord): number {
+    return primaryDamageFor(this.cb, this.teamSpecies(rec));
+  }
+
+  /**
+   * `rec`'s attack landed on `victim` (Phase 3.21.7: health-based fights; every way of tagging comes here: the primary, the Flame
+   * Blaster, a snowball, a Zombie Stomp): it takes `damage`, and everyone hears the health. Only at 0 is the victim eliminated (the
+   * score, the team total and the respawn countdown are knockout()'s, as before); otherwise the Energy Pulse may push them back
+   * (`push`). A foe who can't be tagged (a team mate, shielded, protected, already down) is never hurt or pushed.
+   */
+  private strike(rec: PlayerRecord, victim: PlayerRecord, damage: number, now: number, push = false): void {
+    if (!this.play || this.pausedAt) return; // the round is over (or not started): nothing counts
+    if (!this.canTag(rec, victim, now) || victim.hp <= 0) return;
+    const hp = Math.max(0, victim.hp - Math.max(0, damage));
+    this.setHealth(victim, hp, 'hit', rec.info.id);
+    if (hp <= 0) return this.knockout(rec, victim, now);
+    if (push) this.pushPlayer(rec, victim, now);
+  }
+
+  /**
+   * The Energy Pulse's knockback on a player (Phase 3.21.7, Aliens vs. Zombies only): the alien species' distance, straight away from
+   * the attacker. Never while a shove is still running on the victim (no accumulation). The victim's page carries it out with its own
+   * collision, so nobody is pushed through a wall; this message only decides whether, which way and how far.
+   */
+  private pushPlayer(by: PlayerRecord, victim: PlayerRecord, now: number): void {
+    if (by.primary === 'axe' || by.abilityUntil[FLAME] > now) return;
+    const dist = playerKnockback(this.cb, this.teamSpecies(by), by.primary);
+    if (!(dist > 0) || now < victim.knockUntil) return;
+    const a = by.info, v = victim.info;
+    let dx = v.x - a.x, dz = v.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.05) { dx /= len; dz /= len; } else { dx = Math.sin(a.yaw); dz = Math.cos(a.yaw); } // standing on each other: along the attacker's facing
+    const { durationMs, gapMs } = this.cb.knock;
+    victim.knockUntil = now + durationMs + gapMs;
+    const msg: KnockMessage = [v.id, Math.round(dx * 100) / 100, Math.round(dz * 100) / 100, dist, durationMs];
+    this.emit('player:knock', msg);
+  }
+
+  /** `rec` defeated `best` (health 0): scores, the three-second respawn and the knockout message (axe, flame and snowball alike). */
   private knockout(rec: PlayerRecord, best: PlayerRecord, now: number): void {
     if (!this.play) return; // the round is over (or not started): nothing scores
     if (!this.canTag(rec, best, now)) return; // a team mate (or already down): never scores
@@ -1489,6 +1584,11 @@ export class GameWorld {
     const now = this.now();
     if (!this.play || this.pausedAt || this.disposed || !this.live(best) || !taggable(best, now)) return;
     if (this.survival) return this.hurt(best, bot, now);
+    // Development bots in a player-versus-player round: a swipe takes the zombie's damage, like a zombie player's.
+    if (best.hp <= 0) return;
+    const hp = Math.max(0, best.hp - this.cb.species.zombie.primaryDamage);
+    this.setHealth(best, hp, 'hit', bot.id);
+    if (hp > 0) return;
     if (this.teamMode) this.teamScores.zombies++;
     this.takeOut(best, bot.id, bot.tags, now);
     this.log(`bot #${bot.id} tagged ${best.info.name} (${best.info.out} times out)`);
@@ -1573,7 +1673,7 @@ export class GameWorld {
     this.emit('powerup:spawned', collectibleMessage(c));
   }
 
-  /** Survival (Phase 3.19.3): a Full Health pickup on reachable ground (never while the match is over). */
+  /** A Full Health pickup on reachable ground (Survival: Phase 3.19.3; the other modes: Phase 3.21.7; never while a Survival match is over). */
   private spawnHealth(avoid = -1): void {
     if (this.disposed || this.director?.over || this.countOf(true) >= this.healthMax) return;
     const spot = this.pickSpot(avoid, this.healthSpots);
@@ -1585,8 +1685,8 @@ export class GameWorld {
 
   /** A taken Full Health pickup is replaced after a random delay (healthRespawnMinMs–healthRespawnMaxMs). */
   private scheduleHealth(emptied: number): void {
-    const sv = this.sv!;
-    this.later(sv.healthRespawnMinMs + Math.random() * Math.max(0, sv.healthRespawnMaxMs - sv.healthRespawnMinMs), () => this.spawnHealth(emptied));
+    const { min, max } = this.healthRespawn;
+    this.later(min + Math.random() * Math.max(0, max - min), () => this.spawnHealth(emptied));
   }
 
   /** A replacement appears after a random delay (COLLECTIBLES.respawnMinMs–respawnMaxMs). */
@@ -1642,7 +1742,7 @@ export class GameWorld {
         const x = f.bx + f.dx * hit.s, z = f.bz + f.dz * hit.s;
         const msg: SnowHitMessage = [f.id, hit.p.info.id, x, f.oy + SNOWBALLS.handUp + snowballHeight(hit.s), z];
         this.emit('snowball:hit', msg);
-        this.knockout(f.owner, hit.p, now);
+        this.strike(f.owner, hit.p, this.cb.snowballDamage, now);
         continue;
       }
       f.s = s1;
@@ -1708,6 +1808,9 @@ function wire(rec: PlayerRecord, now = Date.now()): PlayerInfo {
 function taggable(p: PlayerRecord, now: number): boolean {
   return p.respawnAt === 0 && p.protectUntil <= now && p.abilityUntil[SHIELD] <= now;
 }
+
+/** Power-up spots on the ground (indices into POWERUP_POINTS): where the player-versus-player modes' Full Health pickups may lie. */
+const GROUND_SPOTS: readonly number[] = POWERUP_POINTS.map((p, i) => ({ p, i })).filter(({ p }) => p.y <= 0.5).map(({ i }) => i);
 
 function collectibleMessage(c: Collectible): CollectibleMessage {
   const s = POWERUP_POINTS[c.spot];

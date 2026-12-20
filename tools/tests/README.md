@@ -856,6 +856,22 @@ node --disable-warning=ExperimentalWarning tools/tests/boss-shield.mjs http://lo
 
 Server load: `tools/performance/release-load.mjs` (see docs/DEPLOYMENT.md, Capacity).
 
+## Phase 3.21.7 — health-based combat and knockback
+
+```
+npm run build
+SOLO_TESTING=1 MP_PORT=3101 node server/index.ts --dev        # for combat.mjs (it starts two more servers itself, ports 3102 and 3103)
+node tools/tests/combat.mjs http://127.0.0.1:3101
+node tools/tests/combat-survival.mjs                          # starts its own Survival server on 3104; the headless part needs none
+PORT=3370 SOLO_TESTING=1 node server/index.ts                  # production build, for the browser part
+node tools/tests/combat-ui.mjs http://localhost:3370/ [--phone] [--shots DIR]
+```
+
+See [docs/COMBAT.md](../../docs/COMBAT.md). The suites written for the one-hit game (`team-mode`, `rounds`, `lobby`, `ffa-species`, `snowballs`,
+`results`, `strengths`…) still describe the older rules: run them against a server started with `COMBAT_TUNING='{"oneHit":true}'` (development
+only) and they pass as before (team-mode 153/153, rounds 149/149, lobby 205, ffa-species 72, snowballs 48/48 when this was checked). On the default
+numbers the ones that expect a single hit to knock someone out fail at exactly those checks.
+
 ## v0.4.0 mobile review
 
 ```

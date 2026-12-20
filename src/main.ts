@@ -6,6 +6,7 @@ import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/P
 import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
 import { applyPreset, DEFAULT_LOOKS, PRESETS, sanitizeLook, type Look, type SpeciesId } from '../shared/cosmetics.ts';
+import { COMBAT } from '../shared/combat.ts';
 import { moveSpeedFactor, primaryRange, PRIMARIES, PULSE_WALL_SLACK, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } from '../shared/abilities.ts';
 import type { UsedMessage } from '../shared/protocol';
 import { DEFAULT_TUNING, PlayerController } from './character/PlayerController';
@@ -55,6 +56,7 @@ import { RoomClient } from './net/RoomClient';
 import { MODES, type TeamId } from '../shared/modes.ts';
 import { Hud, isolate } from './ui/Hud';
 import { Crosshair } from './ui/Crosshair';
+import { OverheadBars } from './ui/OverheadBars';
 import { Lobby } from './ui/Lobby';
 import { PortraitStudio } from './ui/Portraits';
 import { RoundUi } from './ui/RoundUi';
@@ -565,6 +567,9 @@ async function start(): Promise<void> {
   const remotes = new RemotePlayers(scene, stubGround, stubCollision, document.getElementById('labels')!); // the town's ground comes with buildWorld
   // Zombie bots (Phase 3.18.3A): drawn from the server's snapshots; none in the normal game.
   const bots = new BotCrowd(scene, stubGround);
+  // Enemy health bars (Phase 3.21.7): over an opponent's head for a moment after a hit or while the crosshair is on them.
+  const bars = new OverheadBars(document.getElementById('labels')!);
+  const barKey = (id: number) => (isBotId(id) ? `b${id}` : `p${id}`);
   // Survival (Phase 3.19.1): the match HUD (Phase 3.19.3: health, zombies left); empty outside a Survival game.
   const survivalHud = new SurvivalHud(app);
   // Survival's boss waves (Phase 3.19.9): the boss bar, and his slam warning, aura, rise and slam jump in the world.
@@ -762,6 +767,7 @@ async function start(): Promise<void> {
       wasConnected = status === 'connected';
     },
     onWelcome: (you, first) => {
+      bars.clear(); // a new world: nobody's health carries over
       // The room made the name unique: say so once per room (kept as is on refreshes, reconnects and rematches).
       const code = rooms.room?.code ?? '';
       if (first && you.name !== nickname && nameNoticeRoom !== code) hud.feed(`${isolate(nickname)} is taken in this room, so you are ${isolate(you.name)}`, true);
@@ -785,6 +791,7 @@ async function start(): Promise<void> {
     // Knockout game: stars where the tagged player stood, and a line in the feed.
     onKnockout: (victim, by) => {
       const me = net.you?.id;
+      bars.forget(barKey(victim)); // defeated: its bar goes with it
       const t = performance.now() / 1000;
       const p = victim === me ? state.position : remotes.positionOf(victim);
       if (p) stars.play(p.x, p.y, p.z, t);
@@ -823,7 +830,7 @@ async function start(): Promise<void> {
       if (init) bots.clear();
       bots.apply(msg, performance.now() / 1000);
     },
-    onBotsReset: () => bots.clear(),
+    onBotsReset: () => { bots.clear(); bars.clear(); },
     // Survival: the server's match state (the HUD follows it); a wave starting or ending has its cue.
     onSurvival: (s, prev, init) => {
       const t = performance.now() / 1000;
@@ -839,30 +846,50 @@ async function start(): Promise<void> {
       else if (s.phase === 'defeat' && prev?.phase !== 'defeat') audio.round('end');
     },
     // Survival (Phase 3.19.3): health. A hit flashes red and thumps; a recovery (intermission, Full Health, returning) glows green.
-    onHealth: ([id, , , cause], mine) => {
+    // Phase 3.21.7: in every mode, and the opponents' health too: their bar shows for a moment, they flinch, and our own hits are confirmed by the server.
+    onHealth: ([id, hp, , cause, by], mine) => {
       const p = mine ? state.position : remotes.positionOf(id);
       if (cause === 'hit') {
         if (mine) {
           survivalHud.pulse('hit');
           if (p) audio.puff('hit', p.x, p.y + 1, p.z);
+        } else if (remotes.isFoe(id)) { // an opponent took a hit (a team mate hurt by a zombie in Survival is not shown)
+          if (p) audio.puff('hit', p.x, p.y + 1, p.z);
+          if (hp > 0) {
+            remotes.flinch(id);
+            const h = net.healthOf(id);
+            if (h) {
+              bars.note(barKey(id), h.hp, h.max);
+              bars.flash(barKey(id), performance.now() / 1000, COMBAT.bars.hurtMs / 1000);
+            }
+            if (by === net.you?.id) crosshair.hit(); // our attack landed: the server's word, shown on the reticle (the knockout that follows has its own)
+          }
         }
         return;
       }
+      if (!mine) { const h = net.healthOf(id); if (h) bars.note(barKey(id), h.hp, h.max); } // healed: the bar's value follows
       if (cause === 'regen') return; // Regeneration / Recovery (Phase 3.19.6): small, frequent top-ups; the bar just follows
       if (p && cause !== 'revive') speciesFx.convert(p.x, p.y, p.z); // the green burst: health coming back
       if (mine) survivalHud.pulse('healed'); // the bar glows (the banner already says the wave is cleared)
     },
     // Survival (Phase 3.19.3): a player's attack hit a zombie. It flinches; a defeated one pops in a green burst with stars.
-    onZombieHit: ([id, hp, max, by, , defeated, frost]) => {
+    onZombieHit: ([id, hp, max, by, , defeated, frost, knock]) => {
       const t = performance.now() / 1000;
       const boss = id === bossHud.id;
       if (boss) bossHud.hit(id, hp, max); // the boss bar follows every hit (Phase 3.19.9)
+      else if (defeated) bars.forget(barKey(id));
+      else { bars.note(barKey(id), hp, max); bars.flash(barKey(id), t, COMBAT.bars.hurtMs / 1000); } // an ordinary zombie's bar (the boss has his own)
       const at = bots.hit(id, defeated === 1, t);
       const mine = by === net.you?.id;
       if (mine) crosshair.hit(); // our attack connected: the reticle's hit marker (Phase 3.21.6)
       if (!at) return;
       if (boss && defeated) speciesFx.bossFall(at.x, at.y, at.z); // his fall: gold and green (the banner comes with the state)
       if (frost === 1) speciesFx.frost(at.x, at.y, at.z); // Frost Touch (Phase 3.19.6): an icy ring where the zombie was slowed
+      if (typeof knock === 'number' && knock > 0 && !defeated) { // Energy Pulse knockback (Phase 3.21.7): the zombie itself is moved by the server; this is the puff
+        const from = by === net.you?.id ? state.position : remotes.positionOf(by);
+        const dx = from ? at.x - from.x : 0, dz = from ? at.z - from.z : 1, len = Math.hypot(dx, dz) || 1;
+        speciesFx.shove(at.x, at.y, at.z, dx / len, dz / len);
+      }
       if (defeated) {
         stars.play(at.x, at.y, at.z, t);
         speciesFx.convert(at.x, at.y, at.z);
@@ -874,6 +901,12 @@ async function start(): Promise<void> {
     },
     // Survival upgrades (Phase 3.19.6): our levels and cards (the modifiers in net.mods are already updated).
     onUpgrades: (u, prev) => upgradePicker.set(u, prev),
+    // Energy Pulse knockback (Phase 3.21.7): the server decided; our page moves us (smoothly, through the usual collision) and everyone sees the puff.
+    onKnock: ([id, dx, dz, dist, ms], mine) => {
+      if (mine && worldReady && playing && !net.game.down) controller.knock(dx, dz, dist, ms);
+      const p = mine ? state.position : remotes.positionOf(id);
+      if (p) speciesFx.shove(p.x, p.y, p.z, dx, dz);
+    },
     // Special abilities (Phase 3.16): effects and sounds for everyone; ours also moves or animates us.
     onSpecial: (m, mine) => onSpecialUsed(m, mine),
     onSpecialRefused: (ms) => {
@@ -1572,6 +1605,8 @@ async function start(): Promise<void> {
   // is what the server will rule. The weapon's reach (`primaryAim`) is read, never assumed, so another weapon only supplies its own.
   let crosshairTargetAt = 0;
   let crosshairTargeted = false;
+  /** The foe the crosshair is on now (-1: none), by player or zombie id. */
+  let crosshairTarget = -1;
   const aimRay: AimRay = { ox: 0, oz: 0, dx: 0, dz: 1 };
   /** The current primary's reach, with Survival upgrades and the alien's longer pulse folded in. */
   const primaryAim = () => {
@@ -1579,10 +1614,10 @@ async function start(): Promise<void> {
     const team = teamNow();
     return { def: PRIMARIES[primary], range: net.survival ? upgradedRange(primaryRange(primary, team), net.mods) : primaryRange(primary, team) };
   };
-  /** Every foe the crosshair may light up: the Survival crowd, or the opposing players. Never ourselves. */
-  const eachFoe = (now: number, visit: (x: number, y: number, z: number) => void): void => {
+  /** Every foe the crosshair may light up: the Survival crowd, or the opposing players (with the id their health bar is kept under). Never ourselves. */
+  const eachFoe = (now: number, visit: (x: number, y: number, z: number, id: number) => void): void => {
     if (net.survival) bots.forEachTarget(visit);
-    else remotes.forEachFoe(now, (t) => visit(t.x, t.y, t.z));
+    else remotes.forEachFoe(now, (t) => visit(t.x, t.y, t.z, t.id));
   };
   /** Could a primary strike from the character reach a foe at (x, y, z)? Range and rise always; the cone and the walls only when asked. */
   const canStrike = (def: { halfAngle: number; maxRise: number }, range: number, fx: number, fz: number, cone: boolean, walls: boolean, x: number, y: number, z: number): boolean => {
@@ -1602,14 +1637,17 @@ async function start(): Promise<void> {
     follow.aimRay(aimRay);
     return solveAim(aimRay, state.position.x, state.position.z);
   };
-  /** A foe inside the primary's real hit area (cone, range, rise, no wall) when facing `yaw`. */
-  const aimHasTarget = (now: number, yaw: number): boolean => {
-    if (!town) return false;
+  /** The nearest foe inside the primary's real hit area (cone, range, rise, no wall) when facing `yaw`: its id, or -1 (Phase 3.21.7: its health bar shows while it is targeted). */
+  const aimTarget = (now: number, yaw: number): number => {
+    if (!town) return -1;
     const { def, range } = primaryAim();
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    let found = false;
-    eachFoe(now, (x, y, z) => {
-      if (!found && canStrike(def, range, fx, fz, true, true, x, y, z)) found = true;
+    let found = -1, foundD = Infinity;
+    const o = state.position;
+    eachFoe(now, (x, y, z, id) => {
+      if (!canStrike(def, range, fx, fz, true, true, x, y, z)) return;
+      const d = Math.hypot(x - o.x, z - o.z);
+      if (d < foundD) { foundD = d; found = id; }
     });
     return found;
   };
@@ -1620,9 +1658,20 @@ async function start(): Promise<void> {
     const blaster = abilityLeft[3] > 0;
     const snowy = !net.survival && snowNow() > 0 && !blaster;
     const cdLeft = snowy ? throwReadyAt - now : Math.max(0, controller.tuning.swingCooldown - state.swingTime);
+    if (blaster || snowy) { crosshair.set(cdLeft > 0.08 ? 'cooldown' : 'ready'); return; } // directional-cone target test is for the primary ability only
+    // The target test runs ~20 Hz, also while the attack cools down: a targeted foe's health bar shows either way (Phase 3.21.7).
+    if (now - crosshairTargetAt >= 0.05) {
+      crosshairTargetAt = now;
+      crosshairTarget = aimTarget(now, aimYawNow());
+      crosshairTargeted = crosshairTarget >= 0;
+      if (crosshairTarget >= 0) {
+        const key = barKey(crosshairTarget);
+        const h = isBotId(crosshairTarget) ? null : net.healthOf(crosshairTarget);
+        if (h) bars.note(key, h.hp, h.max);
+        bars.target(key, now, COMBAT.bars.targetMs / 1000);
+      }
+    }
     if (cdLeft > 0.08) { crosshair.set('cooldown'); return; }
-    if (blaster || snowy) { crosshair.set('ready'); return; } // directional-cone target test is for the primary ability only
-    if (now - crosshairTargetAt >= 0.05) { crosshairTargetAt = now; crosshairTargeted = aimHasTarget(now, aimYawNow()); } // ~20 Hz
     crosshair.set(crosshairTargeted ? 'target' : 'ready');
   };
 
@@ -1680,7 +1729,9 @@ async function start(): Promise<void> {
 
     follow.framingScale = playing ? 1 : 0; // the lifted framing in play, the plain orbit on the welcome screen
     if (controller.aiming) controller.aimYaw = aimYawNow(); // keep facing the crosshair through the strike
+    controller.maxPending = COMBAT.knock.maxPendingM;
     controller.update(dt, input.moveIntent(), follow.yaw); // keys and the touch joystick
+    net.shoving = controller.knocked; // an Energy Pulse is pushing us: our position goes out as when walking
     net.update();
     // Touching a collectible asks the server for it (it decides; the effect plays on its answer).
     if (playing && !game.down && !waiting && !net.paused) {
@@ -1701,7 +1752,12 @@ async function start(): Promise<void> {
     remotes.update(dt, now);
     bots.update(dt, now, camera);
     // Survival: the match panel and our health bar; a boss wave's boss bar, slam warning and aura (Phase 3.19.9).
-    if (net.survival) survivalHud.update(now, game.down, net.hp, net.maxHp, myDefeats());
+    if (net.survival) survivalHud.update(now, game.down, myDefeats());
+    // Our health bar (Phase 3.21.7: every mode). Survival's shows from the first wave; the others' during the round.
+    survivalHud.updateHealth(
+      playing && worldReady && !roundUi.resultsShown && (net.survival ? net.survival.wave > 0 && (net.survival.phase === 'wave' || net.survival.phase === 'intermission') : true),
+      net.hp, net.maxHp, game.down, !net.survival,
+    );
     bossHud.update(now);
     bossFx.update(dt, now, bossHud.id ? bots.positionOf(bossHud.id) : null, (x, z) => bots.groundAt(x, z));
     // Sounds (Phase 3.11): footsteps, jumps, landings, power-ups running out, moving sources,
@@ -1754,6 +1810,16 @@ async function start(): Promise<void> {
     lobby.renderPreview(ctx.renderer, dt); // the room lobby's character (Phase 3.16.1)
     roundUi.celebration.stage.render(ctx.renderer, dt); // the results celebration (Phase 3.18), only while it plays
     remotes.updateLabels(camera, dt);
+    // Enemy health bars (Phase 3.21.7): for the moments after a hit and while targeted: just above a player's name label, or over a zombie's head.
+    bars.update(camera, now, dt, (key) => {
+      const id = Number(key.slice(1));
+      if (key[0] === 'b') {
+        const h = bots.headOf(id);
+        return h ? { x: h.x, y: h.y, z: h.z, lift: 5, width: Math.round(34 + 10 * h.scale) } : null;
+      }
+      const s = remotes.barSpot(id);
+      return s ? { ...s, lift: 48 } : null; // clear of the name label (about 20 px tall) that sits above the head
+    }, (cx, cy, cz, x, y, z) => !!town && town.collision.sightBlocked(cx, cy, cz, x, y, z, 0.4));
     if (auto) {
       // Phase 3.18.2A: resolution and features adapt to sustained frame times; MSAA goes (once) only at a safe moment.
       const a = auto;
@@ -2085,6 +2151,18 @@ async function start(): Promise<void> {
     /** Development and benchmarks: shows a made-up snapshot (a crowd in view) or forgets every bot; the server is not involved. */
     botsApply: (msg: Parameters<typeof bots.apply>[0]) => bots.apply(msg, performance.now() / 1000),
     botsClear: () => bots.clear(),
+    /**
+     * Tests (Phase 3.21.7): combat as the page shows it: our health, the enemy bars, whether a shove is moving us, the crosshair's target and its
+     * effects counters, plus the personal bar's DOM.
+     */
+    combat: () => {
+      const bar = document.querySelector('.sv-health') as HTMLElement | null;
+      return {
+        hp: net.hp, maxHp: net.maxHp, shoving: controller.knocked, target: crosshairTarget, bars: bars.describe(), shoves: speciesFx.played.shove,
+        hud: bar ? { hidden: bar.hidden, text: bar.innerText, low: bar.classList.contains('low'), out: bar.classList.contains('out'), pvp: !!document.getElementById('app')?.classList.contains('hp-pvp'), rect: bar.hidden ? null : bar.getBoundingClientRect().toJSON() } : null,
+        health: Object.fromEntries([...net.roster.keys()].map((id) => [id, net.healthOf(id)])),
+      };
+    },
     /** Tests: the falling snow on or off (pixel measurements of a character), whatever the environment; returns its state. */
     snowfall: (on?: boolean) => { if (typeof on === 'boolean') snow.setEnabled(on); return snow.describe(); },
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),
@@ -2095,7 +2173,7 @@ async function start(): Promise<void> {
       const now = performance.now() / 1000;
       const yaw = aimYawNow();
       follow.aimRay(aimRay);
-      return { yaw, cameraYaw: wrapAngle(follow.yaw + Math.PI), target: aimHasTarget(now, yaw), ray: { ...aimRay }, reach: primaryAim().range, character: state.yaw };
+      return { yaw, cameraYaw: wrapAngle(follow.yaw + Math.PI), target: aimTarget(now, yaw) >= 0, ray: { ...aimRay }, reach: primaryAim().range, character: state.yaw };
     },
     /**
      * Teams and species abilities (Phase 3.16): our team, kit and cooldowns, the team totals, the

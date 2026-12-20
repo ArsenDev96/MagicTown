@@ -2318,6 +2318,28 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 .sv-health.out { opacity: 0.55; }
 .sv-health.hit { animation: sv-shake 0.32s ease; }
 .sv-health.healed { animation: sv-heal 0.9s ease; }
+/* Phase 3.21.7: the health bar belongs to every mode. Where the snowball count shares the bottom centre (the player-versus-player modes), the
+   count and its hints step up above the bar. */
+#app.hp-pvp .snowballs { bottom: 90px; }
+#app.hp-pvp .refill-prompt { bottom: 130px; }
+#app.hp-pvp .snow-toast { bottom: 168px; }
+/* Enemy health bars: a slim bar over an opponent's head, there only for a moment after a hit and while the crosshair is on them. */
+.ob {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(20, 14, 36, 0.62);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7), 0 1px 3px rgba(20, 14, 36, 0.45);
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.ob i { display: block; height: 100%; width: 100%; border-radius: 999px; background: linear-gradient(90deg, #3fd37a, #8ef05f); transition: width 0.2s ease; }
+.ob.low i { background: linear-gradient(90deg, #e2463c, #ff8a4c); }
+@media (prefers-reduced-motion: reduce) { .ob i { transition: none; } }
 /* Short notices ("Teleport ready in 3 s") just above the health bar. */
 #app.survival .snow-toast { bottom: 92px; }
 @keyframes sv-shake { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 6px)); } 75% { transform: translateX(calc(-50% + 6px)); } }
@@ -2645,6 +2667,9 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   #app.touch-ui .sv-health-bar { width: 110px; height: 9px; }
   #app.touch-ui .sv-health-text { min-width: 48px; font-size: 12.5px; }
   #app.touch-ui.survival .snow-toast { bottom: calc(var(--sab) + 44px); }
+  /* Phase 3.21.7: in the player-versus-player modes the snowball count sits just above the health bar, still clear of the middle of the screen. */
+  #app.touch-ui.hp-pvp .snowballs { bottom: calc(var(--sab) + 37px); padding-top: 2px; padding-bottom: 2px; }
+  #app.touch-ui.hp-pvp .snow-toast { bottom: calc(var(--sab) + 72px); }
 }
 /* Phones held upright. */
 @media (orientation: portrait) and (max-width: 600px) {

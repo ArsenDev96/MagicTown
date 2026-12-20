@@ -27,7 +27,8 @@
  *                    ability:ready  number             ms until your special is ready, after a refused request (Phase 3.16)
  *                    bots:state     BotsMessage        zombie bots' changed positions (Phase 3.18.3A; world:init carries all of them)
  *                    survival:state SurvivalState      Survival's match state (Phase 3.19.1)
- *                    player:health  HealthMessage      a player's health changed (Survival, Phase 3.19.3, to everyone)
+ *                    player:health  HealthMessage      a player's health changed (Survival, Phase 3.19.3; every mode since Phase 3.21.7; to everyone)
+ *                    player:knock   KnockMessage       an Energy Pulse pushes a player back (Phase 3.21.7, to everyone; the victim's page moves them)
  *                    zombie:hit     ZombieHitMessage   a player's attack hit a zombie (Survival, Phase 3.19.3, to everyone)
  *                    upgrade:state  UpgradeState       your upgrade levels and cards (Survival, Phase 3.19.6, to you only)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
@@ -174,6 +175,14 @@ export type KnockoutMessage =
   | [victim: PlayerId, by: PlayerId, byKnockouts: number, victimKnockedOut: number, respawnMs: number]
   | [victim: PlayerId, by: PlayerId, byKnockouts: number, victimKnockedOut: number, respawnMs: number, aliens: number, zombies: number];
 
+/**
+ * An Energy Pulse pushes player `id` back (Phase 3.21.7, Aliens vs. Zombies): [id, dx, dz (the unit direction, away from the attacker),
+ * distance (m), duration (ms)]. The server decides whether, which way and how far; the victim's own page carries it out smoothly
+ * and stops at walls (it alone knows the map) and its movement reaches everyone else through the usual player:moved. There is
+ * never more than one shove at a time on a player: the server sends none while one is still running.
+ */
+export type KnockMessage = [id: PlayerId, dx: number, dz: number, distance: number, durationMs: number];
+
 /** [id, x, y, z, yaw, ms of spawn protection left]. */
 export type RespawnMessage = [id: PlayerId, x: number, y: number, z: number, yaw: number, protectMs: number];
 
@@ -211,7 +220,7 @@ export interface PlayerInfo {
   team?: TeamId | null;
   /** ms until the player's special ability is ready (0 = ready); in every mode since Phase 3.16.5 (team modes only before). */
   special?: number;
-  /** Survival (Phase 3.19.3): health left (shared/survival.ts); missing in the other modes. */
+  /** Health left (shared/combat.ts, shared/survival.ts): every mode since Phase 3.21.7 (Survival only before); missing from older servers. */
   hp?: number;
 }
 
@@ -291,7 +300,7 @@ export interface WorldInit {
   survival?: SurvivalState;
   /** Survival (Phase 3.19.6): your upgrade levels and the cards on offer, if any (a reconnect gets them back). */
   upgrades?: UpgradeState;
-  /** Survival (Phase 3.19.8): your maximum health (Vitality included), so a new match starts from its own; missing from older servers. */
+  /** Your maximum health: Vitality included in Survival (Phase 3.19.8), the species' own in Aliens vs. Zombies, 100 in Free-for-All (Phase 3.21.7); missing from older servers. */
   maxHp?: number;
 }
 
@@ -349,6 +358,7 @@ export interface ServerToClientEvents {
   'bots:state': (msg: BotsMessage) => void;
   'survival:state': (msg: SurvivalState) => void;
   'player:health': (msg: HealthMessage) => void;
+  'player:knock': (msg: KnockMessage) => void;
   'zombie:hit': (msg: ZombieHitMessage) => void;
   /** Solo Survival pause (Phase 3.20.1): to the paused player's page only. */
   'world:paused': (msg: PausedMessage) => void;

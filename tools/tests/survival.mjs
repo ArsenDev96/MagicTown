@@ -221,10 +221,11 @@ try {
     // --- cooperation ------------------------------------------------------------------------------------------------
     head('cooperative match: health sync, Full Health, elimination and return');
     const A = await mk('Ann'), B = await mk('Bob');
-    const F1 = await mk('Ffa'), F2 = await mk('Fay'); // a Free-for-All match next door: isolation, and no Full Health there
+    const F1 = await mk('Ffa'), F2 = await mk('Fay'); // a Free-for-All match next door: isolation (Phase 3.21.7: it has its own health and Full Health pickups, but no Survival state)
     const mf = await startMatch(F1, [F2], 'free-for-all');
     check('a Free-for-All match runs alongside', mf.active);
-    check('Free-for-All has no Full Health pickup and no health', ![...F1.powerups.values()].some((p) => p[1] === 'health') && F1.init.you.hp === undefined, `${F1.powerups.size} power-ups`);
+    // Phase 3.21.7: the player-versus-player modes have health too (100 HP) and Full Health pickups of their own; what stays Survival's is the match.
+    check('Free-for-All has its own 100 HP and Full Health pickups (Phase 3.21.7), and no Survival match state', [...F1.powerups.values()].some((p) => p[1] === 'health') && F1.init.you.hp === 100 && !F1.init.survival, `${F1.powerups.size} power-ups, hp ${F1.init.you.hp}`);
     const m2 = await startMatch(A, [B]);
     check('two players start a Survival match together', m2.active);
     check('a two-player wave has more zombies', await waitFor(() => A.st?.wave === 1 && A.st.goal === zombiesForWave(1, 2, T) && B.st?.goal === A.st.goal), JSON.stringify(A.st));

@@ -20,7 +20,7 @@ export function playedClock(ms: number): string {
 
 /**
  * Survival's HUD (Phase 3.19.1; zombie combat since Phase 3.19.3; one compact row since Phase 3.21.7): a small panel (wave, zombies left, players still standing, our
- * own zombie defeats, the intermission countdown), our health bar, a red flash when a zombie hits us, a banner for wave changes,
+ * own zombie defeats, the intermission countdown), our health bar (in every mode since Phase 3.21.7: `updateHealth`), a red flash when a zombie hits us, a banner for wave changes,
  * intermissions, milestones (every five waves cleared: Phase 3.19.8) and the end, and a line for an eliminated player. Self-contained DOM, touched only when a value changes.
  * Everything shown comes from the server (shared/survival.ts); nothing here decides anything.
  */
@@ -147,6 +147,30 @@ export class SurvivalHud {
     this.lastPhase = s.phase;
   }
 
+  /**
+   * The compact personal health bar, in every mode (Phase 3.21.7; Survival only before). Every frame: `show` says whether it belongs on
+   * screen now (a game in play), `hp`/`maxHp` are ours as the server last said (null: unknown), `eliminated` that we are down, and
+   * `pvp` that this is a player-versus-player mode (where it makes room for the snowball count). It is the same bar that Survival
+   * always had; the DOM is touched only when a value changes.
+   */
+  updateHealth(show: boolean, hp: number | null, maxHp: number, eliminated: boolean, pvp: boolean): void {
+    const visible = show && hp !== null;
+    const shownHp = eliminated ? 0 : Math.max(0, hp ?? 0);
+    const hk = visible ? `${shownHp}|${maxHp}|${eliminated}|${pvp}` : '';
+    if (hk === this.healthKey) return;
+    this.healthKey = hk;
+    this.health.hidden = !visible;
+    document.getElementById('app')?.classList.toggle('hp-pvp', visible && pvp);
+    if (!visible) return;
+    const pct = maxHp > 0 ? Math.max(0, Math.min(100, (100 * shownHp) / maxHp)) : 0;
+    this.healthFill.style.width = `${pct}%`;
+    this.healthText.textContent = `${shownHp} / ${maxHp}`;
+    this.health.setAttribute('aria-valuenow', String(shownHp));
+    this.health.setAttribute('aria-valuemax', String(maxHp));
+    this.health.classList.toggle('low', pct <= 30);
+    this.health.classList.toggle('out', eliminated);
+  }
+
   /** A banner of its own (Phase 3.19.9: the boss's rage and fall) for `seconds`, from `now` (s). */
   announce(title: string, sub: string, now: number, seconds: number, note = '', style: BannerStyle = ''): void {
     this.say(title, sub, now + seconds, note, style);
@@ -182,7 +206,7 @@ export class SurvivalHud {
    * Every frame. `now`: performance.now()/1000. `eliminated`: this player is out. `hp`/`maxHp`: our health (null: unknown yet).
    * `defeats`: the zombies we defeated this match.
    */
-  update(now: number, eliminated: boolean, hp: number | null, maxHp: number, defeats: number): void {
+  update(now: number, eliminated: boolean, defeats: number): void {
     const s = this.state;
     if (!s || s.wave === 0) return;
     // A paused match (Phase 3.20.1) shows its intermission's time left without counting down.
@@ -201,23 +225,6 @@ export class SurvivalHud {
       (this.bar.firstElementChild as HTMLElement).style.width = `${s.goal > 0 ? Math.round((100 * s.defeated) / s.goal) : 0}%`;
       this.panel.classList.toggle('done', s.phase !== 'wave');
       this.panel.classList.toggle('danger', s.phase === 'wave' && s.alive <= 1 && s.total > 1);
-    }
-    // Health.
-    const showHealth = hp !== null && (s.phase === 'wave' || s.phase === 'intermission');
-    const shownHp = eliminated ? 0 : Math.max(0, hp ?? 0);
-    const hk = showHealth ? `${shownHp}|${maxHp}|${eliminated}` : '';
-    if (hk !== this.healthKey) {
-      this.healthKey = hk;
-      this.health.hidden = !showHealth;
-      if (showHealth) {
-        const pct = maxHp > 0 ? Math.max(0, Math.min(100, (100 * shownHp) / maxHp)) : 0;
-        this.healthFill.style.width = `${pct}%`;
-        this.healthText.textContent = `${shownHp} / ${maxHp}`;
-        this.health.setAttribute('aria-valuenow', String(shownHp));
-        this.health.setAttribute('aria-valuemax', String(maxHp));
-        this.health.classList.toggle('low', pct <= 30);
-        this.health.classList.toggle('out', eliminated);
-      }
     }
     // The banner (an intermission shows its countdown).
     const showBanner = now < this.bannerUntil;

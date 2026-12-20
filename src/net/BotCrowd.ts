@@ -159,11 +159,19 @@ export class BotCrowd {
    * Visits every zombie in play now (Phase 3.21.6, for the aiming crosshair in Survival): feet
    * positions as displayed. Defeated and dying ones are already out of this set.
    */
-  forEachTarget(visit: (x: number, y: number, z: number) => void): void {
+  forEachTarget(visit: (x: number, y: number, z: number, id: number) => void): void {
     for (const bot of this.bots.values()) {
       const p = bot.state.position;
-      visit(p.x, p.y, p.z);
+      visit(p.x, p.y, p.z, bot.id);
     }
+  }
+
+  /** The point above a zombie's head (m), where its health bar goes (Phase 3.21.7), or null for one not shown. */
+  headOf(id: number): { x: number; y: number; z: number; scale: number } | null {
+    const b = this.bots.get(id);
+    if (!b) return null;
+    const p = b.state.position, k = b.character.object.scale.y;
+    return { x: p.x, y: p.y + 1.85 * k, z: p.z, scale: k };
   }
 
   private release(bot: Bot): void {

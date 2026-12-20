@@ -30,6 +30,7 @@
 import { BOT_ID_BASE, BOT_TUNING as T, BotState, type BotStateId, type BotsMessage, type BotWire } from '../shared/bots.ts';
 import { SWING_IMPACT_MS, wrapAngle } from '../shared/protocol.ts';
 import { RESPAWN_POINTS } from '../shared/respawn-points.ts';
+import { knockProgress } from '../shared/combat.ts';
 import { NAV, centreX, centreZ, findPath, lineClear, nearestWalkable, pathOut, room, walkable } from './navigation.ts';
 
 /** The part of a player the bots read (the world's PlayerRecord satisfies it). */
@@ -106,6 +107,17 @@ interface Bot extends BotView {
   /** Frost Touch (Phase 3.19.6): moves at `slowFactor` of its speed until `slowUntil` (the bots' clock, ms). */
   slowUntil: number;
   slowFactor: number;
+  /**
+   * Energy Pulse knockback (Phase 3.21.7): the shove's unit direction and distance (m), its length (ms; 0: none running), how far into
+   * it the bot is (ms), the share of it already applied (0–1), and when another shove may start (the bots' clock, ms).
+   */
+  knockX: number;
+  knockZ: number;
+  knockDist: number;
+  knockMs: number;
+  knockAt: number;
+  knockDone: number;
+  knockFreeAt: number;
   swing: number;
   /** A tagging bot's target and its swipe's impact time; the next swipe may start at `tagReadyAt`. */
   target: BotTarget | null;
@@ -499,6 +511,29 @@ export class BotManager {
   }
 
   /**
+   * Energy Pulse knockback (Phase 3.21.7): a bot in play is pushed `dist` metres along the unit direction (dx, dz) over `ms`, eased,
+   * on top of whatever it is doing (it is not stunned: it keeps hunting, and every step of the shove is checked against the
+   * navigation grid, so it never goes through a wall or a building). Refused (false) while a shove is still running or within
+   * `gapMs` after it, so repeated hits never add up. A bot out of play or out of health is never pushed.
+   */
+  knock(id: number, dx: number, dz: number, dist: number, ms: number, gapMs = 0): boolean {
+    const b = this.bots[id - BOT_ID_BASE];
+    if (!b || b.state === BotState.Inactive || b.hp <= 0 || !(dist > 0) || !(ms > 0)) return false;
+    const len = Math.hypot(dx, dz);
+    if (!(len > 1e-6)) return false;
+    const now = this.clock();
+    if (now < b.knockFreeAt || b.knockMs > 0) return false;
+    b.knockX = dx / len;
+    b.knockZ = dz / len;
+    b.knockDist = dist;
+    b.knockMs = ms;
+    b.knockAt = 0;
+    b.knockDone = 0;
+    b.knockFreeAt = now + ms + Math.max(0, gapMs);
+    return true;
+  }
+
+  /**
    * Survival's Frost Touch (Phase 3.19.6): a bot in play moves at `factor` (0–1) of its speed for `ms` (the bots' clock, so a
    * pause holds it). A new slow replaces a weaker or shorter one, never shortens one. Returns whether the bot was slowed.
    */
@@ -695,6 +730,7 @@ export class BotManager {
       pursue, wander: spec ? (T.wanderSpeed * pursue) / T.pursueSpeed : this.wanderSpeed, cooldownMs: spec ? spec.cooldownMs : 0,
       reach: spec?.reach && spec.reach > 0 ? spec.reach : 0, holdUntil: 0,
       state: BotState.Idle, yaw, speed: 0, slowUntil: 0, slowFactor: 1, swing: 0,
+      knockX: 0, knockZ: 0, knockDist: 0, knockMs: 0, knockAt: 0, knockDone: 0, knockFreeAt: 0,
       target: null, impactAt: 0, tagReadyAt: 0,
       path: new Float32Array(128), pathLen: 0, pathAt: 0,
       goalX: x, goalZ: z, hasGoal: false, needsPath: false, pathedAt: 0, planFails: 0, pathGoalX: 0, pathGoalZ: 0,
@@ -767,7 +803,9 @@ export class BotManager {
     this.nextPathBot = (this.nextPathBot + 1) % Math.max(1, n);
     for (let k = 0; k < n; k++) {
       const b = bots[k];
-      if (b.state !== BotState.Inactive) this.move(b, dt, now);
+      if (b.state === BotState.Inactive) continue;
+      this.move(b, dt, now);
+      if (b.knockMs > 0) this.shove(b, dt);
     }
     this.unhashBots();
     chasers.clear(); // nor does the count of hunters
@@ -1496,6 +1534,25 @@ export class BotManager {
     } else if (want === 0) {
       b.checkAt = now; b.checkX = b.x; b.checkZ = b.z;
       b.crowded = 0;
+    }
+  }
+
+  /** One tick of a bot's knockback (Phase 3.21.7): the next slice of the eased shove, in steps of 0.1 m that each stay on walkable ground. */
+  private shove(b: Bot, dt: number): void {
+    b.knockAt += dt * 1000;
+    const f = knockProgress(b.knockAt, b.knockMs);
+    const metres = (f - b.knockDone) * b.knockDist;
+    b.knockDone = f;
+    if (f >= 1) b.knockMs = 0;
+    if (metres <= 0) return;
+    const steps = Math.max(1, Math.ceil(metres / 0.1));
+    const sx = (b.knockX * metres) / steps, sz = (b.knockZ * metres) / steps;
+    for (let i = 0; i < steps; i++) {
+      const nx = b.x + sx, nz = b.z + sz;
+      if (walkable(nx, nz)) { b.x = nx; b.z = nz; }
+      else if (sx !== 0 && walkable(nx, b.z)) b.x = nx; // slid along a wall
+      else if (sz !== 0 && walkable(b.x, nz)) b.z = nz;
+      else { b.knockMs = 0; return; } // a wall: the rest of the shove is lost
     }
   }
 

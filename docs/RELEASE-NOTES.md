@@ -2,6 +2,9 @@
 
 ## Next (not deployed yet)
 
+- **Health-based fights in Free-for-All and Aliens vs. Zombies.** A hit no longer knocks anyone out: players have health (aliens 100, zombies 150 in Aliens vs. Zombies; 100 for everyone in Free-for-All). An alien's Energy Pulse takes 25, a zombie's Swipe 35 (25 in Free-for-All), snowballs and flames 10, the Stomp 20. You are out only at 0, and come back with full health. Full Health pickups lie in the town in both modes. Shields still block everything. Details in [COMBAT.md](COMBAT.md).
+- **Energy Pulse knockback.** A pulse that lands pushes the target back: a zombie hit by an alien 0.8 m in Aliens vs. Zombies, and in Survival a Runner 1.0 m, a Normal zombie 0.8 m, a Tank 0.3 m (the Zombie King is not moved). It is smooth, stops at walls and buildings, never stuns, and cannot pile up.
+- **Health bars on screen.** The compact health bar is now in every mode; an enemy's bar shows for a moment after they are hurt and while you aim at them.
 - **Smarter zombies in Survival.** Zombies now surround you instead of piling into one spot, spread out and cut corners on the way, split up between players standing together, search where you were last seen, and gather around the building when you climb onto a roof, each on its own spot. Each zombie moves a little differently from the others. They are no faster, tougher or stronger than before.
 - **Survival has no snowballs.** No snow piles, no snowball count and no throwing in Survival. You fight with the Energy Pulse, Teleport, power-ups and upgrades. The health bar moves down into the space the snowball count used. Free-for-All and Aliens vs. Zombies keep snowballs as before.
 

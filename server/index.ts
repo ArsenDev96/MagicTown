@@ -40,6 +40,7 @@ import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import { COLLECTIBLES, FLAME_RANGE_MAX, POWERUPS, isCollectibleKind } from '../shared/powerups.ts';
 import { parseResume, parseSession, type ClientToServerEvents, type ServerToClientEvents } from '../shared/protocol.ts';
 import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
+import { oneHitCombat, type CombatOverrides } from '../shared/combat.ts';
 import { BOSS_GROUPS, SURVIVAL, ZOMBIE_KINDS, type BossGroup, type SurvivalOverrides } from '../shared/survival.ts';
 import type { PickReply } from '../shared/upgrades.ts';
 import { Lobby, type Conn } from './rooms.ts';
@@ -130,6 +131,20 @@ function survivalTuning(): SurvivalOverrides & { upgradeCards?: number } {
     return out as SurvivalOverrides;
   } catch {
     console.warn('[mp] SURVIVAL_TUNING is not valid JSON: ignored');
+    return {};
+  }
+}
+/**
+ * Health, damage and knockback can be overridden for tests (COMBAT_TUNING='{"species":{"alien":{"primaryDamage":50}}}', or '{"oneHit":true}' for
+ * the one-hit game of the earlier phases), never in production. Numbers only; withCombat() drops anything else (shared/combat.ts).
+ */
+function combatTuning(): CombatOverrides {
+  if (PRODUCTION || !process.env.COMBAT_TUNING) return {};
+  try {
+    const raw = JSON.parse(process.env.COMBAT_TUNING) as Record<string, unknown>;
+    return raw && typeof raw === 'object' ? (raw.oneHit === true ? oneHitCombat() : (raw as CombatOverrides)) : {};
+  } catch {
+    console.warn('[mp] COMBAT_TUNING is not valid JSON: ignored');
     return {};
   }
 }
@@ -276,7 +291,7 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(http, {
 let nextId = 1;
 /** Connected pages, by socket id. */
 const conns = new Map<string, Conn>();
-const worldConfig: WorldConfig = { maxPowerups: MAX_POWERUPS, onlyKinds: ONLY_KINDS, flameRange: FLAME_RANGE, bots: DEV_BOTS, botManager: botsCode?.BotManager };
+const worldConfig: WorldConfig = { maxPowerups: MAX_POWERUPS, onlyKinds: ONLY_KINDS, flameRange: FLAME_RANGE, bots: DEV_BOTS, botManager: botsCode?.BotManager, combat: combatTuning() };
 /**
  * Survival (Phase 3.19.1) needs the bots' code and the navigation tables (about 10 MB). They are loaded the first time a Survival
  * game is about to start, not at startup: a server nobody plays Survival on never carries them. Memoised; false if loading failed.

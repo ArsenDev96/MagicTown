@@ -15,8 +15,9 @@
  * modes stop team mates tagging each other. The legacy axe ('axe') is no longer anyone's primary
  * ability; its definition stays for the Flame Blaster's pace and old tests.
  *
- * All of them are the same abstract arcade tag as the axe: a tag knocks the other player out for a
- * moment and scores one knockout. Nothing is graphic: magic energy, a cartoon arm swipe and a
+ * All of them are the same abstract arcade tag as the axe: a landed hit takes health (Phase 3.21.7, see
+ * shared/combat.ts: the damage, the health and the Energy Pulse knockback), and the one that brings the other
+ * player to 0 knocks them out for a moment and scores one knockout. Nothing is graphic: magic energy, a cartoon arm swipe and a
  * magical ground ring.
  *
  * Equipment priority (left click), the same in every mode: the Flame Blaster while it lasts, else a

@@ -11,6 +11,8 @@
  *   every other zombie of the wave (those he summoned included) are defeated.
  */
 
+import { COMBAT } from './combat.ts';
+
 /**
  * Zombie types (Phase 3.19.7): Survival's computer-controlled zombies come in three kinds. Player-controlled zombies and the
  * other modes never use them. A kind's index here is its number on the wire (BotWire's 8th entry) and its column in `waveMix`.
@@ -128,8 +130,8 @@ export const SURVIVAL = {
   /** Zombies appear at least this far from every player in play. */
   zombieClearOfPlayers: 24,
 
-  /** Players' health. */
-  playerHealth: 100,
+  /** Players' health (the alien's, shared/combat.ts: Survival's players are aliens). */
+  playerHealth: COMBAT.species.alien.maxHealth,
   /**
    * The zombie types (Phase 3.19.7): health (before the multiplayer scaling), chase speed (m/s, final), what one landed swipe
    * takes, the time between one zombie's landed swipes (ms), and body size. Normal is the zombie of Phases 3.19.3–3.20.
@@ -142,7 +144,7 @@ export const SURVIVAL = {
   /** After a hit, a player takes no damage for this long. */
   hurtImmunityMs: 800,
   /** What a player's primary attack takes from a zombie (there are no snowballs in Survival, Phase 3.21). */
-  primaryDamage: 25,
+  primaryDamage: COMBAT.species.alien.primaryDamage,
   /** At each intermission: survivors recover this much (never above the maximum); the eliminated return with `reviveHealth`. */
   intermissionHeal: 30,
   reviveHealth: 50,
@@ -285,19 +287,23 @@ export interface BossRecord {
 }
 
 /**
- * Why a player's health changed: a zombie's hit, the intermission's recovery, a Full Health pickup, returning to play, or (Phase
+ * Why a player's health changed: a hit (a zombie's, or in the player-versus-player modes another player's), the intermission's recovery, a Full Health pickup, returning to play, or (Phase
  * 3.19.6 upgrades) a quiet top-up from Regeneration or Recovery (`regen`) or a Vitality pick raising the maximum (`upgrade`).
  */
 export type HealthCause = 'hit' | 'heal' | 'pickup' | 'revive' | 'regen' | 'upgrade';
 
-/** `player:health` (Survival): [player id, health, maximum, cause, by (the zombie's id for a hit, else 0)]. */
+/**
+ * `player:health` (every mode since Phase 3.21.7): [player id, health, maximum, cause, by (for a hit: the attacker's id, a player's or a
+ * zombie's; else 0)]. A hit that leaves health above zero is the only message about it; at zero `player:ko` follows.
+ */
 export type HealthMessage = [id: number, hp: number, max: number, cause: HealthCause, by: number];
 
 /**
  * `zombie:hit` (Survival): [zombie id, its health left, its maximum, the player who hit it, their defeats so far, 1 if defeated,
- * 1 if the hit froze it (Frost Touch, Phase 3.19.6; missing from older servers)].
+ * 1 if the hit froze it (Frost Touch, Phase 3.19.6; missing from older servers), how far the Energy Pulse pushed it back in metres
+ * (Phase 3.21.7; 0 or missing: not at all; the zombie's own position travels with the bots' snapshots, this is only for the effect)].
  */
-export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1, frost?: 0 | 1];
+export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1, frost?: 0 | 1, knock?: number];
 
 /**
  * The tuning with overrides (SURVIVAL_TUNING, tests): zombie types merge per kind and per field; a `waveMix` given without

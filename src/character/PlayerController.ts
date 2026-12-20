@@ -1,3 +1,4 @@
+import { knockProgress } from '../../shared/combat';
 import { SWING_COOLDOWN_MS } from '../../shared/protocol';
 import { ROOF_MAX_SLOPE, roofStepOffset, STEP_UP, type CollisionWorld } from '../world/CollisionWorld';
 import type { Heightfield } from '../world/Heightfield';
@@ -131,6 +132,20 @@ export class PlayerController {
   /** The last support found was a roof (Phase 3.5.1): its slope is followed exactly. */
   onRoof = false;
   private speedFactor = 1;
+  /**
+   * Energy Pulse knockback (Phase 3.21.7): the server decided that we are pushed (direction, distance, duration); this carries it out.
+   * The shove is displacement on top of our own movement (never a stun: input, facing and attacks go on), eased over its duration,
+   * and moves through the same collision as walking, so it stops at walls and buildings. A new shove is absorbed into the one still
+   * running, and what is left of both is capped at `maxPending`, so repeated hits can never accumulate.
+   */
+  private knockX = 0;
+  private knockZ = 0;
+  private knockTotal = 0;
+  private knockMs = 0;
+  private knockAt = 0;
+  private knockDone = 0;
+  /** The most displacement (m) that may be waiting at once (shared/combat.ts: COMBAT.knock.maxPendingM). */
+  maxPending = 1;
 
   constructor(
     private readonly state: PlayerState,
@@ -179,6 +194,33 @@ export class PlayerController {
   }
 
   /**
+   * Starts a shove: `dist` metres along the unit direction (dx, dz) over `ms`. Ignored while knocked out.
+   */
+  knock(dx: number, dz: number, dist: number, ms: number): void {
+    const len = Math.hypot(dx, dz);
+    if (!this.enabled || !(len > 1e-6) || !(dist > 0) || !(ms > 0)) return;
+    // What is still to travel of the shove in progress, plus the new one.
+    const left = this.knockTotal * (1 - this.knockDone);
+    let vx = this.knockX * left + (dx / len) * dist;
+    let vz = this.knockZ * left + (dz / len) * dist;
+    const total = Math.hypot(vx, vz);
+    if (total > this.maxPending) { vx *= this.maxPending / total; vz *= this.maxPending / total; }
+    const t = Math.hypot(vx, vz);
+    if (!(t > 1e-6)) return;
+    this.knockX = vx / t;
+    this.knockZ = vz / t;
+    this.knockTotal = t;
+    this.knockMs = ms;
+    this.knockAt = 0;
+    this.knockDone = 0;
+  }
+
+  /** Whether a shove is still moving us. */
+  get knocked(): boolean {
+    return this.knockMs > 0;
+  }
+
+  /**
    * Jump request (one per Space press; holding Space does not repeat). Only from the ground:
    * no double jumps. A press just before landing is kept and performed on landing.
    */
@@ -218,6 +260,7 @@ export class PlayerController {
       this.swingQueued = false;
       this.jumpQueued = false;
       this.aimHold = 0;
+      this.knockMs = 0;
       s.velocity.x = 0;
       s.velocity.z = 0;
       s.vy = 0;
@@ -267,15 +310,25 @@ export class PlayerController {
     // on a slope).
     const onRoof = this.onRoof || s.airborne;
     const x0 = s.position.x, z0 = s.position.z;
-    const dist = Math.hypot(s.velocity.x, s.velocity.z) * dt;
+    // The shove's share of this frame (m along its direction): the next slice of the eased displacement.
+    let shove = 0;
+    if (this.knockMs > 0) {
+      this.knockAt += dt * 1000;
+      const f = knockProgress(this.knockAt, this.knockMs);
+      shove = (f - this.knockDone) * this.knockTotal;
+      this.knockDone = f;
+      if (f >= 1) { this.knockMs = 0; this.knockTotal = 0; this.knockDone = 0; }
+    }
+    const dist = Math.hypot(s.velocity.x * dt + this.knockX * shove, s.velocity.z * dt + this.knockZ * shove);
     const steps = Math.min(8, Math.max(1, Math.ceil(dist / (t.radius * 0.5))));
     const h = dt / steps;
     const p = this.probe;
     p.x = s.position.x;
     p.z = s.position.z;
+    const sx = (this.knockX * shove) / steps, sz = (this.knockZ * shove) / steps;
     for (let i = 0; i < steps; i++) {
-      p.x += s.velocity.x * h;
-      p.z += s.velocity.z * h;
+      p.x += s.velocity.x * h + sx;
+      p.z += s.velocity.z * h + sz;
       let standY = footY;
       if (onRoof) standY = Math.max(footY, this.world.roofBelow(p.x, p.z, footY + STEP_UP + ROOF_MAX_SLOPE * Math.hypot(p.x - x0, p.z - z0)));
       if (this.world.resolveCircle(p, t.radius, footY, this.normal, standY)) {
@@ -284,6 +337,16 @@ export class PlayerController {
         if (vn < 0) {
           s.velocity.x -= vn * this.normal.x;
           s.velocity.z -= vn * this.normal.z;
+        }
+        // A wall in the shove's way: the part going into it is lost (it slides along the wall, or stops).
+        if (shove > 0) {
+          const kn = this.knockX * this.normal.x + this.knockZ * this.normal.z;
+          if (kn < 0) {
+            this.knockX -= kn * this.normal.x;
+            this.knockZ -= kn * this.normal.z;
+            const kl = Math.hypot(this.knockX, this.knockZ);
+            if (kl > 1e-3) { this.knockX /= kl; this.knockZ /= kl; this.knockTotal *= kl; } else this.knockMs = 0;
+          }
         }
       }
     }

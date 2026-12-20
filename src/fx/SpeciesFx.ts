@@ -75,8 +75,8 @@ export class SpeciesFx {
   private time = 0;
   /** The reach (m) the last Energy Pulse was drawn to (tests). */
   lastPulseReach = 0;
-  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall', number> = {
-    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0,
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall' | 'shove', number> = {
+    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0, shove: 0,
   };
 
   constructor(private readonly scene: Object3D) {
@@ -195,6 +195,19 @@ export class SpeciesFx {
       const speed = 0.4 + Math.random() * 0.8;
       const c = i % 2 ? FX_COLORS.frost : FX_COLORS.frostEdge;
       this.particle(x + Math.cos(a) * 0.35, y + 0.3 + Math.random() * 1.1, z + Math.sin(a) * 0.35, Math.cos(a) * speed, 0.3 + Math.random() * 0.6, Math.sin(a) * speed, 0.6 + Math.random() * 0.3, c, 0.2);
+    }
+  }
+
+  /**
+   * An Energy Pulse pushes someone back (Phase 3.21.7): a small soft ring at their feet and a few violet sparkles trailing behind them,
+   * opposite to the push (the unit direction (dx, dz) is the way they go). Subtle: no flash, nothing that hides the character.
+   */
+  shove(x: number, y: number, z: number, dx: number, dz: number): void {
+    this.played.shove++;
+    this.ring('ground', x, y + 0.06, z, 0, 0.18, 0.9, 0.28, FX_COLORS.pulseEdge, 0.7, 0);
+    for (let i = 0; i < 7; i++) {
+      const back = 0.6 + Math.random() * 1.2;
+      this.particle(x - dx * 0.2 + (Math.random() - 0.5) * 0.4, y + 0.15 + Math.random() * 0.5, z - dz * 0.2 + (Math.random() - 0.5) * 0.4, -dx * back, 0.4 + Math.random() * 0.6, -dz * back, 0.25 + Math.random() * 0.15, i % 2 ? FX_COLORS.pulse : FX_COLORS.pulseEdge, 0.2);
     }
   }
 
