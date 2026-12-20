@@ -351,6 +351,8 @@ const TUNING = {
   healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000,
 };
 const T = withTuning(TUNING);
+// v0.4.2: wave 5 is a Zombie King wave (the King and his escorts), so a wave's size is not always zombiesForWave
+const waveGoal = (w, players, tun) => (isBossWave(w, tun) ? bossEscorts(w, players, tun) + 1 : zombiesForWave(w, players, tun));
 const rand = () => Math.random().toString(36).slice(2, 10);
 const all = [];
 const open = (name, session = 'en' + rand()) => new Promise((resolve, reject) => {
@@ -565,7 +567,7 @@ async function lostMatch() {
   const wall = Date.now() - t0;
   const r = B.room.round?.survival;
   info(`lost: ${JSON.stringify(r)} after ${wall} ms of wall time, ${paused} ms of it paused`);
-  check('every player down: results `defeat`, wave 6 reached, 5 waves completed, every zombie defeated counted', !!r && r.result === 'defeat' && r.wave === 6 && r.cleared === 5 && r.defeated === [1, 2, 3, 4, 5].reduce((a, w) => a + zombiesForWave(w, 1, T), 0) && !('waves' in r), JSON.stringify(r));
+  check('every player down: results `defeat`, wave 6 reached, 5 waves completed, every zombie defeated counted', !!r && r.result === 'defeat' && r.wave === 6 && r.cleared === 5 && r.defeated === [1, 2, 3, 4, 5].reduce((a, w) => a + waveGoal(w, 1, T), 0) && !('waves' in r), JSON.stringify(r));
   check('time in play leaves out the 3 s pause (it is the wall time less the pause, within a second)', !!r && Math.abs(r.activeMs - (wall - paused)) < 1500 && r.activeMs < wall - 2000, `${r?.activeMs} vs ${wall - paused}`);
   const me = B.room.round?.standings?.find((s) => s.id === B.id());
   check('the results list the upgrades taken, in order, one after each wave (5)', !!me && me.upgrades?.length === 5 && me.upgrades.map((u) => u.wave).join() === '1,2,3,4,5' && me.upgrades.every((u) => UPGRADE_DEFS[u.id] && u.level >= 1) && me.score === r.defeated, JSON.stringify(me?.upgrades));
@@ -595,7 +597,7 @@ async function duo() {
     await inBreak(P, w);
     for (const c of [P, Q]) if (await offerFor(c, w)) await c.req('upgrade:pick', [w, preferred(c.up.offer.cards)]);
   }
-  check('wave 5: two players face the scaled endless wave (4 zombies: 1 + 1.5 for the wave, × 1.5 for two)', await inWave(P, 5) && P.st.goal === zombiesForWave(5, 2, T), `${P.st?.goal} vs ${zombiesForWave(5, 2, T)}`);
+  check('wave 5: two players face the Zombie King wave (the King and his escorts, scaled for two)', await inWave(P, 5) && P.st.goal === waveGoal(5, 2, T), `${P.st?.goal} vs ${waveGoal(5, 2, T)}`);
   await sleep(300);
   const pick = (s) => JSON.stringify([s.wave, s.phase, s.goal, s.defeated, s.mix, s.power, s.alive, s.total]);
   check('both pages hold the same match state (wave, goal, defeated, mix, strength factors, players)', await waitFor(() => P.st.n === Q.st.n && pick(P.st) === pick(Q.st), 3000), `${pick(P.st)} | ${pick(Q.st)}`);

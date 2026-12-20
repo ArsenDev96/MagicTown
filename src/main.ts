@@ -49,7 +49,7 @@ import { BossHud } from './ui/BossHud';
 import { BossFx, type BossEvents } from './fx/BossFx';
 import { UpgradePicker } from './ui/UpgradePicker';
 import { NO_MODS, upgradedCooldownMs, upgradedRange, type UpgradeMods } from '../shared/upgrades.ts';
-import { BOSS_NAMES, isMilestone, SURVIVAL, type BossState, type SurvivalState } from '../shared/survival.ts';
+import { BOSS_NAMES, bossAt, isMilestone, SURVIVAL, type BossState, type SurvivalState } from '../shared/survival.ts';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
@@ -830,6 +830,8 @@ async function start(): Promise<void> {
     onBots: (msg, init) => {
       if (init) bots.clear();
       bots.apply(msg, performance.now() / 1000);
+      // A full list says how hurt each zombie is: a page that joined or reconnected late shows the true bar for a zombie it has not seen hit.
+      if (msg.full) for (const w of msg.bots) if (w[8] !== undefined && w[7] !== undefined && bossAt(w[7]) === null && !bars.known(barKey(w[0]))) bars.note(barKey(w[0]), w[8], 100);
     },
     onBotsReset: () => { bots.clear(); bars.clear(); },
     // Survival: the server's match state (the HUD follows it); a wave starting or ending has its cue.

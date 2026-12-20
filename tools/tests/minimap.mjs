@@ -279,8 +279,12 @@ head('1 server: which actions reveal (Free-for-All, same-species opponents)');
   K2.put(10, 10); K3.put(30, 30); K1.put(10, 11.2, Math.PI);
   await sleep(1800);
   t0 = Date.now();
-  K1.swing(); // tags Kimi, who stands in front
-  await sleep(PRIMARIES['energy-pulse'].impactMs + 500);
+  // v0.4.2: health-based combat: a tag takes 25 of 100 health, so four tags (one per cooldown) knock Kimi out
+  for (let i = 0; i < 4 && !K1.since('player:ko', t0).length; i++) {
+    K1.swing(); // tags Kimi, who stands in front
+    await sleep(PRIMARIES['energy-pulse'].impactMs + 500);
+    if (!K1.since('player:ko', t0).length) await sleep(1700);
+  }
   const ko = K1.since('player:ko', t0).at(-1);
   check('Kimi was tagged (to test a knocked-out swing)', !!ko && ko.msg[0] === K2.id(), JSON.stringify(K1.ev.slice(-4).map((e) => e.ev)));
   if (ko) {

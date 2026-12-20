@@ -643,7 +643,7 @@ export class BotManager {
   /** Every active bot, for world:init and the periodic full snapshot. */
   snapshot(): BotsMessage {
     const bots: BotWire[] = [];
-    for (const b of this.bots) if (b.state !== BotState.Inactive) bots.push(this.wireOf(b));
+    for (const b of this.bots) if (b.state !== BotState.Inactive) bots.push(this.wireOf(b, true));
     return { n: this.tick, full: 1, bots };
   }
 
@@ -1609,7 +1609,7 @@ export class BotManager {
 
   // --- Snapshots --------------------------------------------------------------------------------------------------
 
-  private wireOf(b: Bot): BotWire {
+  private wireOf(b: Bot, health = false): BotWire {
     const w = b.wire;
     w[1] = Math.round(b.x * 100) / 100;
     w[2] = Math.round(b.z * 100) / 100;
@@ -1617,6 +1617,9 @@ export class BotManager {
     w[4] = Math.round(b.speed * 10) / 10;
     w[5] = b.state;
     w[6] = b.swing;
+    // Full lists only: how hurt a zombie is (percent left), for pages that joined or reconnected after the hits.
+    if (health && b.maxHp > 0 && b.hp > 0 && b.hp < b.maxHp) { w[7] = b.kind; w[8] = Math.max(1, Math.min(99, Math.round((100 * b.hp) / b.maxHp))); }
+    else if (w.length > 8) w.length = 8;
     return w;
   }
 
@@ -1628,7 +1631,7 @@ export class BotManager {
     list.length = 0;
     for (const b of this.bots) {
       if (b.state === BotState.Inactive) continue;
-      const w = this.wireOf(b);
+      const w = this.wireOf(b, full);
       const changed = w[1] !== b.sentX || w[2] !== b.sentZ || w[3] !== b.sentYaw || w[4] !== b.sentSpeed || w[5] !== b.sentState || w[6] !== b.sentSwing;
       if (changed) { b.sentX = w[1]; b.sentZ = w[2]; b.sentYaw = w[3]; b.sentSpeed = w[4]; b.sentState = w[5]; b.sentSwing = w[6]; }
       if (changed || full) list.push(w);

@@ -32,10 +32,17 @@ const waitFor = async (fn, ms = 6000) => {
 };
 const open = (name, { session = 'rs' + rand(), origin, quick } = {}) => new Promise((resolve, reject) => {
   const s = io(server, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session, ...(quick !== undefined ? { quick } : {}) }, extraHeaders: origin ? { Origin: origin } : undefined });
-  const c = { s, name, session, room: null, init: null, inits: 0, moved: [], errors: [], st: null, bots: new Map(), hp: null, hits: [], drop: null };
+  const c = { s, name, session, room: null, init: null, inits: 0, moved: [], errors: [], st: null, bots: new Map(), hp: null, hits: [], drop: null, healths: [], kos: [], respawns: [], taken: [], zhits: [], seq: 0, sw: 0 };
+  c.move = (x, y, z, yaw = 0) => s.emit('player:move', [++c.seq, x, y, z, yaw, 0, 0, 0]);
+  c.swing = () => s.emit('player:swing', ++c.sw);
   s.on('room:error', (e) => c.errors.push(e));
   s.on('survival:state', (m) => { if (!c.st || m.n > c.st.n) c.st = m; });
   s.on('bots:state', (m) => { if (m.full) c.bots.clear(); for (const w of m.bots) { if (w[5] === BotState.Inactive) c.bots.delete(w[0]); else c.bots.set(w[0], [...w]); } });
+  s.on('player:health', (m) => { c.healths.push({ m, t: Date.now() }); });
+  s.on('player:ko', (m) => c.kos.push(m));
+  s.on('player:respawn', (m) => c.respawns.push(m));
+  s.on('powerup:taken', (m) => c.taken.push(m));
+  s.on('zombie:hit', (m) => c.zhits.push(m));
   s.on('player:health', (m) => { if (m[0] === c.init?.you.id) { c.hp = m[1]; if (m[3] === 'hit') c.hits.push(Date.now()); } });
   s.on('disconnect', (reason) => { if (reason !== 'io client disconnect') c.drop = { reason, at: Date.now() }; });
   s.on('room:state', (r) => { c.room = r; });
@@ -129,6 +136,50 @@ const te = await T1.req('round:end');
 check('…and ends with results', te.ok && (await T1.state('results')));
 for (const c of [T1, T2]) c.s.disconnect();
 
+// 7b health-based Free-for-All (v0.4.2): damage, healing, elimination and respawn, over the wire with the production rules
+{
+  const P1 = await open('Pia', { origin: allowed ?? undefined });
+  const P2 = await open('Pax', { origin: allowed ?? undefined });
+  await P1.req('room:create', { mode: 'free-for-all', roundSeconds: 300 });
+  await waitFor(() => P1.room?.code);
+  await P2.req('room:join', P1.room.code);
+  await waitFor(() => P1.room?.members.length === 2);
+  await P1.req('room:ready', true); await P2.req('room:ready', true);
+  await P1.req('room:start', {});
+  check('a Free-for-All round starts and is active', (await P1.state('active', 9000)) && (await P2.state('active', 3000)) && !!P1.init?.you && !!P2.init?.you);
+  const maxHp = P1.init.you.hp;
+  check('players start with 100 health', maxHp === 100 && P2.init.you.hp === 100, String(maxHp));
+  const pk = P1.init.powerups.find((q) => q[1] === 'health');
+  check('Full Health pickups lie in the town', !!pk, JSON.stringify(P1.init.powerups.map((q) => q[1])));
+  const [, , px, py, pz] = pk ?? [0, '', 0, 0, 0];
+  await sleep(2500); // past the spawn protection
+  // P2 stands 1.4 m from P1, facing it
+  const atk = P2, vic = P1, vid = P1.init.you.id, aid = P2.init.you.id;
+  vic.move(px, py, pz, 0); atk.move(px, py, pz + 1.4, Math.PI); await sleep(400);
+  const hpOf = (c, id, from) => c.healths.filter((h) => h.t >= from && h.m[0] === id).map((h) => h.m);
+  let t0 = Date.now();
+  atk.swing();
+  await waitFor(() => hpOf(vic, vid, t0).some((m) => m[3] === 'hit'), 2500);
+  const hit = hpOf(vic, vid, t0).find((m) => m[3] === 'hit');
+  check('a hit takes 25 (not a knockout): 75/100, credited to the attacker', hit?.[1] === 75 && hit?.[2] === 100 && hit?.[4] === aid, JSON.stringify(hit));
+  check('the attacker is told too', hpOf(atk, vid, t0).some((m) => m[1] === 75));
+  check('nobody was knocked out by one hit', vic.kos.length === 0);
+  t0 = Date.now();
+  vic.s.emit('powerup:collect', pk[0]);
+  await waitFor(() => hpOf(vic, vid, t0).some((m) => m[3] === 'pickup'), 2500);
+  const heal = hpOf(vic, vid, t0).find((m) => m[3] === 'pickup');
+  check('a Full Health pickup heals to 100/100', heal?.[1] === 100 && heal?.[2] === 100, JSON.stringify(heal));
+  check('the pickup is used up for everyone', await waitFor(() => atk.taken.some((m) => m[0] === pk[0]), 1500));
+  // Four hits in a row take the player out; it comes back with full health
+  t0 = Date.now();
+  for (let i = 0; i < 4 && !vic.kos.length; i++) { atk.swing(); await sleep(2100); }
+  check('four hits eliminate the player (health 0 and a knockout)', await waitFor(() => vic.kos.length > 0, 3000) && hpOf(vic, vid, t0).some((m) => m[1] === 0), JSON.stringify(hpOf(vic, vid, t0)));
+  check('the hits were 75, 50, 25, 0', JSON.stringify(hpOf(vic, vid, t0).filter((m) => m[3] === 'hit').map((m) => m[1]).slice(0, 4)) === '[75,50,25,0]', JSON.stringify(hpOf(vic, vid, t0).map((m) => m[1])));
+  check('the knocked-out player respawns in a few seconds', await waitFor(() => vic.respawns.length > 0, 8000));
+  check('…with full health again (revive 100/100)', await waitFor(() => hpOf(vic, vid, t0).some((m) => m[3] === 'revive' && m[1] === 100), 3000));
+  P1.s.disconnect(); P2.s.disconnect();
+}
+
 // 8 Survival, solo, with the server's own zombies
 const S = await open('Sol', { origin: allowed ?? undefined });
 const sm = await S.req('room:create', { mode: 'survival' });
@@ -176,6 +227,34 @@ await S2.req('room:start', {});
 await waitFor(() => S2.st?.wave === 1 && S3.st?.wave === 1, 15000);
 const np = await S2.req('game:pause', true);
 check('two players: the pause is refused (only a solo match pauses), both on wave 1', !np.ok && np.code === 'not-solo' && S3.st?.wave === 1, JSON.stringify(np));
+// v0.4.2: a page that reconnects mid-wave learns how hurt each zombie is (the 9th entry of the full list)
+{
+  await waitFor(() => S2.bots.size > 0, 8000);
+  let hurtId = null;
+  for (let tries = 0; tries < 6 && hurtId === null; tries++) {
+    const z = [...S2.bots.values()].find((w) => !S2.zhits.some((h) => h[0] === w[0]));
+    if (!z) break;
+    S2.move(z[1], 0.1, z[2] - 1.0, 0); await sleep(500);
+    const cur = S2.bots.get(z[0]); if (cur) { S2.move(cur[1], 0.1, cur[2] - 1.0, 0); await sleep(250); }
+    S2.swing();
+    await waitFor(() => S2.zhits.some((h) => h[0] === z[0]), 2500);
+    const h = S2.zhits.find((q) => q[0] === z[0]);
+    if (h && h[5] !== 1 && h[1] > 0 && h[1] < h[2]) hurtId = z[0];
+    await sleep(2300);
+  }
+  check('a zombie was hurt but not defeated (setup)', hurtId !== null);
+  const sess3 = S3.session;
+  S3.s.disconnect();
+  await sleep(300);
+  const S3b = await open('Sue', { session: sess3, origin: allowed ?? undefined });
+  await waitFor(() => S3b.init && S3b.init.bots, 8000);
+  const w = S3b.init?.bots?.bots.find((q) => q[0] === hurtId);
+  const hz = S2.zhits.find((q) => q[0] === hurtId);
+  const expect = hz ? Math.round((100 * hz[1]) / hz[2]) : -1;
+  check('the returning page is told how hurt that zombie is (percent left)', !!w && typeof w[8] === 'number' && Math.abs(w[8] - expect) <= 25 && w[8] < 100, JSON.stringify({ w, expect }));
+  check('an unhurt zombie carries no health entry', S3b.init.bots.bots.some((q) => q[8] === undefined));
+  S3b.s.disconnect();
+}
 for (const c of [S, S2, S3]) c.s.disconnect();
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nAll release checks passed');
 process.exit(failed ? 1 : 0);

@@ -1813,3 +1813,10 @@ Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base
 - **New checks:** release-smoke (all three modes, Survival in production), release-page, release-layout, boss-shield.
 - **Load measured locally** with tools/performance/release-load.mjs. Capacity, deployment and rollback to `a4ab119` (v0.3.0, the deployed checkpoint) are in docs/DEPLOYMENT.md; release notes are in docs/RELEASE-NOTES.md.
 - **Not deployed or merged.**
+
+## 19o. v0.4.2 release checkpoint (branch feature/aliens-vs-zombies, from 4d0907f)
+
+- **Contents beyond v0.4.0:** health-based fights in Free-for-All and Aliens vs. Zombies (25 per hit; 100 health, zombies 150), Energy Pulse knockback, health bars, smarter zombies, no snowballs in Survival, the Zombie King on waves 5, 10, 15, … (v0.4.1), the centred third-person camera with a compact Survival HUD, and the landscape-phone combat review (Phase 3.21.7A: information HUD at most 10.7%, see docs/MOBILE-COMBAT-REVIEW.md).
+- **Fix:** late-join zombie health. BotWire gains a 9th entry (health left in percent, 1–99) on hurt zombies in the full lists only; the page seeds the target bar from it (src/main.ts onBots). Unhurt zombies and every normal update are unchanged (7 or 8 entries).
+- **Tests:** release-smoke now covers health-based Free-for-All under production rules (hit 75/100, Full Health pickup, four hits to a knockout, respawn at 100/100) and the late-join zombie health. Outdated expectations fixed: endless.mjs and zombie-types.mjs (wave 5 is a King wave), minimap.mjs (one tag no longer knocks out). No game defects were found in the Survival regressions.
+- **Version** 0.4.2 (package.json, package-lock.json). Not deployed, not merged into main.

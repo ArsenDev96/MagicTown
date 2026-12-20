@@ -1,6 +1,11 @@
 # MagicTown release notes
 
-## Next (not deployed yet)
+## v0.4.2: release checkpoint (not deployed yet)
+
+Replaces v0.3.0, which is live at https://magictown.onrender.com/ (commit `a4ab119`). This version also contains everything below it (the combat, camera, HUD and phone work after v0.4.0). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+- **Fixed: hurt zombies on a late-joining or returning page.** A page that joined or came back in the middle of a Survival wave saw every zombie at full health, so the bar of the zombie you aimed at was wrong until you hit it again. The periodic full zombie list (and the list a joining page receives) now says how much health a hurt zombie has left, in percent.
+- **Phones held sideways:** the permanent information on screen takes at most 10.7% of the screen (was up to 16.6%), the middle of the screen stays clear, text no longer catches camera drags, and the enemy bars and name labels are limited in a crowd (the one you aim at comes first).
 
 - **Health-based fights in Free-for-All and Aliens vs. Zombies.** A hit no longer knocks anyone out: players have health (aliens 100, zombies 150 in Aliens vs. Zombies; 100 for everyone in Free-for-All). An alien's Energy Pulse takes 25, a zombie's Swipe 35 (25 in Free-for-All), snowballs and flames 10, the Stomp 20. You are out only at 0, and come back with full health. Full Health pickups lie in the town in both modes. Shields still block everything. Details in [COMBAT.md](COMBAT.md).
 - **Energy Pulse knockback.** A pulse that lands pushes the target back: a zombie hit by an alien 0.8 m in Aliens vs. Zombies, and in Survival a Runner 1.0 m, a Normal zombie 0.8 m, a Tank 0.3 m (the Zombie King is not moved). It is smooth, stops at walls and buildings, never stuns, and cannot pile up.
@@ -24,7 +29,7 @@ There are three modes: **Free-for-All**, **Aliens vs. Zombies** and **Survival**
   - **Normal.**
   - **Runner:** orange clothes, fast.
   - **Tank:** dark red clothes, big and tough.
-- **The Zombie King:** a boss on every tenth wave. He has a Ground Slam (shown on the ground before it lands; step out of the ring or jump), summons zombies, and goes into Rage below 30% health.
+- **The Zombie King:** a boss on every fifth wave (5, 10, 15, …). He has a Ground Slam (shown on the ground before it lands; step out of the ring or jump), summons zombies, and goes into Rage below 30% health.
 - **Upgrades between waves:** pick one of three cards. There are nine upgrades: Vitality, Quick Pulse, Power Surge, Long Reach, Fast Feet, Resistance, Regeneration, Frost Touch and Recovery. If time runs out, one is chosen for you.
 - **Health:**
   - Zombies hurt you, and your health recovers between waves.

@@ -156,7 +156,8 @@ function directorRuns() {
     };
     let ok = true, statsOk = true, capOk = true, wireOk = true;
     const lines = [];
-    for (let wave = 1; wave <= 5; wave++) {
+    // v0.4.2: waves 1–4 only: wave 5 is a Zombie King wave (the King and his escorts), which tools/tests/boss.mjs covers
+    for (let wave = 1; wave <= 4; wave++) {
       spawned.length = 0;
       if (wave === 1) {
         d.start();

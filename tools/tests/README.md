@@ -972,3 +972,7 @@ with attacking, retreating and attacking, jumping while aiming, the special abil
 and a drag that starts on each piece of the HUD (it must still turn the camera). Every step also checks 44 px buttons on screen and
 clear of the notch, no page scroll or zoom, no information piece over a touch control, and nothing but the minimap (which forwards a drag
 to the camera) catching a finger in the gesture area. Screenshots with `--shots`: look at them.
+
+## v0.4.2 release checks
+
+`release-smoke.mjs` (production server, as above) also plays a health-based Free-for-All round with two raw players (a hit takes 25, a Full Health pickup heals, four hits eliminate, the player respawns at 100/100) and checks that a returning Survival page is told how hurt a zombie is (BotWire 9th entry). `endless.mjs`, `zombie-types.mjs` and `minimap.mjs` were updated for the Zombie King on wave 5 and for health-based hits.
