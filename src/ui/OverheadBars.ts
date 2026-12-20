@@ -33,6 +33,8 @@ interface Bar {
   shown: boolean;
   /** Showing until (s): after a hit, and while targeted. */
   until: number;
+  /** The crosshair's stay (s): the targeted opponent's bar comes first when too many are up. */
+  targetUntil: number;
   /** Fades in and out when hidden by or visible from behind an obstacle (0–1), and when its last test ran (s). */
   alpha: number;
   lastAlpha: number;
@@ -56,7 +58,11 @@ export class OverheadBars {
   private readonly active = new Set<string>();
   private readonly v = new Vector3();
 
-  constructor(private readonly layer: HTMLElement) {}
+  /**
+   * `limit`: the most bars drawn at once (Phase 3.21.7A): in a crowd the targeted opponent's bar comes first, then the most recently
+   * hurt; the rest wait (they come back when a place frees up, as long as their time lasts). 0 or less: no limit.
+   */
+  constructor(private readonly layer: HTMLElement, private readonly limit: () => number = () => 0) {}
 
   private bar(key: string): Bar {
     let b = this.bars.get(key);
@@ -68,7 +74,7 @@ export class OverheadBars {
     const fill = document.createElement('i');
     el.append(fill);
     this.layer.append(el);
-    b = { el, fill, hp: 1, max: 1, pct: 100, shown: false, until: 0, alpha: 0, lastAlpha: -1, occluded: false, testAt: 0, lx: NaN, ly: NaN, width: 0 };
+    b = { el, fill, hp: 1, max: 1, pct: 100, shown: false, until: 0, targetUntil: 0, alpha: 0, lastAlpha: -1, occluded: false, testAt: 0, lx: NaN, ly: NaN, width: 0 };
     this.bars.set(key, b);
     return b;
   }
@@ -94,7 +100,9 @@ export class OverheadBars {
 
   /** The crosshair is on the opponent: its bar shows for `seconds` from `now` (never shortening a longer stay). */
   target(key: string, now: number, seconds: number): void {
-    this.show(this.bar(key), key, now + seconds);
+    const b = this.bar(key);
+    if (now + seconds > b.targetUntil) b.targetUntil = now + seconds;
+    this.show(b, key, now + seconds);
   }
 
   private show(b: Bar, key: string, until: number): void {
@@ -153,6 +161,7 @@ export class OverheadBars {
     const w = window.innerWidth, h = window.innerHeight;
     const cam = camera.position;
     const fade = dt / FADE_TIME;
+    const crowd = this.crowd(now);
     for (const key of this.active) {
       const b = this.bars.get(key);
       if (!b) { this.active.delete(key); continue; }
@@ -181,7 +190,7 @@ export class OverheadBars {
           b.testAt = now + TEST_EVERY * (0.8 + 0.4 * Math.random());
           b.occluded = blocked(cam.x, cam.y, cam.z, spot.x, spot.y, spot.z);
         }
-        b.alpha = b.occluded ? Math.max(0, b.alpha - fade) : Math.min(1, b.alpha + fade);
+        b.alpha = b.occluded || (crowd !== null && !crowd.has(key)) ? Math.max(0, b.alpha - fade) : Math.min(1, b.alpha + fade);
       } else b.alpha = 0;
       // The bar leaves with its time: it fades over its last quarter second.
       const fadeOut = Math.min(1, (b.until - now) / 0.25);
@@ -208,6 +217,15 @@ export class OverheadBars {
         b.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0)`;
       }
     }
+  }
+
+  /** The bars that may show now when more are up than the limit allows (null: all of them may). */
+  private crowd(now: number): Set<string> | null {
+    const cap = this.limit();
+    if (cap <= 0 || this.active.size <= cap) return null;
+    const rank = (b: Bar) => (b.targetUntil > now ? 1e6 : 0) + b.until;
+    const keys = [...this.active].filter((k) => this.bars.has(k)).sort((a, c) => rank(this.bars.get(c)!) - rank(this.bars.get(a)!));
+    return new Set(keys.slice(0, cap));
   }
 
   private hide(b: Bar): void {

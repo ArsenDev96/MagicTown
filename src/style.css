@@ -2023,8 +2023,12 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 /* Very short landscape (under 300 px, the smallest iPhones with the bars): Interact moves left of
    Jump, above Sprint, so it stays below the round bar; the buttons keep their size. */
 @media (orientation: landscape) and (max-height: 300px) {
-  .tc-interact { right: 96px; bottom: 150px; }
   #app.touch-ui .scoreboard { right: calc(var(--sar) + 300px); }
+}
+/* Phase 3.21.7A: the same for every phone held sideways up to 380 px tall: above Jump, Interact ("Knock over snowman", "Refill") reached up
+   into the minimap on 320–374 px screens (the notch's home-indicator inset included). */
+@media (orientation: landscape) and (max-height: 380px) {
+  .tc-interact { right: 96px; bottom: 150px; }
 }
 /* Portrait: the action cluster spans most of the width, so the snowball count and its hints move to
    the joystick side, above the joystick ring. */
@@ -2712,3 +2716,60 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
 @media (max-height: 300px) and (orientation: landscape) and (min-width: 560px) {
   .rs-meta, .rs-sub { display: none; }
 }
+
+/* Phase 3.21.7A: landscape phones, combat. The screen is for the fight: what stays up is one slim row at the top, the health strip at the
+   bottom and the minimap; everything else is brief or smaller. */
+@media (orientation: landscape) and (max-height: 560px) {
+  /* The round bar is one row (the team modes wrapped it into two, a tenth of a 667 px screen): the other team's name gives way to its
+     icon and colour, and your place among all players is left to the scoreboard when the teams' totals are up. */
+  #app.touch-ui .round-bar { flex-wrap: nowrap; white-space: nowrap; row-gap: 0; padding: 2px 10px; gap: 6px; }
+  #app.touch-ui .rb-team:not(.mine) .rb-team-name { display: none; }
+  #app.touch-ui .round-bar:has(#rb-teams:not([hidden])) .rb-rank { display: none; }
+  /* Power-ups: a chip each (icon, seconds, a thin bar), side by side, instead of a 150 px panel with a row per power-up. The name was
+     in the pick-up message a moment ago. */
+  #app.touch-ui .abilities { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 5px; max-width: 236px; padding: 0; background: none; box-shadow: none; backdrop-filter: none; }
+  #app.touch-ui .ab { width: auto; grid-template-columns: 18px auto; column-gap: 4px; padding: 3px 7px 4px; border-radius: 11px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 1px 4px rgba(40, 30, 70, 0.2); }
+  #app.touch-ui .ab svg { width: 18px; height: 18px; }
+  #app.touch-ui .ab-name { display: none; }
+  #app.touch-ui .ab-time { font-size: 12px; opacity: 1; }
+  #app.touch-ui .ab-bar { grid-column: 1 / 3; }
+  /* The feed: two lines at most, smaller, so pick-ups and knockouts do not pile up over the foes. */
+  #app.touch-ui .feed { gap: 2px; }
+  #app.touch-ui .feed div { padding: 1px 8px; font-size: 11.5px; }
+  #app.touch-ui .feed div:nth-child(n + 3) { display: none; }
+  /* The snowball count is there while you carry some (an empty hand is the primary button's business), one row less above the health strip. */
+  #app.touch-ui .snowballs.empty:not(.bump) { display: none; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  /* The boss bar grows with its content (the name was cut to "Z…" next to the Ground Slam warning); it stays one slim strip. */
+  #app.touch-ui .sv-boss { width: max-content; min-width: 250px; max-width: calc(100% - 248px - var(--sal) - var(--sar)); }
+  #app.touch-ui .sv-boss-name { flex: none; }
+}
+/* Upgrade cards on a phone held sideways: icon beside the text instead of above it, so the three cards are a slim band in the middle of
+   the screen (they were over half of it and covered the action buttons); the "tap a card" line is for the mouse. */
+@media (orientation: landscape) and (max-height: 430px) {
+  .up-picker { top: 37%; padding: 6px 8px 6px; border-radius: 14px; }
+  .up-head { margin-bottom: 4px; }
+  #app.touch-ui .up-picker:not(.chosen) .up-foot { display: none; }
+  .up-cards { gap: 6px; }
+  .up-card { display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 7px; row-gap: 0; align-items: center; justify-items: start; text-align: left; padding: 5px 7px 5px 6px; background: #fff; box-shadow: inset 4px 0 0 var(--up), 0 2px 0 color-mix(in srgb, var(--up) 55%, #000), 0 4px 10px rgba(10, 5, 30, 0.3); }
+  .up-icon { grid-row: 1 / 4; grid-column: 1; width: 32px; height: 32px; }
+  .up-icon svg { width: 24px; height: 24px; }
+  .up-name { grid-column: 2; margin-top: 0; font-size: 12.5px; }
+  .up-desc { grid-column: 2; font-size: 10.5px; }
+  .up-level { grid-column: 2; flex-direction: row; gap: 6px; margin-top: 1px; }
+  .up-pips i { width: 10px; height: 5px; }
+  .up-lv { font-size: 10.5px; }
+  .up-check { top: -8px; right: -6px; }
+}
+/* The scoreboard on a phone is read on its own: the power-up chips, the feed, the names and the snowball count behind it showed through. */
+#app.touch-ui:has(#scoreboard:not([hidden])) :is(.abilities, .feed, .labels, .snowballs, .snow-toast, .round-alert) { visibility: hidden; }
+#app.touch-ui .scoreboard { background: rgba(255, 255, 255, 0.97); }
+/* The shortest screens (a 320 px tall viewport, the browser's bars showing): the action cluster is a touch smaller (the smallest button is
+   still 49 px), which gives the fight about 3 % of the screen back. */
+@media (orientation: landscape) and (max-height: 330px) {
+  #app.touch-ui .tc-actions { transform: scale(0.88); transform-origin: right bottom; }
+  #app.touch-ui .tc-interact { height: 51px; border-radius: 26px; } /* 45 px once scaled */
+}
+/* The "Game over" banner, the down message and the feed show through the results card (the card is not fully opaque). */
+#app:has(#results:not([hidden])) :is(.sv-out, .sv-banner, .sv-panel, .sv-boss, .feed, .abilities, .round-alert, .labels) { visibility: hidden; }

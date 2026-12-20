@@ -31,7 +31,7 @@ const FOLLOW = 1.35;
 
 type Role =
   | { kind: 'stick'; ox: number; oy: number; x: number; y: number }
-  | { kind: 'look'; x: number; y: number; sx: number; sy: number; at: number; travel: number }
+  | { kind: 'look'; x: number; y: number; sx: number; sy: number; at: number; travel: number; noTap?: boolean }
   | { kind: 'aim'; x: number; y: number; travel: number; armed: boolean };
 
 const ICONS: Record<'jump' | 'sprint' | 'pause' | 'scoreboard' | 'interact', string> = {
@@ -266,6 +266,16 @@ export class TouchControls {
     }
   }
 
+  /**
+   * A finger that landed on an on-screen piece that keeps its own press (the mini-map's button) turns the camera when it drags, so a
+   * drag that starts on the map is not lost (Phase 3.21.7A). Not a tap on the world: the piece's own click does what a tap means.
+   */
+  forwardLook(e: PointerEvent): void {
+    if (!this.active || e.pointerType === 'mouse' || this.roles.has(e.pointerId)) return;
+    if ([...this.roles.values()].some((r) => r.kind === 'look')) return;
+    this.roles.set(e.pointerId, { kind: 'look', x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, at: e.timeStamp, travel: 0, noTap: true });
+  }
+
   private move(e: PointerEvent): void {
     const r = this.roles.get(e.pointerId);
     if (!r) return;
@@ -295,7 +305,7 @@ export class TouchControls {
       this.setSprint(false); // sprint lasts while moving
       this.base.classList.remove('on');
       this.knob.style.transform = '';
-    } else if (r.kind === 'look' && !cancelled && r.travel < TAP_SLOP && e.timeStamp - r.at < TAP_MS) {
+    } else if (r.kind === 'look' && !r.noTap && !cancelled && r.travel < TAP_SLOP && e.timeStamp - r.at < TAP_MS) {
       this.onTap?.(r.sx, r.sy);
     }
   }

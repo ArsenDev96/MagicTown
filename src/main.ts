@@ -351,6 +351,7 @@ async function start(): Promise<void> {
   // Tactical mini-map (Phase 3.16.7): a radar centred on us and a full-town overview; opening the
   // overview releases held keys, touches and the mouse, closing it hands them back.
   const minimap = new MiniMap(app, miniStore, {
+    onPress: (e) => input.touch.forwardLook(e),
     onOpen: () => {
       input.keyboard.releaseAll();
       input.touch.reset();
@@ -568,7 +569,7 @@ async function start(): Promise<void> {
   // Zombie bots (Phase 3.18.3A): drawn from the server's snapshots; none in the normal game.
   const bots = new BotCrowd(scene, stubGround);
   // Enemy health bars (Phase 3.21.7): over an opponent's head for a moment after a hit or while the crosshair is on them.
-  const bars = new OverheadBars(document.getElementById('labels')!);
+  const bars = new OverheadBars(document.getElementById('labels')!, () => (input.touchUi ? 3 : 5)); // a crowd shows the targeted foe's bar first (Phase 3.21.7A)
   const barKey = (id: number) => (isBotId(id) ? `b${id}` : `p${id}`);
   // Survival (Phase 3.19.1): the match HUD (Phase 3.19.3: health, zombies left); empty outside a Survival game.
   const survivalHud = new SurvivalHud(app);
@@ -1809,6 +1810,7 @@ async function start(): Promise<void> {
     welcome.renderPreview(ctx.renderer, dt); // customization preview, only while that screen is open
     lobby.renderPreview(ctx.renderer, dt); // the room lobby's character (Phase 3.16.1)
     roundUi.celebration.stage.render(ctx.renderer, dt); // the results celebration (Phase 3.18), only while it plays
+    remotes.labelLimit = input.touchUi ? 4 : 0; // a phone shows the four nearest names (Phase 3.21.7A)
     remotes.updateLabels(camera, dt);
     // Enemy health bars (Phase 3.21.7): for the moments after a hit and while targeted: just above a player's name label, or over a zombie's head.
     bars.update(camera, now, dt, (key) => {

@@ -629,6 +629,9 @@ export class RemotePlayers {
     }
   }
 
+  /** The most name labels shown at once (the nearest ones); 0: all. On a phone the names of a crowd pile up over each other (Phase 3.21.7A). */
+  labelLimit = 0;
+
   /**
    * Positions the HTML name labels (native resolution, independent of the 3D render scale).
    * Call after rendering so the camera matrices are current.
@@ -640,6 +643,12 @@ export class RemotePlayers {
     const fade = dt / LABEL_FADE_TIME;
     const liftK = 1 - Math.exp(-LABEL_LIFT_RATE * dt);
     const focal = camera.projectionMatrix.elements[5] * h * 0.5; // px per metre at 1 m depth
+    // Beyond the limit, the farther names fade out (the nearest keep theirs).
+    let crowded: Set<RemotePlayer> | null = null;
+    if (this.labelLimit > 0 && this.players.size > this.labelLimit) {
+      const near = [...this.players.values()].filter((r) => !r.down).map((r) => ({ r, d: Math.hypot(r.state.position.x - cam.x, r.state.position.y - cam.y, r.state.position.z - cam.z) }));
+      if (near.length > this.labelLimit) crowded = new Set(near.sort((a, b) => a.d - b.d).slice(0, this.labelLimit).map((n) => n.r));
+    }
     for (const r of this.players.values()) {
       const p = r.state.position;
       r.labelLift += (r.labelLiftTarget - r.labelLift) * liftK;
@@ -671,7 +680,7 @@ export class RemotePlayers {
           r.occlusionTimer = OCCLUSION_INTERVAL * (0.8 + 0.4 * Math.random()); // jitter keeps many labels' tests on different frames
           r.occluded = this.world.sightBlocked(cam.x, cam.y, cam.z, p.x, ly, p.z, OCCLUSION_MARGIN);
         }
-        r.labelAlpha = r.occluded ? Math.max(0, r.labelAlpha - fade) : Math.min(1, r.labelAlpha + fade);
+        r.labelAlpha = r.occluded || (crowded !== null && !crowded.has(r)) ? Math.max(0, r.labelAlpha - fade) : Math.min(1, r.labelAlpha + fade);
       }
       r.onScreen = onScreen;
       // Quantised so the DOM is only touched when the label visibly changes.

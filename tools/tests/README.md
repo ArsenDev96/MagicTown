@@ -947,3 +947,28 @@ until one has a wall near its zombie.
 
 Debug API note: `koreez.teleport(x, z, yaw)` also turns the camera to that yaw. Since 3.21.6 a swing faces the camera's aim, so a
 test that stands next to a zombie and calls `koreez.swing()` needs the camera turned too.
+
+## Phase 3.21.7A: landscape phone combat
+
+```
+npm run build
+# crowd server (six zombies that do not die, a player that cannot be defeated) for Survival and the touch checks; Free-for-All and
+# Aliens vs. Zombies use raw Socket.IO opponents on the same server
+PORT=3380 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
+SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":100000,"soloZombies":[6,6,6,6,6],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.0,"damage":1}},"zombieClearOfPlayers":12,"maxActive":6}' \
+node server/index.ts
+node tools/tests/mobile-combat.mjs http://localhost:3380/ [--shots DIR] [--only 667x320,844x340n] [--modes ffa,avz,survival,touch] [--json FILE]
+# the boss, upgrade cards, Ground Slam and results: the v0.4.0 mobile review's server (above) and
+node tools/tests/mobile-landscape.mjs http://localhost:3370/ --modes survival [--shots DIR]
+```
+
+`mobile-combat.mjs` plays on an emulated phone held sideways (the eight sizes of the landscape pass plus 852×393: browser bars, fullscreen and
+notch insets) and measures what the HUD takes (`hud-coverage.mjs`, shared): the permanent information HUD (every painted piece that is
+not a screen, a menu or a touch control), the touch controls (buttons and the joystick's ring) and both together, as the union of
+the boxes, plus the share of the middle of the screen. The information HUD must stay under 15 %. Free-for-All and Aliens vs. Zombies
+play three opponents in front of the page: start, targeted, after a hit, the damage flash, low health (25/100), power-ups active, the
+scoreboard and the pause menu. Survival plays the crowd. `touch` uses real multi-touch (DevTools protocol): movement with camera rotation,
+with attacking, retreating and attacking, jumping while aiming, the special ability in the middle of it, aiming from the attack button
+and a drag that starts on each piece of the HUD (it must still turn the camera). Every step also checks 44 px buttons on screen and
+clear of the notch, no page scroll or zoom, no information piece over a touch control, and nothing but the minimap (which forwards a drag
+to the camera) catching a finger in the gesture area. Screenshots with `--shots`: look at them.

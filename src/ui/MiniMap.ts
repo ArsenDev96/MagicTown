@@ -25,6 +25,8 @@ export interface MiniMapHooks {
   onOpen(): void;
   /** The full map closed: the game takes the controls back. `byClick`: closed by a click or tap (so the mouse may be captured again). */
   onClose(byClick: boolean): void;
+  /** A finger or the mouse pressed the small map (it keeps the press; touch lets a drag from it turn the camera). */
+  onPress?(e: PointerEvent): void;
 }
 
 const dpr = () => Math.min(2, window.devicePixelRatio || 1);
@@ -73,7 +75,7 @@ export class MiniMap {
     this.cvs.className = 'mm-canvas';
     el.append(this.cvs);
     // A press on the map never reaches the game (no mouse capture, no swing, no camera drag).
-    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    el.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.hooks.onPress?.(e); });
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       this.toggle(true);
