@@ -10,7 +10,7 @@
 //
 // Server for part 3 (short waves of one zombie of each type, every upgrade offered so the test can pick what it checks):
 //   PORT=3364 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":12}' \
 //   node server/index.ts
 // The zombie types' own numbers (health, speed, damage, cooldown, size) are the real ones.
 import { io } from 'socket.io-client';

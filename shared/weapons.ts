@@ -141,6 +141,11 @@ export function cadenceDue(now: number, due: number, cooldownMs: number, minInte
 /**
  * `weapon:shot` (server → everyone in the room, Survival): what an attack of a Plasma or Arc Blaster did, for the effects only (damage
  * travels in zombie:hit). [the player, the weapon's index in WEAPON_IDS, the aim (yaw), how far it got (m: the wall, or the full reach),
- * the zombies hit in order (none: a miss)].
+ * the zombies hit in order (none: a miss), and SHOT_ flags (Phase 3.21.9; missing: none)]. The Energy Pulse sends it only for its echo.
  */
-export type ShotMessage = [by: number, weapon: number, yaw: number, reach: number, targets: number[]];
+export type ShotMessage = [by: number, weapon: number, yaw: number, reach: number, targets: number[], flags?: number];
+
+/** The attack an upgrade added (Echo Pulse, Twin Shot): the shooter's own page draws it from this message too. */
+export const SHOT_EXTRA = 1;
+/** Piercing Shot: the bolt flew on past the last zombie it hit, as far as `reach`. */
+export const SHOT_THROUGH = 2;

@@ -13,10 +13,11 @@
 // Covers: health synchronisation, zombie damage (amount, immunity, per-zombie cooldown, no one-hit elimination), zombie health
 // and defeat (once each, scored once), replacements under the active cap, wave progression, solo and cooperative play,
 // elimination, the return at the intermission (and the survivors' recovery), endless waves (Phase 3.19.8: no victory after wave
-// 5; tools/tests/endless.mjs covers the endless rules), defeat, the Full Health pickup (restores,
+// 5; tools/tests/endless.mjs covers the endless rules), wave 5 being the Zombie King's (Phase 3.19.9: him, his escorts and whoever he
+// summons; tools/tests/boss.mjs covers him), defeat, the Full Health pickup (restores,
 // refused at full health and when eliminated, never duplicated, respawns, Survival only), reconnecting, rematch cleanup.
 import { io } from 'socket.io-client';
-import { SURVIVAL, withTuning, zombieHealthFor, zombiesForWave } from '../../shared/survival.ts';
+import { bossEscorts, isBossWave, SURVIVAL, withTuning, zombieHealthFor, zombiesForWave } from '../../shared/survival.ts';
 import { BOT_ID_BASE } from '../../shared/bots.ts';
 import { POWERUP_POINTS } from '../../shared/powerup-points.ts';
 import { damageTaken, upgradeMods } from '../../shared/upgrades.ts';
@@ -70,7 +71,7 @@ const open = (name, session = 'sv' + rand()) => new Promise((resolve, reject) =>
   // Phase 3.19.6: these clients never pick an upgrade card, so the server picks one at each intermission's end; a hit's damage
   // is what our Resistance level (if any was picked for us) leaves of the zombie damage.
   s.on('upgrade:state', (m) => { if (!c.up || m.n > c.up.n) c.up = m; });
-  s.on('player:health', (m) => { c.health.push({ m, at: Date.now(), dmg: damageTaken(T.zombieTypes.normal.damage, upgradeMods(c.up?.levels ?? {})) }); if (m[0] === c.init?.you.id) c.hp = m[1]; });
+  s.on('player:health', (m) => { c.health.push({ m, at: Date.now(), dmg: damageTaken(m[4] === c.st?.boss?.id ? T.boss.king.damage : T.zombieTypes.normal.damage, upgradeMods(c.up?.levels ?? {})) }); if (m[0] === c.init?.you.id) c.hp = m[1]; });
   s.on('zombie:hit', (m) => c.zhits.push(m));
   s.on('powerup:spawned', (p) => { c.powerups.set(p[0], p); c.spawned.push(p); });
   s.on('powerup:taken', (m) => { c.powerups.delete(m[0]); c.taken.push(m); });
@@ -104,18 +105,22 @@ async function fight(c, done, ms = 30000) {
   const end = Date.now() + ms;
   while (Date.now() < end && !done()) {
     if (c.down() || c.st?.phase !== 'wave') { await sleep(80); continue; }
+    // The King (Phase 3.19.9) comes last and is fought from the Energy Pulse's distance: up close he would win.
+    const king = c.st.boss?.id;
     let best = null, bestD = Infinity;
     for (const w of c.bots.values()) {
+      if (w[0] === king && c.bots.size > 1) continue;
       const d = Math.hypot(w[1] - c.pos.x, w[2] - c.pos.z);
       if (d < bestD) { best = w; bestD = d; }
     }
     if (!best) { await sleep(60); continue; }
-    // 1.1 m from it, on the side we come from, looking at it.
+    // 1.1 m from it (the King: 7 m, outside his swipe and his slam), on the side we come from, looking at it.
+    const away = best[0] === king ? 7 : 1.1;
     const ax = c.pos.x - best[1], az = c.pos.z - best[2];
     const al = Math.hypot(ax, az) || 1;
-    const x = best[1] + (ax / al) * 1.1, z = best[2] + (az / al) * 1.1;
+    const x = best[1] + (ax / al) * away, z = best[2] + (az / al) * away;
     c.at(x, 0.12, z, Math.atan2(best[1] - x, best[2] - z));
-    c.s.emit('player:swing', c.swingN++);
+    c.s.emit('player:swing', best[0] === king ? [c.swingN++, 7.8] : c.swingN++);
     await sleep(400);
   }
   return done();
@@ -169,10 +174,14 @@ try {
       if (!okWave) break;
       await clearWave(solo, 40000);
       if (solo.st.phase === 'defeat') break;
+      seen.at(-1).end = Math.max(...solo.states.filter((s) => s.wave === w).map((s) => s.goal));
     }
-    const sum = [1, 2, 3, 4, 5].reduce((a, w) => a + zombiesForWave(w, 1, T), 0);
-    check('five waves were played in order, each with its zombie count', seen.length === 5 && seen.every((s, i) => s.w === i + 1 && s.goal === zombiesForWave(s.w, 1, T)), JSON.stringify(seen));
-    const first = solo.zhits.find((h) => h[5] === 0);
+    const size = (w) => (isBossWave(w, T) ? bossEscorts(w, 1, T) + 1 : zombiesForWave(w, 1, T));
+    // Every zombie to defeat: each wave's own, and in the King's wave those he summoned, which join it.
+    const sum = seen.reduce((a, s) => a + (s.end ?? s.goal), 0);
+    check('five waves were played in order, each with its zombie count; the fifth is the King\'s, with his escorts', seen.length === 5 && seen.every((s, i) => s.w === i + 1 && s.goal === size(s.w)) && isBossWave(5, T) && solo.states.some((s) => s.wave === 5 && s.boss), JSON.stringify(seen));
+    check('only the King\'s wave grows (by those he summons, at most his limit)', seen.every((s) => (isBossWave(s.w, T) ? s.end >= s.goal && s.end <= s.goal + T.boss.summon.maxPerBoss : s.end === s.goal)), JSON.stringify(seen));
+    const first = solo.zhits.find((h) => h[5] === 0); // (in wave 1)
     check('a hit takes the attack\'s damage from the zombie\'s health', !!first && first[2] === T.zombieTypes.normal.health && first[1] === T.zombieTypes.normal.health - T.primaryDamage, JSON.stringify(first));
     const kills = solo.zhits.filter((h) => h[5] === 1);
     check('every zombie of every wave was defeated, each once', kills.length === sum, `${kills.length}/${sum}`);

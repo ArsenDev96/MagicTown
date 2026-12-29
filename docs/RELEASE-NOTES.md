@@ -1,10 +1,14 @@
 # MagicTown release notes
 
-## Next (Phase 3.21.8, not released)
+## Next (Phases 3.21.8 and 3.21.9, not released)
 
 - **Three weapons in Survival.** Pick yours in the room's lobby before the match: the **Energy Pulse** (as before: wide, pushes zombies back), the
   **Plasma Blaster** (a precise bolt, 40 damage up to 18 m) or the **Arc Blaster** (lightning that jumps to up to three zombies for 30, 20 and 10).
   Everyone chooses for themselves, upgrades work with all three, and your choice is remembered. Details in [WEAPONS.md](WEAPONS.md).
+- **Upgrades for your weapon.** Nine new cards between waves, three for each weapon, and at least one of yours is always among the three:
+  - **Energy Pulse:** Force Wave (stronger push), Wide Pulse (wider blast), Echo Pulse (a second, weaker pulse).
+  - **Plasma Blaster:** Piercing Shot (goes through zombies), Twin Shot (a second bolt), Critical Charge (a chance of double damage).
+  - **Arc Blaster:** Extended Chain (more jumps), Overload (stronger jumps), Paralysis (slows the zombies it hits).
 
 ## v0.4.2: release checkpoint (not deployed yet)
 

@@ -78,12 +78,13 @@ import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 import { BOT_TUNING } from '../shared/bots.ts';
-import { BOSS_WIRE, withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
+import { BOSS_WIRE, HIT_CRIT, HIT_FROST, HIT_SHOCK, withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import {
-  NO_MODS, damageTaken, levelOf, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage, upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
-  UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradePick, type UpgradeState,
+  NO_MODS, chainDamage, damageTaken, fitsWeapon, levelOf, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage, upgradedHalfAngle, upgradedIntervalMs,
+  upgradedKnockback, upgradedMaxHealth, upgradedRange,
+  UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradePick, type UpgradeState, type UpgradeTestTuning,
 } from '../shared/upgrades.ts';
-import { attackDistance, cadenceDue, chainTargets, DEFAULT_WEAPON, WEAPON_IDS, weaponOf, type ChainBody, type ShotMessage, type WeaponDef, type WeaponId } from '../shared/weapons.ts';
+import { attackDistance, cadenceDue, chainTargets, DEFAULT_WEAPON, SHOT_EXTRA, SHOT_THROUGH, WEAPON_IDS, weaponOf, type ChainBody, type ShotMessage, type WeaponDef, type WeaponId } from '../shared/weapons.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
@@ -103,7 +104,7 @@ export interface WorldConfig {
   /** The BotManager class, supplied by the server only when `bots` > 0 (so the normal game never loads the bots' code or navigation tables). */
   botManager?: typeof BotManager;
   /** Survival (Phase 3.19.1): the director class, supplied with `botManager` once the server has loaded them (never in a plain server's startup). */
-  survival?: { director: typeof SurvivalDirector; tuning?: SurvivalOverrides & { upgradeCards?: number } };
+  survival?: { director: typeof SurvivalDirector; tuning?: SurvivalOverrides & UpgradeTestTuning };
   /** Development and tests (COMBAT_TUNING, never in production): overrides of the health, damage and knockback numbers (shared/combat.ts). */
   combat?: CombatOverrides;
 }
@@ -196,6 +197,8 @@ export interface PlayerRecord {
 
 /** A player's upgrades for this match (Survival, Phase 3.19.6). Only the server changes it. */
 interface Build {
+  /** The weapon the player carries this match (Phase 3.21.9): its own upgrades are offered too, the other weapons' never. */
+  weapon: WeaponId;
   levels: Record<UpgradeId, number>;
   mods: UpgradeMods;
   /** The cards on offer in this intermission (null between offers), and the last upgrade:state counter sent. */
@@ -205,7 +208,16 @@ interface Build {
   picks: UpgradePick[];
 }
 
-const newBuild = (): Build => ({ levels: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>, mods: { ...NO_MODS }, offer: null, n: 0, picks: [] });
+const newBuild = (weapon: WeaponId = DEFAULT_WEAPON): Build => ({ weapon, levels: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>, mods: { ...NO_MODS }, offer: null, n: 0, picks: [] });
+
+/** One attack in flight: where it was made, which way and how far it reaches. What an upgrade adds (an echo, a second bolt) repeats exactly this. */
+interface Attack {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  reach: number;
+}
 
 /** What the server measures for one player over one round (see shared/awards.ts). */
 interface Tally {
@@ -229,6 +241,9 @@ const newTally = (): Tally => ({ powerups: 0, teleports: 0, blocked: 0, distance
 const SHOT_ON_AIM = 0.8;
 const SHOT_WALL_SLACK = 3;
 const SHOT_ASIDE_SLACK = 1;
+
+/** `v` to 1/k, for messages. */
+const round = (v: number, k: number): number => Math.round(v * k) / k;
 
 /** What a page keeps when it drops and reconnects (or refreshes) within the reconnect window. */
 interface Reservation {
@@ -352,6 +367,8 @@ export class GameWorld {
   private readonly cb: CombatTuning;
   /** Survival upgrades (Phase 3.19.6): cards per offer (UPGRADES.offerSize; a development server's tests may ask for more). */
   private readonly cardCount: number;
+  /** The dice for critical hits (Phase 3.21.9); tests load them. */
+  private readonly roll: () => number = Math.random;
 
   constructor(io: GameServer, code: string, round: number, mode: ModeDefinition, cfg: WorldConfig, reservationMs: number, survivalEnd: ((result: SurvivalResult) => void) | null = null) {
     this.io = io;
@@ -561,10 +578,17 @@ export class GameWorld {
 
   // --- Survival upgrades (Phase 3.19.6): the server rolls the cards, checks every pick and keeps the levels ----------
 
-  /** The build of a session (or a page without one: '#id'), created on first use. */
-  private buildFor(key: string): Build {
+  /** The build of a session (or a page without one: '#id'), created on first use, when the player enters the match with `weapon`. */
+  private buildFor(key: string, weapon?: WeaponId): Build {
     let b = this.builds.get(key);
-    if (!b) this.builds.set(key, (b = newBuild()));
+    if (!b) {
+      this.builds.set(key, (b = newBuild(weapon)));
+      const start = this.cfg.survival?.tuning?.startUpgrades; // a server under test only
+      if (start) {
+        for (const id of UPGRADE_IDS) if (fitsWeapon(id, b.weapon)) b.levels[id] = levelOf(start, id);
+        b.mods = upgradeMods(b.levels);
+      }
+    }
     return b;
   }
 
@@ -591,6 +615,7 @@ export class GameWorld {
    * A wave was cleared (Survival is endless: every wave, Phase 3.19.8): every player of the match, in play, eliminated (they are
    * back by now) or with a dropped page (it gets them back on reconnecting), is offered up to three random upgrades still below
    * their maximum level: fewer when fewer are left, and none at all (no cards, nothing to wait for) once every upgrade is maxed.
+   * Phase 3.21.9: the general upgrades and their own weapon's, at least one of the latter while one is left.
    */
   private openOffers(): void {
     if (!this.director) return;
@@ -599,7 +624,7 @@ export class GameWorld {
     for (const rec of this.players.values()) builds.add(rec.build);
     for (const session of this.reservations.keys()) builds.add(this.buildFor(session));
     for (const b of builds) {
-      const cards = rollOffer(b.levels, Math.random, this.cardCount);
+      const cards = rollOffer(b.levels, b.weapon, Math.random, this.cardCount);
       b.offer = cards.length ? { wave, cards, picked: null } : null;
       this.sendUpgrades(b);
     }
@@ -699,19 +724,25 @@ export class GameWorld {
   /**
    * Survival (Phase 3.19.3): `rec`'s attack reached zombie `id`. Its health goes down; at 0 it is defeated: `rec` scores, everyone
    * hears of it before the zombie leaves play, and the director counts it. A zombie already defeated is never hit again.
+   * Phase 3.21.9: `share`: an echo's or a second bolt's part of the damage; `crit`: a critical hit; `push`: false for an echo. A hit never
+   * causes another attack: those are made only where a click's attack is (resolveSwing, resolveShot).
    */
-  private hitZombie(rec: PlayerRecord, id: number, base: number): void {
+  private hitZombie(rec: PlayerRecord, id: number, base: number, { share = 1, crit = false, push = true } = {}): void {
     if (!this.play || this.pausedAt || !this.bots || !this.director) return; // no damage is dealt during a pause
     const mods = rec.build.mods;
-    const r = this.bots.damage(id, upgradedDamage(base, mods)); // Power Surge (Phase 3.19.6)
+    const r = this.bots.damage(id, upgradedDamage(base, mods, share * (crit ? UPGRADES.criticalCharge.damageFactor : 1))); // Power Surge (Phase 3.19.6)
     if (!r) return;
     if (r.defeated) rec.info.ko++;
     // Frost Touch (Phase 3.19.6): a zombie that survives the hit is slowed for a moment; a boss shrugs part of it off (Phase 3.19.9).
     const resist = (this.bots.info(id)?.kind ?? 0) >= BOSS_WIRE ? Math.max(0, Math.min(0.95, this.sv!.boss.frostResist)) : 0;
-    const frost = !r.defeated && mods.frostMs > 0 && this.bots.slow(id, 1 - (1 - mods.frostFactor) * (1 - resist), mods.frostMs * (1 - resist));
-    const pushed = r.defeated ? 0 : this.knockZombie(rec, id);
+    const slowed = (factor: number, ms: number, shock: boolean): boolean =>
+      !r.defeated && ms > 0 && this.bots!.slow(id, 1 - (1 - factor) * (1 - resist), ms * (1 - resist), shock);
+    const effects = (slowed(mods.frostFactor, mods.frostMs, false) ? HIT_FROST : 0)
+      | (slowed(mods.shockFactor, mods.shockMs, true) ? HIT_SHOCK : 0) // Paralysis (Phase 3.21.9), by the same rules
+      | (crit ? HIT_CRIT : 0);
+    const pushed = r.defeated || !push ? 0 : this.knockZombie(rec, id);
     const msg: ZombieHitMessage = [id, r.hp, r.max, rec.info.id, rec.info.ko, r.defeated ? 1 : 0];
-    if (frost || pushed > 0) msg.push(frost ? 1 : 0);
+    if (effects || pushed > 0) msg.push(effects);
     if (pushed > 0) msg.push(pushed);
     this.emit('zombie:hit', msg);
     if (!r.defeated) return;
@@ -727,13 +758,14 @@ export class GameWorld {
   /**
    * Survival's Energy Pulse knockback (Phase 3.21.7): a zombie that survives the hit is pushed straight away from the player by its
    * type's distance (Runner 1.0 m, Normal 0.8 m, Tank 0.3 m; the Zombie King is immune), smoothly and never through a wall or a
-   * building (the zombie manager moves it on the navigation grid). Returns the distance it was pushed (0: not at all).
+   * building (the zombie manager moves it on the navigation grid). Force Wave (Phase 3.21.9) multiplies the type's own distance.
+   * Returns the distance it was pushed (0: not at all).
    */
   private knockZombie(rec: PlayerRecord, id: number): number {
     if (!this.bots || rec.primary !== 'energy-pulse') return 0;
     const b = this.bots.info(id);
     if (!b) return 0;
-    const dist = zombieKnockback(this.cb, b.kind);
+    const dist = upgradedKnockback(zombieKnockback(this.cb, b.kind), rec.build.mods);
     if (!(dist > 0)) return 0;
     const a = rec.info;
     let dx = b.x - a.x, dz = b.z - a.z;
@@ -745,26 +777,52 @@ export class GameWorld {
   /**
    * Survival: the zombie a primary attack reaches, the way it would reach a player (nearest in range, inside the cone in front,
    * at about the same height: the zombies stand on the town's ground, near 0), or null. (The Energy Pulse; the other weapons: resolveShot.)
+   * What only Wide Pulse reaches (Phase 3.21.9: from `halfAngle` out to `wide`) is so far off the aim that the page's measurement of the
+   * first wall says little: there the server's own map must show a clear line, as beside the other weapons' aim.
    */
-  private zombieInReach(rec: PlayerRecord, range: number, halfAngle: number, maxRise: number): number | null {
-    if (!this.bots) return null;
-    const a = rec.info;
+  private zombieInReach(a: Attack, halfAngle: number, wide: number, maxRise: number): number | null {
+    const bots = this.bots;
+    if (!bots) return null;
     if (a.y > maxRise) return null; // on a roof or high in a jump: nothing below is in reach
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
-    const minDot = Math.cos(halfAngle);
+    const inner = Math.cos(halfAngle), outer = Math.cos(wide);
     let best: number | null = null;
-    let bestD = range;
+    let bestD = a.reach;
     const bossPad = this.sv?.boss.king.hitRadius ?? 0;
-    this.bots.forEachActive((b) => {
+    bots.forEachActive((b) => {
       const dx = b.x - a.x, dz = b.z - a.z;
       const centre = Math.hypot(dx, dz);
       const d = b.kind >= BOSS_WIRE ? Math.max(0, centre - bossPad) : centre; // a boss's big body is reached sooner (Phase 3.19.9)
       if (d > bestD) return;
-      if (centre > 0.3 && d > 0.3 && (dx * fx + dz * fz) / centre < minDot) return; // behind or beside
+      const dot = centre > 0.3 && d > 0.3 ? (dx * fx + dz * fz) / centre : 1;
+      if (dot < outer) return; // behind or beside
+      if (dot < inner && !bots.sightClear(a.x, a.z, b.x, b.z, SHOT_ASIDE_SLACK)) return;
       best = b.id;
       bestD = d;
     });
     return best;
+  }
+
+  /** Repeats part of an attack `ms` later (Echo Pulse, Twin Shot), if the player is still in play then; a pause holds it like everything else. */
+  private followUp(rec: PlayerRecord, ms: number, run: () => void): void {
+    this.later(ms, () => { if (this.live(rec) && this.play && rec.respawnAt === 0) run(); });
+  }
+
+  /** The Energy Pulse in Survival, at its moment of impact; Echo Pulse (Phase 3.21.9) sends the same one out again a moment later. */
+  private resolvePulse(rec: PlayerRecord, halfAngle: number, maxRise: number): void {
+    const { x, y, z, yaw } = rec.info;
+    const at: Attack = { x, y, z, yaw, reach: rec.swingReach };
+    const base = this.sv!.primaryDamage;
+    const { echoShare } = rec.build.mods;
+    const wide = upgradedHalfAngle(halfAngle, rec.build.mods);
+    const first = this.zombieInReach(at, halfAngle, wide, maxRise);
+    if (first !== null) this.hitZombie(rec, first, base);
+    if (echoShare <= 0) return;
+    this.followUp(rec, UPGRADES.echoPulse.delayMs, () => {
+      const id = this.zombieInReach(at, halfAngle, wide, maxRise);
+      this.emit('weapon:shot', [rec.info.id, WEAPON_IDS.indexOf(DEFAULT_WEAPON), round(yaw, 1000), round(at.reach, 100), id === null ? [] : [id], SHOT_EXTRA]);
+      if (id !== null) this.hitZombie(rec, id, base, { share: echoShare, push: false });
+    });
   }
 
   /**
@@ -775,39 +833,60 @@ export class GameWorld {
    * Walls: the reach was already cut where the page measured the first solid along the aim. The server's own map adds two checks: a
    * first target may not stand behind anything as thick as a building, and one well off the aim line (where the page's
    * measurement says little) hardly behind anything at all. A jump from zombie to zombie needs a completely clear line.
+   *
+   * Upgrades (Phase 3.21.9): Twin Shot fires a second bolt from the same spot along the same line a moment later.
    */
   private resolveShot(rec: PlayerRecord, w: WeaponDef): void {
+    const { x, y, z, yaw } = rec.info;
+    const at: Attack = { x, y, z, yaw: rec.swingYaw ?? yaw, reach: rec.swingReach };
+    const { twinShare } = rec.build.mods;
+    this.fireShot(rec, w, at, 1, false);
+    if (twinShare > 0) this.followUp(rec, UPGRADES.twinShot.delayMs, () => this.fireShot(rec, w, at, twinShare, true));
+  }
+
+  /** One bolt, or one stroke of lightning with all its jumps. `share`: of the damage; `extra`: it is the one Twin Shot added. */
+  private fireShot(rec: PlayerRecord, w: WeaponDef, a: Attack, share: number, extra: boolean): void {
     const bots = this.bots;
     if (!bots || !this.play) return;
-    const a = rec.info;
-    const yaw = rec.swingYaw ?? a.yaw;
-    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const mods = rec.build.mods;
+    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
     const bossPad = this.sv?.boss.king.hitRadius ?? 0;
-    const bodies: (ChainBody & { bot: BotView })[] = [];
-    let first: (ChainBody & { bot: BotView }) | null = null;
-    let firstD = Infinity;
+    type Body = ChainBody & { bot: BotView; d: number };
+    const bodies: Body[] = [];
     if (a.y <= w.maxRise) { // on a roof or high in a jump: nothing below is in reach (as for the Energy Pulse)
       bots.forEachActive((b) => {
-        const body = { id: b.id, x: b.x, z: b.z, pad: b.kind >= BOSS_WIRE ? bossPad : 0, bot: b };
-        bodies.push(body);
-        const d = attackDistance(w.shape, rec.swingReach, b.x - a.x, b.z - a.z, fx, fz, body.pad);
-        if (d < 0 || d >= firstD) return;
-        const aside = Math.abs((b.x - a.x) * fz - (b.z - a.z) * fx) > SHOT_ON_AIM + body.pad;
-        if (!bots.sightClear(a.x, a.z, b.x, b.z, aside ? SHOT_ASIDE_SLACK : SHOT_WALL_SLACK)) return;
-        first = body;
-        firstD = d;
+        const pad = b.kind >= BOSS_WIRE ? bossPad : 0;
+        bodies.push({ id: b.id, x: b.x, z: b.z, pad, bot: b, d: attackDistance(w.shape, a.reach, b.x - a.x, b.z - a.z, fx, fz, pad) });
       });
     }
-    const hit = first ? chainTargets<ChainBody & { bot: BotView }>(first, bodies, w.chainRange, w.damage.length, (p, q) => bots.sightClear(p.x, p.z, q.x, q.z)) : [];
-    const msg: ShotMessage = [a.id, WEAPON_IDS.indexOf(w.id), Math.round(yaw * 1000) / 1000, Math.round(rec.swingReach * 100) / 100, hit.map((b) => b.id)];
-    this.emit('weapon:shot', msg);
-    if (!hit.length) return;
-    const land = () => {
-      if (!this.live(rec)) return;
-      hit.forEach((b, i) => { if (bots.same(b.bot)) this.hitZombie(rec, b.id, w.damage[i]); });
+    const inSight = (b: Body): boolean => {
+      const aside = Math.abs((b.x - a.x) * fz - (b.z - a.z) * fx) > SHOT_ON_AIM + b.pad;
+      return bots.sightClear(a.x, a.z, b.x, b.z, aside ? SHOT_ASIDE_SLACK : SHOT_WALL_SLACK);
     };
-    if (w.projectileSpeed > 0) this.later((firstD / w.projectileSpeed) * 1000, land); // the world's clock: a pause holds the bolt
-    else land();
+    // In the attack's way, the nearest first: a bolt hits the first of them, and with Piercing Shot the next ones behind it too (each with its own look at the walls).
+    const most = w.chainRange > 0 ? 1 : w.damage.length + mods.pierce;
+    let hit: Body[] = [];
+    for (const b of bodies.filter((b) => b.d >= 0).sort((p, q) => p.d - q.d)) {
+      if (hit.length >= most) break;
+      if (inSight(b)) hit.push(b);
+    }
+    let damage: readonly number[] = w.damage;
+    if (w.chainRange > 0) {
+      damage = chainDamage(w.damage, mods); // Extended Chain, Overload
+      if (hit.length) hit = chainTargets(hit[0], bodies, w.chainRange, damage.length, (p, q) => bots.sightClear(p.x, p.z, q.x, q.z));
+    }
+    const flags = (extra ? SHOT_EXTRA : 0) | (mods.pierce > 0 && hit.length > 0 && hit.length < most ? SHOT_THROUGH : 0);
+    const msg: ShotMessage = [rec.info.id, WEAPON_IDS.indexOf(w.id), round(a.yaw, 1000), round(a.reach, 100), hit.map((b) => b.id)];
+    if (flags) msg.push(flags);
+    this.emit('weapon:shot', msg);
+    const crit = mods.critChance > 0 && this.roll() < mods.critChance; // Critical Charge: once per bolt
+    const land = (b: Body, i: number) => {
+      if (this.live(rec) && bots.same(b.bot)) this.hitZombie(rec, b.id, damage[Math.min(i, damage.length - 1)], { share, crit });
+    };
+    hit.forEach((b, i) => {
+      if (w.projectileSpeed > 0) this.later((b.d / w.projectileSpeed) * 1000, () => land(b, i)); // the world's clock: a pause holds the bolt
+      else land(b, i);
+    });
   }
 
   /** What the bots need from this world: the aliens to hunt, the tagging rules, and the way to tell the pages. */
@@ -918,7 +997,7 @@ export class GameWorld {
       tally: this.tallyFor(e.session ?? `#${e.id}`),
       hp: 0, hurtUntil: 0, knockUntil: 0,
       // Survival upgrades (Phase 3.19.6): a returning page finds its build (levels and open cards) where it left it.
-      build: this.sv ? this.buildFor(e.session ?? `#${e.id}`) : newBuild(), regenAt: 0, regenAcc: 0,
+      build: this.sv ? this.buildFor(e.session ?? `#${e.id}`, info.weapon) : newBuild(), regenAt: 0, regenAcc: 0,
     };
     // Full health (Survival: with Vitality's bonus), or what a returning page had.
     {
@@ -1459,9 +1538,7 @@ export class GameWorld {
     if (this.survival) {
       const shot = this.shotWeapon(rec);
       if (shot) return this.resolveShot(rec, shot);
-      const z = this.zombieInReach(rec, rec.swingReach, axe ? TAG_HALF_ANGLE : def.halfAngle, maxRise);
-      if (z !== null) this.hitZombie(rec, z, this.sv!.primaryDamage);
-      return;
+      return this.resolvePulse(rec, axe ? TAG_HALF_ANGLE : def.halfAngle, maxRise);
     }
     let best: PlayerRecord | null = null;
     const reach = rec.swingReach;

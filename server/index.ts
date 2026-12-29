@@ -42,7 +42,7 @@ import { parseResume, parseSession, type ClientToServerEvents, type ServerToClie
 import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
 import { oneHitCombat, type CombatOverrides } from '../shared/combat.ts';
 import { BOSS_GROUPS, SURVIVAL, ZOMBIE_KINDS, type BossGroup, type SurvivalOverrides } from '../shared/survival.ts';
-import type { PickReply } from '../shared/upgrades.ts';
+import { isUpgradeId, type PickReply, type UpgradeTestTuning } from '../shared/upgrades.ts';
 import { DEFAULT_WEAPON, isWeaponId } from '../shared/weapons.ts';
 import { Lobby, type Conn } from './rooms.ts';
 import type { GameWorld, PlayerRecord, WorldConfig } from './world.ts';
@@ -84,9 +84,10 @@ const botsCode = DEV_BOTS > 0 ? await import('./bots.ts') : null;
 const navCode = DEV_BOTS > 0 ? await import('./navigation.ts') : null;
 /**
  * Survival's balance can be overridden for tests (SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[2,2,2,2,2]}'), never in production.
- * `upgradeCards` (Phase 3.19.6) sets how many upgrade cards are offered (9: every upgrade still open, so a test can pick any).
+ * `upgradeCards` (Phase 3.19.6) sets how many upgrade cards are offered (12: every upgrade still open, so a test can pick any), `startUpgrades`
+ * (Phase 3.21.9) the levels every player starts a match with ({"echo-pulse":1}; those of another weapon are left out).
  */
-function survivalTuning(): SurvivalOverrides & { upgradeCards?: number } {
+function survivalTuning(): SurvivalOverrides & UpgradeTestTuning {
   if (PRODUCTION || !process.env.SURVIVAL_TUNING) return {};
   try {
     const raw = JSON.parse(process.env.SURVIVAL_TUNING) as Record<string, unknown>;
@@ -94,6 +95,7 @@ function survivalTuning(): SurvivalOverrides & { upgradeCards?: number } {
     const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     for (const [k, v] of Object.entries(raw)) {
       if (k === 'upgradeCards' && num(v)) { out[k] = v; continue; }
+      if (k === 'startUpgrades' && v && typeof v === 'object') { out[k] = Object.fromEntries(Object.entries(v).filter(([id, l]) => isUpgradeId(id) && num(l))); continue; }
       if (!(k in SURVIVAL)) continue;
       if (k === 'zombieTypes') { // Phase 3.19.7: {"tank":{"health":100}}: numbers per known kind and field
         if (!v || typeof v !== 'object') continue;

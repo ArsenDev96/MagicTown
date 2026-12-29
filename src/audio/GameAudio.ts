@@ -290,6 +290,11 @@ export class GameAudio {
     this.engine.play(blaster ? 'flame-puff' : PRIMARY_SOUND[primary], { local: true });
   }
 
+  /** The attack an upgrade added (Echo Pulse, Twin Shot; Phase 3.21.9): the weapon's sound again, softer and higher. */
+  extraShot(primary: PrimaryId, follow: (() => { x: number; y: number; z: number } | null) | null): void {
+    this.engine.play(PRIMARY_SOUND[primary], { ...(follow ? { follow } : { local: true }), gain: 0.5, rate: 1.25 });
+  }
+
   /** Someone else swung (or puffed a flame); the sound follows them. */
   remoteSwing(follow: () => { x: number; y: number; z: number } | null, blaster: boolean, primary: PrimaryId = 'axe'): void {
     this.engine.play(blaster ? 'flame-puff' : PRIMARY_SOUND[primary], { follow });

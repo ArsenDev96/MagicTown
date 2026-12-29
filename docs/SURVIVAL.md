@@ -74,8 +74,8 @@ Waves 1–5 are exactly as before (the scripted `waveMix`). From wave 6 on, with
 - Never more than 24 zombies in play: a bigger wave queues the rest and sends them as zombies fall. The HUD's 🧟 counts all that
   are left, queued ones included (its tooltip splits "in play" and "still to come").
 - Any wave number is safe (the factors and sizes are clamped; a broken tuning can never weaken zombies or give non-finite values).
-- **Upgrades** keep coming after every wave. An offer has min(3, upgrades still below their maximum) cards; with all 23 levels
-  taken (after wave 23 at the earliest) no cards are offered and the intermission simply runs its 10 s. The intermission's +30 HP
+- **Upgrades** keep coming after every wave. An offer has min(3, upgrades still below their maximum) cards; with every level
+  taken (29 with the Energy Pulse, 28 with the Plasma Blaster, 30 with the Arc Blaster, so after wave 28 at the earliest) no cards are offered and the intermission simply runs its 10 s. The intermission's +30 HP
   stays.
 - **HUD**: "Wave 7" (no "of 5"); from wave 6 the wave banner adds "Stronger horde: +5% health · +3% damage · +1% speed"; every five
   waves cleared (5, 10, 15 …) a golden milestone banner, the cards' title says it too, and the full fanfare plays.
@@ -182,7 +182,7 @@ Each player picks a weapon in the room's lobby: the Energy Pulse (default: 25 da
 the Arc Blaster (30/20/10, 10 m, jumps between up to three zombies). It can be changed between matches, never during one. Numbers, rules, upgrades and
 limitations: [WEAPONS.md](WEAPONS.md).
 
-## Between-wave upgrades (Phase 3.19.6)
+## Between-wave upgrades (Phases 3.19.6 and 3.21.9)
 
 After every wave but the last, each player is offered **three random upgrade cards** and picks one (click, tap or keys 1–3).
 It applies at once. The 10 s intermission is unchanged; when it ends, anyone who has not picked gets a random card from their
@@ -203,11 +203,24 @@ clicked and recaptures it after the pick.
 | Regeneration | +1 HP per second | 2 | ≤ 3 HP/s |
 | Frost Touch | hit zombies slowed to 70% for 1.5 s (L2: 50% for 2.5 s) | 2 | ≥ 40% speed |
 | Recovery | +5 HP per zombie you defeat | 2 | ≤ 15 HP |
+| *Energy Pulse:* Force Wave | +25% knockback (Tank keeps its share, King 0) | 3 | ×1.75 |
+| *Energy Pulse:* Wide Pulse | +15% cone width | 2 | ×1.3 |
+| *Energy Pulse:* Echo Pulse | a second pulse with 40% damage | 1 | no echo of an echo |
+| *Plasma Blaster:* Piercing Shot | goes through one more zombie | 2 | +2, never through walls |
+| *Plasma Blaster:* Twin Shot | a second bolt with 50% damage | 1 | one |
+| *Plasma Blaster:* Critical Charge | +15% chance of double damage | 2 | 30% |
+| *Arc Blaster:* Extended Chain | one more different zombie | 2 | +2 |
+| *Arc Blaster:* Overload | +25% damage after the first zombie | 3 | ×1.75, each hit ≤ 95% of the one before |
+| *Arc Blaster:* Paralysis | hit zombies 20% slower for 1.5 s (L2: 35% for 2 s) | 2 | ≥ 40% speed together with Frost Touch |
+
+One hit is at most 3.2 times the weapon's own damage. A weapon's upgrades are offered only to those who play it, at least one in every offer while any is
+left; how they work together is in [WEAPONS.md](WEAPONS.md).
 
 Everything (names, levels, numbers, caps, the stacking rules and the helpers that apply them) is in
 [`shared/upgrades.ts`](../shared/upgrades.ts) (`UPGRADES`, `upgradeMods`). Stacking is additive per level and each multiplier is
 applied once, on top of the species strengths (long-range aliens, faster zombies). Full Health, the intermission heal and revival
-use the upgraded maximum. `SURVIVAL_TUNING` accepts `upgradeCards` (1–9 cards per offer) for tests.
+use the upgraded maximum. `SURVIVAL_TUNING` accepts `upgradeCards` (cards
+per offer; 12 offers everything) and `startUpgrades` (levels every player starts with, e.g. `{"echo-pulse":1}`) for tests, never in production.
 
 Server authority: `server/world.ts` keeps each player's build by session, rolls the offers when the intermission starts, validates
 `upgrade:pick` (`[wave, id]`, answered with a `PickReply`; refusals `not-in-game`, `not-survival`, `no-offer`, `stale`,
@@ -280,7 +293,7 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 
 - **Server-authoritative.** The server decides hits on zombies (reach and facing check against its own positions), zombie damage
   to players, health, elimination, revival, pickups, wave goals and the result. New events: `player:health` (`[id, hp, max, cause,
-  by]`, cause `hit` | `heal` | `pickup` | `revive` | `regen` | `upgrade`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated, frost?]`); the Full Health
+  by]`, cause `hit` | `heal` | `pickup` | `revive` | `regen` | `upgrade`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated, effects?, knock?]`; effects: 1 frozen, 2 paralysed, 4 critical); the Full Health
   pickup reuses `powerup:spawn` / `powerup:taken` with ability `health`. `world:init` carries each player's `hp`.
 - **No duplicate defeats.** `damage()` ignores a zombie already at 0 HP or inactive; the defeat is counted, scored and deactivated
   in the same step, so a second hit (two players' attacks in one tick) does nothing.
@@ -296,11 +309,12 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 | `tools/tests/survival.mjs` | over the wire: health sync, damage, immunity and cooldown, no one-hit elimination, zombie health and single defeat/scoring, replacements under the cap, wave progression (wave 6 after 5: no victory), solo and co-op, elimination, return and recovery, defeat, Full Health (restore, refused at full and when eliminated, never duplicated, respawns, Survival only), reconnect, rematch cleanup. Server command in the file header. |
 | `tools/tests/survival-pause.mjs` | over the wire: solo pause and resume, zombies still and harmless while paused, no damage right after resuming, health and state kept, frozen ability, cooldown, intermission and Full Health timers, repeated and malformed requests, refusals (countdown, results, two players, Free-for-All), a dropped page and the round's end ending a pause. Server command in the file header. |
 | `tools/tests/upgrades.mjs` | over the wire: upgrade rules and caps, random offers (3 distinct cards, no maxed ones), valid, invalid, duplicate, stale and unoffered picks, auto pick, Vitality/Full Health, Power Surge, Quick Pulse, Long Reach, Resistance, Frost, Regeneration, Recovery, revival and reconnect keeping the build, solo pause freezing the selection, rematch reset, Free-for-All refusal. Server commands in the file header. |
+| `tools/tests/weapon-upgrades.mjs`, `weapon-upgrades-ui.mjs` | the weapons' own upgrades: every level, limit and combination, walls, the King, shields, offers, two players, pause, revival, reconnect, rematch; real Chrome: the cards on a desktop and eight landscape phones, and what each upgrade shows in play |
 | `tools/tests/zombie-types.mjs` | the types' numbers, wave composition (solo and multiplayer), health scaling, overrides, hit areas, Resistance / Power Surge per type, the page's looks; headless: the director's typed waves under the cap, each type's speed, Frost, cooldown and damage, navigation through the town (Tanks 48/48 like Normal), a mixed horde's spacing; over the wire: kinds on the wire, speeds, health, damage, Power Surge, Frost, Recovery, Resistance, the solo pause, two players' shared view. Server command in the file header. |
 | `tools/tests/zombie-types-ui.mjs` | real Chrome, every preset: each type's clothes colour at 8, 18 and 45 m, no change of clothes at the near/far switch, sizes on screen, gaits (steps per second), line-up screenshots. |
 | `tools/tests/upgrades-ui.mjs` | real Chrome, desktop and phone: the cards, timer, mouse/tap/key picks, feedback, modifiers applied, auto-pick note, phone fit, pause freezing the timer. |
 | `tools/tests/survival-ui.mjs` | real Chrome: card, room, HUD, health bar, Full Health crosses, fighting zombies through five waves, wave 6, the results after going down |
-| `tools/tests/endless.mjs` | endless rules and limits at any wave number, upgrade exhaustion, personal bests; headless waves 1–60 and up to 2^53, 500 waves in a row (time, memory); over the wire: a solo match to wave 26 with every upgrade maxed, a lost match (results, time in play, upgrades) and rematch, two players in step with a reconnect. Server command in the file header. |
+| `tools/tests/endless.mjs` | endless rules and limits at any wave number, upgrade exhaustion, personal bests; headless waves 1–60 and up to 2^53, 500 waves in a row (time, memory); over the wire: a solo match to the end of the upgrades and past it, a lost match (results, time in play, upgrades) and rematch, two players in step with a reconnect. Server command in the file header. |
 | `tools/tests/endless-ui.mjs` | real Chrome: "Wave X", queued zombies left, milestone cards and banner, two- and one-card offers, stronger-horde note, results on desktop and phone, bests across a rematch and a reload |
 | `tools/tests/boss.mjs` | the King's numbers and caps, boss waves at any number, the bar's texts, the bests; headless: wave 10's King and escorts, his rise, the slam (warning, wind-up standing still, the ring, a jump), the solo pause freezing his timers, summons (placement, limits, 1 and 4 players at 24 in play), rage, later Kings, his and a Tank's routes across the town; over the wire: a solo boss wave, slam, pause, summons, Frost, rage, his fall, the next King, the results, the rematch, two players in step. Server command in the file header. |
 | `tools/tests/boss-ui.mjs` | real Chrome: his look at 10, 22 and 50 m for every preset (no change at the near/far switch, ×2 size); a fight: banner, bar, chips, slam ring, rage, fall, "Zombie King II", desktop / resized and touch phone layouts, the results tile |

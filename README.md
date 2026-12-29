@@ -8,7 +8,7 @@ knockout game. In **Aliens vs. Zombies** (Phase 3.16) two teams play with their 
 powers: Energy Pulse and Teleport for the aliens, Zombie Swipe and Zombie Stomp for the zombies.
 In **Survival** (Phase 3.19.1, combat since Phase 3.19.3) players team up, alone or together, against endless waves of
 computer-controlled zombies (Normal, Runner and Tank), pick an upgrade between waves, and meet the Zombie King every tenth wave
-(Phases 3.19.6–3.19.9; see [docs/SURVIVAL.md](docs/SURVIVAL.md)), with one of three weapons each (Phase 3.21.8; see [docs/WEAPONS.md](docs/WEAPONS.md)). These are the game's **three modes**: Free-for-All, Aliens vs.
+(Phases 3.19.6–3.19.9; see [docs/SURVIVAL.md](docs/SURVIVAL.md)), with one of three weapons each and upgrades of its own (Phases 3.21.8–3.21.9; see [docs/WEAPONS.md](docs/WEAPONS.md)). These are the game's **three modes**: Free-for-All, Aliens vs.
 Zombies and Survival. Survival replaced the earlier Infection mode (Phase 3.17) in Phase 3.19.2.
 
 **Current release: v0.4.0, the Survival update** ([release notes](docs/RELEASE-NOTES.md), [deployment and rollback](docs/DEPLOYMENT.md)).

@@ -31,6 +31,7 @@ import { BOT_ID_BASE, BOT_TUNING as T, BotState, type BotStateId, type BotsMessa
 import { SWING_IMPACT_MS, wrapAngle } from '../shared/protocol.ts';
 import { RESPAWN_POINTS } from '../shared/respawn-points.ts';
 import { knockProgress } from '../shared/combat.ts';
+import { slowedBy } from '../shared/upgrades.ts';
 import { NAV, blockedStretch, centreX, centreZ, findPath, lineClear, nearestWalkable, pathOut, room, walkable } from './navigation.ts';
 
 /** The part of a player the bots read (the world's PlayerRecord satisfies it). */
@@ -107,6 +108,9 @@ interface Bot extends BotView {
   /** Frost Touch (Phase 3.19.6): moves at `slowFactor` of its speed until `slowUntil` (the bots' clock, ms). */
   slowUntil: number;
   slowFactor: number;
+  /** The Arc Blaster's Paralysis (Phase 3.21.9), the same way; the two together: `slowedBy`. */
+  shockUntil: number;
+  shockFactor: number;
   /**
    * Energy Pulse knockback (Phase 3.21.7): the shove's unit direction and distance (m), its length (ms; 0: none running), how far into
    * it the bot is (ms), the share of it already applied (0–1), and when another shove may start (the bots' clock, ms).
@@ -536,12 +540,19 @@ export class BotManager {
   /**
    * Survival's Frost Touch (Phase 3.19.6): a bot in play moves at `factor` (0–1) of its speed for `ms` (the bots' clock, so a
    * pause holds it). A new slow replaces a weaker or shorter one, never shortens one. Returns whether the bot was slowed.
+   * `shock` (Phase 3.21.9): the slow is the Arc Blaster's Paralysis, kept apart from the frost by the same rules; while both last they
+   * add up, down to the common limit.
    */
-  slow(id: number, factor: number, ms: number): boolean {
+  slow(id: number, factor: number, ms: number, shock = false): boolean {
     const b = this.bots[id - BOT_ID_BASE];
     if (!b || b.state === BotState.Inactive || b.hp <= 0 || !(ms > 0)) return false;
     const now = this.clock();
     const f = Math.max(0.05, Math.min(1, factor));
+    if (shock) {
+      b.shockFactor = now < b.shockUntil ? Math.min(b.shockFactor, f) : f;
+      b.shockUntil = Math.max(b.shockUntil, now + ms);
+      return true;
+    }
     b.slowFactor = now < b.slowUntil ? Math.min(b.slowFactor, f) : f;
     b.slowUntil = Math.max(b.slowUntil, now + ms);
     return true;
@@ -740,7 +751,7 @@ export class BotManager {
       kind, damage: spec ? spec.damage : 0, scale: spec ? spec.scale : 1,
       pursue, wander: spec ? (T.wanderSpeed * pursue) / T.pursueSpeed : this.wanderSpeed, cooldownMs: spec ? spec.cooldownMs : 0,
       reach: spec?.reach && spec.reach > 0 ? spec.reach : 0, holdUntil: 0,
-      state: BotState.Idle, yaw, speed: 0, slowUntil: 0, slowFactor: 1, swing: 0,
+      state: BotState.Idle, yaw, speed: 0, slowUntil: 0, slowFactor: 1, shockUntil: 0, shockFactor: 1, swing: 0,
       knockX: 0, knockZ: 0, knockDist: 0, knockMs: 0, knockAt: 0, knockDone: 0, knockFreeAt: 0,
       target: null, impactAt: 0, tagReadyAt: 0,
       path: new Float32Array(128), pathLen: 0, pathAt: 0,
@@ -1473,7 +1484,7 @@ export class BotManager {
         break;
     }
     if (now < b.holdUntil) want = 0; // held (Phase 3.19.9)
-    if (want > 0 && now < b.slowUntil) want *= b.slowFactor; // Frost Touch (Phase 3.19.6)
+    if (want > 0) want *= slowedBy(now < b.slowUntil ? b.slowFactor : 1, now < b.shockUntil ? b.shockFactor : 1); // Frost Touch (Phase 3.19.6), Paralysis (Phase 3.21.9)
 
     // Turn (the swipe's facing is set in think), slow down for sharp turns, ease the speed.
     // A type turns at its own pace (Phase 3.21.3): a Tank heaves itself round slowly, a Runner snaps round; others as the base.

@@ -16,7 +16,7 @@
 //
 // Server for part 3 (a boss every 2nd wave, a 300 HP King whose abilities come quickly, 4 zombies in play at most):
 //   PORT=3368 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":2,"king":{"health":300,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":3500,"cooldownMs":4000,"count":2,"maxAlive":3,"maxPerBoss":5}},"upgradeCards":9}' \
+//   SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":2,"king":{"health":300,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":3500,"cooldownMs":4000,"count":2,"maxAlive":3,"maxPerBoss":5}},"upgradeCards":12}' \
 //   node server/index.ts
 import { io } from 'socket.io-client';
 import {

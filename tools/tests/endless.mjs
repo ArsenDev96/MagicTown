@@ -24,13 +24,17 @@ import {
 } from '../../shared/survival.ts';
 import { BOT_TUNING, BotState } from '../../shared/bots.ts';
 import { botSpeedFactor } from '../../shared/abilities.ts';
-import { UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, allMaxed, availableUpgrades, damageTaken, parsePick, rollOffer, upgradeMods } from '../../shared/upgrades.ts';
+import { DEFAULT_WEAPON } from '../../shared/weapons.ts';
+import { UPGRADES, UPGRADE_DEFS, UPGRADE_IDS as ALL_UPGRADES, allMaxed, fitsWeapon, availableUpgrades, damageTaken, parsePick, rollOffer, upgradeMods } from '../../shared/upgrades.ts';
 import { SPAWN_POINTS } from '../../shared/protocol.ts';
 import { lineClear, room, walkable } from '../../server/navigation.ts';
 import { BotManager } from '../../server/bots.ts';
 import { SurvivalDirector } from '../../server/survival.ts';
 import { RECORDS_KEY, loadBest, recordRun } from '../../src/ui/survivalRecords.ts';
 import { playedClock, powerText } from '../../src/ui/SurvivalHud.ts';
+
+/** What this suite's player (the Energy Pulse) can get: the general upgrades and that weapon's own (Phase 3.21.9). */
+const UPGRADE_IDS = ALL_UPGRADES.filter((id) => fitsWeapon(id, DEFAULT_WEAPON));
 
 const args = process.argv.slice(2);
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3366/').replace(/\/?$/, '/');
@@ -113,23 +117,24 @@ function rules() {
 
   head('rules: upgrade exhaustion');
   const total = UPGRADE_IDS.reduce((a, id) => a + UPGRADE_DEFS[id].maxLevel, 0);
+  check('levels to take: 23 general ones and the weapon\'s own (29 in all with the Energy Pulse)', total === 29, String(total));
   let levels = {};
   let rng = 7;
   const r = () => { rng = (rng * 1103515245 + 12345) >>> 0; return rng / 4294967296; };
   const sizes = [];
   let neverMaxed = true;
   for (let i = 0; i < total + 3; i++) {
-    const cards = rollOffer(levels, r, UPGRADES.offerSize);
+    const cards = rollOffer(levels, DEFAULT_WEAPON, r, UPGRADES.offerSize);
     sizes.push(cards.length);
     if (cards.some((id) => (levels[id] ?? 0) >= UPGRADE_DEFS[id].maxLevel) || new Set(cards).size !== cards.length) neverMaxed = false;
     if (!cards.length) continue;
     const id = cards[Math.floor(r() * cards.length)];
     levels = { ...levels, [id]: (levels[id] ?? 0) + 1 };
   }
-  check(`every upgrade maxed after ${total} picks (one per wave cleared, so after wave ${total})`, total === 23 && allMaxed(levels) && UPGRADE_IDS.every((id) => levels[id] === UPGRADE_DEFS[id].maxLevel));
+  check(`every upgrade maxed after ${total} picks (one per wave cleared, so after wave ${total})`, allMaxed(levels, DEFAULT_WEAPON) && UPGRADE_IDS.every((id) => levels[id] === UPGRADE_DEFS[id].maxLevel));
   check('offers never hold a maxed or repeated upgrade; they shrink below three cards near the end, then are empty', neverMaxed && sizes.slice(0, total).every((n) => n >= 1 && n <= 3) && sizes.slice(0, total).some((n) => n < 3) && sizes.slice(total).every((n) => n === 0), sizes.join(''));
-  check('two upgrades left → exactly two cards; one left → one card', rollOffer({ ...Object.fromEntries(UPGRADE_IDS.map((id) => [id, UPGRADE_DEFS[id].maxLevel])), vitality: 2, recovery: 1 }).length === 2
-    && rollOffer({ ...Object.fromEntries(UPGRADE_IDS.map((id) => [id, UPGRADE_DEFS[id].maxLevel])), vitality: 2 }).join() === 'vitality' && availableUpgrades(levels).length === 0);
+  check('two upgrades left → exactly two cards; one left → one card', rollOffer({ ...Object.fromEntries(UPGRADE_IDS.map((id) => [id, UPGRADE_DEFS[id].maxLevel])), vitality: 2, recovery: 1 }, DEFAULT_WEAPON).length === 2
+    && rollOffer({ ...Object.fromEntries(UPGRADE_IDS.map((id) => [id, UPGRADE_DEFS[id].maxLevel])), vitality: 2 }, DEFAULT_WEAPON).join() === 'vitality' && availableUpgrades(levels, DEFAULT_WEAPON).length === 0);
   check('picks name any whole wave (endless): 7, 1234567 and 2^53−1 accepted; 0, −1, 1.5, NaN, Infinity and strings refused',
     !!parsePick([7, 'vitality']) && !!parsePick([1234567, 'recovery']) && !!parsePick([Number.MAX_SAFE_INTEGER, 'vitality'])
     && [0, -1, 1.5, NaN, Infinity, '3', 2 ** 53 + 2].every((w) => parsePick([w, 'vitality']) === null));
@@ -444,7 +449,8 @@ async function takeHit(c, ms = 15000) {
 }
 /** The upgrade to take from `cards`: health and toughness first (the solo run must not be lost by accident). */
 const PREFER = ['vitality', 'resistance', 'regeneration', 'recovery', 'power-surge', 'quick-pulse', 'fast-feet', 'long-reach', 'frost-touch'];
-const preferred = (cards) => [...cards].sort((a, b) => PREFER.indexOf(a) - PREFER.indexOf(b))[0];
+const rank = (id) => (PREFER.includes(id) ? PREFER.indexOf(id) : PREFER.length); // the weapon's own (Phase 3.21.9) last
+const preferred = (cards) => [...cards].sort((a, b) => rank(a) - rank(b))[0];
 const TOUGH = ['vitality', 'resistance', 'regeneration', 'recovery'];
 
 async function longRun() {
@@ -455,7 +461,7 @@ async function longRun() {
   let sizes = true, powers = true, offersOk = true, picksOk = true, noVictory = true, hpOk = true, queuedOk = false, autoOk = false, noOfferOk = false, refusals = '';
   const cardCounts = [];
   let bossesMet = 0;
-  const lastWave = total + 2; // 23 picks, then waves with nothing left to offer
+  const lastWave = total + 2; // 29 picks, then waves with nothing left to offer
   for (let w = 1; w <= lastWave; w++) {
     if (!(await inWave(A, w))) { check(`wave ${w} begins`, false, JSON.stringify(A.st)); break; }
     const st = A.st;
@@ -488,7 +494,7 @@ async function longRun() {
     if (A.st.phase !== 'intermission' || A.room.round?.survival) noVictory = false;
     // The cards: as many as upgrades are left (at most 3), never a maxed one; none at all once everything is maxed.
     const levels = { ...(A.up?.levels ?? {}) };
-    const left = availableUpgrades(levels);
+    const left = availableUpgrades(levels, DEFAULT_WEAPON);
     if (left.length) {
       if (!(await offerFor(A, w))) { offersOk = false; info(`wave ${w}: no offer`); continue; }
       const o = A.up.offer;
@@ -525,11 +531,11 @@ async function longRun() {
   check('every offer had min(3, upgrades left) different cards, none of them maxed; offers shrank to 2 and 1 near the end', offersOk && cardCounts.length === total && cardCounts.includes(2) && cardCounts.includes(1), cardCounts.join(''));
   check('picks accepted (each one level up); a stale wave and a card not offered are refused', picksOk && refusals === 'stale not-offered', refusals);
   check('no pick in wave 4: one of its cards was chosen automatically when the intermission ended', autoOk);
-  check(`after ${total} picks every upgrade is at its maximum level`, allMaxed(A.up.levels) && UPGRADE_IDS.every((id) => A.up.levels[id] === UPGRADE_DEFS[id].maxLevel), JSON.stringify(A.up.levels));
+  check(`after ${total} picks every upgrade is at its maximum level`, allMaxed(A.up.levels, DEFAULT_WEAPON) && UPGRADE_IDS.every((id) => A.up.levels[id] === UPGRADE_DEFS[id].maxLevel), JSON.stringify(A.up.levels));
   check('with everything maxed: no cards, a pick is refused (no-offer), and the next wave starts on time (no deadlock)', noOfferOk && await inWave(A, lastWave + 1, 8000));
   check('upgraded health still holds: maximum 30 + 75 (Vitality 3)', A.init.you && A.health.at(-1)?.m[2] === 105, String(A.health.at(-1)?.m[2]));
   await A.req('round:end');
-  check('the host ends it: results `ended` at the wave reached, waves completed, every zombie, and 23 upgrades for the player', await waitFor(() => A.room.round?.survival?.result === 'ended', 6000)
+  check('the host ends it: results `ended` at the wave reached, waves completed, every zombie, and every upgrade for the player', await waitFor(() => A.room.round?.survival?.result === 'ended', 6000)
     && A.room.round.survival.wave === lastWave + 1 && A.room.round.survival.cleared === lastWave
     && A.room.round.standings?.[0]?.upgrades?.length === total, JSON.stringify({ sv: A.room.round?.survival, ups: A.room.round?.standings?.[0]?.upgrades?.length }));
   await A.req('room:end');

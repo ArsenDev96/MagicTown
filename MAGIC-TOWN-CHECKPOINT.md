@@ -1827,5 +1827,15 @@ Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base
 - **Protocol:** `room:weapon` (client, ack), `weapon:shot` (server), `player:swing` may be [count, reach, yaw], `PlayerInfo.weapon` and `RoomMemberView.weapon` in Survival, optional `weapon` in the handshake. Older pages play the Energy Pulse.
 - **Server:** choice validated and kept by the room (reconnect, revival, rematch), refused during a match; pace over several shots; walls checked with the page's measured reach and the server's own grid; upgrades from each weapon's base with its own caps.
 - **Page:** src/character/SurvivalWeapons.ts, src/fx/WeaponFx.ts, sounds plasma and arc, a reticle shape per weapon, the selector in Lobby.ts (nothing added to the HUD).
-- **Tests:** tools/tests/weapons.mjs, tools/tests/weapons-ui.mjs, tools/performance/weapons.mjs. tools/tests/survival.mjs still expects a normal wave 5 (outdated since the King moved there in v0.4.1): it fails the same way on f553713.
+- **Tests:** tools/tests/weapons.mjs, tools/tests/weapons-ui.mjs, tools/performance/weapons.mjs. (tools/tests/survival.mjs still expected a normal wave 5 here; fixed in Phase 3.21.9.)
+- **Not deployed, not merged into main.**
+
+## 19q. Phase 3.21.9 (weapon-specific upgrades, branch feature/aliens-vs-zombies, from 423ff42)
+
+- **Nine new upgrades, three per weapon**, next to the nine general ones. Energy Pulse: Force Wave (3), Wide Pulse (2), Echo Pulse (1). Plasma Blaster: Piercing Shot (2), Twin Shot (1), Critical Charge (2). Arc Blaster: Extended Chain (2), Overload (3), Paralysis (2). Definitions, numbers and every limit in shared/upgrades.ts; how they combine in docs/WEAPONS.md.
+- **Offers:** only the player's own weapon's cards, at least one in every offer while any is left; otherwise the same random draw. 29, 28 or 30 levels in all (Energy Pulse, Plasma, Arc), so the cards last until wave 28 or later.
+- **Limits worth knowing:** a chain hit is at most 95% of the hit before it, so Overload 3 gives 30/29/18 rather than 30/35/18; one hit is at most 3.2 times the weapon's own; slows never go below 40% speed together; echoes, second bolts and jumps never cause further attacks.
+- **Protocol:** `weapon:shot` has an optional 6th entry (1 extra, 2 goes on), the 7th entry of `zombie:hit` is a set of flags (1 frozen, 2 paralysed, 4 critical). Pages before this phase read 2 to 7 as "not frozen".
+- **Page:** the same three cards; a weapon's own has a rim and a tag with its picture and name. No new panel in the HUD.
+- **Tests:** tools/tests/weapon-upgrades.mjs, weapon-upgrades-ui.mjs, survival-rooms.mjs (rooms inside the test's process, shared with weapons.mjs); survival.mjs knows the King's wave 5. Development-only tuning `startUpgrades`. Performance with 24 zombies: docs/performance/results/phase-3.21.9/. Screenshots: docs/screenshots/phase3/weapon-upgrades/.
 - **Not deployed, not merged into main.**

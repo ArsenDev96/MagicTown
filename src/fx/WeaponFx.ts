@@ -21,6 +21,12 @@ import type { SpeciesFx } from './SpeciesFx';
  */
 type Point = { x: number; y: number; z: number };
 
+/** A zombie a bolt goes through: its distance from the shooter (m) and where its body is now. */
+export interface BoltStop {
+  d: number;
+  body: () => Point | null;
+}
+
 const BOLTS = 8;
 const ARCS = 24;
 /** Straight pieces of one stroke, how long a stroke lives (s), how often it changes shape (s), its width (m). */
@@ -36,6 +42,9 @@ interface Bolt {
   /** Where it ends; `follow` moves the end with its target while it flies. */
   to: Vector3;
   follow: (() => Point | null) | null;
+  /** The zombies it goes through on the way (Piercing Shot): how far along each is (m), nearest first, and how many are behind it already. */
+  through: readonly BoltStop[];
+  passed: number;
   start: number;
   duration: number;
   /** What it does at the end: hits something (a burst), or just fades (the end of its range). */
@@ -87,7 +96,7 @@ export class WeaponFx {
       object.add(h, c);
       object.visible = false;
       scene.add(object);
-      this.bolts.push({ object, from: new Vector3(), to: new Vector3(), follow: null, start: 0, duration: 1, burst: false, sparkAt: 0, active: false });
+      this.bolts.push({ object, from: new Vector3(), to: new Vector3(), follow: null, through: [], passed: 0, start: 0, duration: 1, burst: false, sparkAt: 0, active: false });
     }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(this.pos, 3));
@@ -104,14 +113,18 @@ export class WeaponFx {
 
   /**
    * A plasma bolt from the muzzle to `to` at `speed` m/s. `follow`: the target's position while it flies (it moves on meanwhile; null:
-   * it is gone, the bolt keeps its last end). `burst`: something is hit at the end (a zombie, a wall).
+   * it is gone, the bolt keeps its last end). `burst`: something is hit at the end (a zombie, a wall). Phase 3.21.9: `through`: the zombies
+   * it pierces before that; `size`: under 1 for the smaller bolt Twin Shot adds.
    */
-  bolt(from: Point, to: Point, speed: number, burst: boolean, follow: (() => Point | null) | null = null): void {
+  bolt(from: Point, to: Point, speed: number, burst: boolean, follow: (() => Point | null) | null = null, through: readonly BoltStop[] = [], size = 1): void {
     const b = this.bolts[this.nextBolt];
     this.nextBolt = (this.nextBolt + 1) % BOLTS;
     b.from.set(from.x, from.y, from.z);
     b.to.set(to.x, to.y, to.z);
     b.follow = follow;
+    b.through = through;
+    b.passed = 0;
+    b.object.scale.setScalar(size);
     b.start = b.sparkAt = this.time;
     b.duration = Math.max(0.03, b.from.distanceTo(b.to) / speed);
     b.burst = burst;
@@ -152,10 +165,17 @@ export class WeaponFx {
     for (const b of this.bolts) {
       if (!b.active) continue;
       this.placeBolt(b);
-      if (this.time - b.start >= b.duration) {
+      const done = this.time - b.start >= b.duration;
+      const flown = b.object.position.distanceTo(b.from);
+      while (b.passed < b.through.length && (done || flown >= b.through[b.passed].d)) {
+        const at = b.through[b.passed++].body();
+        if (at) this.sparks.plasmaHit(at.x, at.y, at.z);
+      }
+      if (done) {
         b.active = false;
         b.object.visible = false;
         b.follow = null;
+        b.through = [];
         if (b.burst) this.sparks.plasmaHit(b.to.x, b.to.y, b.to.z);
         else this.sparks.trail(b.to.x, b.to.y, b.to.z, FX_COLORS.plasma);
       } else if (this.time >= b.sparkAt) {

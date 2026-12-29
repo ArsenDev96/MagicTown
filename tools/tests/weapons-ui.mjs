@@ -139,7 +139,7 @@ const lineUp = (page, d, { blocked = false, crowd = false, alone = false } = {})
 }, [d, blocked, crowd, alone]);
 
 /** Lines up, waits until the page agrees (or not) that something is in reach, shoots once and returns the server's hits. */
-async function shoot(page, d, how = {}, wait = 900) {
+async function shoot(page, d, how = {}, wait = 900, tries = 6) {
   await sleep(await page.evaluate(() => window.koreez.weapon().cooldown * 1000 + 60));
   const at = await lineUp(page, d, how);
   if (!at) return { at };
@@ -152,7 +152,12 @@ async function shoot(page, d, how = {}, wait = 900) {
   }, [at.id, d]);
   if (how.hold) await page.keyboard.down(how.hold);
   await sleep(how.hold ? 160 : 90);
-  const before = await page.evaluate(() => ({ aim: window.koreez.aim(), w: window.koreez.weapon() }));
+  const before = await page.evaluate(([id, d]) => {
+    const k = window.koreez, p = k.player().position, z = k.bots().find((b) => b.id === id);
+    return { aim: k.aim(), w: k.weapon(), d: z ? Math.hypot(z.targetX - p.x, z.targetZ - p.z) : -1, free: z ? k.world().collision.raycastSolid(p.x, p.y + 0.62, p.z, (z.targetX - p.x) / Math.hypot(z.targetX - p.x, z.targetZ - p.z), (z.targetZ - p.z) / Math.hypot(z.targetX - p.x, z.targetZ - p.z), d) : -1 }; // how far it is now, and the first solid on the way
+  }, [at.id, d]);
+  // The zombies walk on, and the town is full of corners: if this is no longer the shot that was asked for, line up again.
+  if (!how.hold && tries > 1 && (Math.abs(before.d - d) > 0.45 || (how.blocked ? before.free > before.d - 1.5 : before.free < d - 0.1))) return shoot(page, d, how, wait, tries - 1);
   page.hits.length = 0; page.shotsSeen.length = 0;
   await page.evaluate(() => {
     window.__mark = false;

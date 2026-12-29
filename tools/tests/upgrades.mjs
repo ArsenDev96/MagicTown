@@ -1,11 +1,11 @@
 // Phase 3.19.6 regression: Survival's between-wave upgrades (pure rules, then over the wire with raw Socket.IO clients).
 //
-//   node tools/tests/upgrades.mjs [serverUrl=http://localhost:3362/]
+//   node tools/tests/upgrades.mjs [serverUrl=http://localhost:3362/] [--part rules|solo|coop]   (the parts can run side by side, on one server)
 //
-// Two server set-ups, both with short waves. The main run offers every upgrade still open (upgradeCards 9, a development-only
+// Two server set-ups, both with short waves. The main run offers every upgrade still open (upgradeCards 12: nine general, three of the weapon, a development-only
 // override) so the test can pick exactly what it checks; the second run (`--cards 3`) uses the real three random cards:
 //   PORT=3362 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"boss":{"king":{"health":300}},"upgradeCards":12}' \
 //   node server/index.ts
 //   PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
 //   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
@@ -19,22 +19,26 @@
 // cooldown (Quick Pulse), reach (Long Reach), Frost Touch, two players' separate builds, elimination and revival, reconnecting,
 // the solo pause freezing the choice, and the rematch reset.
 import { io } from 'socket.io-client';
+import { DEFAULT_WEAPON } from '../../shared/weapons.ts';
 import { SURVIVAL, withTuning } from '../../shared/survival.ts';
 import { BOT_TUNING } from '../../shared/bots.ts';
 import { RESPAWN_POINTS } from '../../shared/respawn-points.ts';
 import { PRIMARIES, primaryRange, SPECIES_STRENGTHS } from '../../shared/abilities.ts';
 import {
-  UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, availableUpgrades, damageTaken, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage,
+  GENERAL_UPGRADE_IDS, UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, WEAPON_UPGRADE_IDS, availableUpgrades, fitsWeapon, damageTaken, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage,
   upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
 } from '../../shared/upgrades.ts';
 
 const args = process.argv.slice(2);
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3362/').replace(/\/?$/, '/');
 const cardsArg = args.indexOf('--cards');
-const CARDS = cardsArg >= 0 ? Number(args[cardsArg + 1]) : 9;
+const part = args.includes('--part') ? args[args.indexOf('--part') + 1] : null;
+const CARDS = cardsArg >= 0 ? Number(args[cardsArg + 1]) : 12;
+/** What a player with the default weapon can get (Phase 3.21.9): the nine general upgrades and the Energy Pulse's own three. The other weapons': weapon-upgrades.mjs. */
+const OURS = [...GENERAL_UPGRADE_IDS, ...WEAPON_UPGRADE_IDS[DEFAULT_WEAPON]];
 /** A spot on open ground (the first respawn point), where zombies can reach a player standing still. */
 const BAIT = { x: RESPAWN_POINTS[0].x, z: RESPAWN_POINTS[0].z };
-const TUNING = { intermissionMs: 5000, soloZombies: [2, 2, 2, 2, 2], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, zombieClearOfPlayers: 12, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
+const TUNING = { intermissionMs: 5000, soloZombies: [2, 2, 2, 2, 2], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, zombieClearOfPlayers: 12, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000, boss: { king: { health: 300 } } };
 const T = withTuning(TUNING); // all Normal zombies here: zombie-types.mjs covers the other kinds (Phase 3.19.7)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);
@@ -57,8 +61,8 @@ const waitFor = async (fn, ms = 6000, step = 40) => {
 // --- Pure rules (no server) ---------------------------------------------------------------------------------------------
 function pure() {
   head('rules: definitions, stacking, limits');
-  check('nine upgrades, each with a name, a description and a maximum level', UPGRADE_IDS.length === 9 && UPGRADE_IDS.every((id) => UPGRADE_DEFS[id].name && UPGRADE_DEFS[id].blurb && UPGRADE_DEFS[id].maxLevel >= 1));
-  const max = Object.fromEntries(UPGRADE_IDS.map((id) => [id, UPGRADE_DEFS[id].maxLevel]));
+  check('nine general upgrades and three per weapon, each with a name, a description and a maximum level', GENERAL_UPGRADE_IDS.length === 9 && UPGRADE_IDS.length === 18 && UPGRADE_IDS.every((id) => UPGRADE_DEFS[id].name && UPGRADE_DEFS[id].blurb && UPGRADE_DEFS[id].maxLevel >= 1));
+  const max = Object.fromEntries(GENERAL_UPGRADE_IDS.map((id) => [id, UPGRADE_DEFS[id].maxLevel]));
   check('maximum levels as specified', JSON.stringify(max) === JSON.stringify({ vitality: 3, 'quick-pulse': 3, 'power-surge': 3, 'long-reach': 2, 'fast-feet': 3, resistance: 3, regeneration: 2, 'frost-touch': 2, recovery: 2 }), JSON.stringify(max));
   const none = upgradeMods({});
   check('no upgrades: every modifier neutral', none.healthBonus === 0 && none.cooldownFactor === 1 && none.damageFactor === 1 && none.rangeFactor === 1 && none.speedFactor === 1 && none.resistance === 0 && none.regenPerSecond === 0 && none.frostMs === 0 && none.healPerDefeat === 0);
@@ -73,7 +77,7 @@ function pure() {
   check('Regeneration: 1 HP/s per level', lv('regeneration', 1).regenPerSecond === 1 && lv('regeneration', 2).regenPerSecond === 2);
   check('Frost Touch: slows a hit zombie (level 1: 70% speed for 1.5 s; level 2: 50% for 2.5 s)', lv('frost-touch', 1).frostFactor === 0.7 && lv('frost-touch', 1).frostMs === 1500 && lv('frost-touch', 2).frostFactor === 0.5 && lv('frost-touch', 2).frostMs === 2500);
   check('Recovery: 5 HP per defeated zombie per level', lv('recovery', 1).healPerDefeat === 5 && lv('recovery', 2).healPerDefeat === 10);
-  const over = upgradeMods(Object.fromEntries(UPGRADE_IDS.map((id) => [id, 99])));
+  const over = upgradeMods(Object.fromEntries(GENERAL_UPGRADE_IDS.map((id) => [id, 99])));
   const top = upgradeMods(max);
   check('levels beyond the maximum count as the maximum (stacking stops)', JSON.stringify(over) === JSON.stringify(top));
   const L = UPGRADES.limits;
@@ -88,21 +92,23 @@ function pure() {
 
   head('rules: random offers');
   let distinct = true, valid = true;
-  const seen = new Map(UPGRADE_IDS.map((id) => [id, 0]));
+  const seen = new Map(OURS.map((id) => [id, 0]));
   for (let i = 0; i < 3000; i++) {
-    const o = rollOffer({});
+    const o = rollOffer({}, DEFAULT_WEAPON);
     if (o.length !== 3 || new Set(o).size !== 3) distinct = false;
-    if (!o.every((id) => UPGRADE_IDS.includes(id))) valid = false;
+    if (!o.every((id) => OURS.includes(id))) valid = false;
     for (const id of o) seen.set(id, seen.get(id) + 1);
   }
-  const counts = [...seen.values()];
+  const counts = GENERAL_UPGRADE_IDS.map((id) => seen.get(id)), own = WEAPON_UPGRADE_IDS[DEFAULT_WEAPON].map((id) => seen.get(id));
   check('three different, valid cards every time', distinct && valid);
-  check('every upgrade comes up, about equally often (1000 ± 200 in 3000 offers)', counts.every((n) => n > 800 && n < 1200), JSON.stringify(Object.fromEntries(seen)));
-  const nearlyDone = { ...max, recovery: 1 };
-  check('an upgrade at its maximum level is never offered', [...Array(200)].every(() => !rollOffer({ ...max, 'fast-feet': 0, recovery: 0 }).some((id) => ['vitality', 'resistance', 'long-reach'].includes(id))));
-  check('fewer cards when fewer upgrades are open; none when all are at the maximum', rollOffer(nearlyDone).join() === 'recovery' && rollOffer(max).length === 0 && availableUpgrades(max).length === 0);
+  // 3 of 12 at random, then a weapon card in the place of one of three general ones where there was none (38% of the draws, Phase 3.21.9)
+  check('every upgrade comes up, the general ones about equally often (624 ± 150 in 3000 offers), the weapon\'s own too (1132 ± 200)', counts.every((n) => n > 474 && n < 774) && own.every((n) => n > 932 && n < 1332), JSON.stringify(Object.fromEntries(seen)));
+  const ownMax = Object.fromEntries(WEAPON_UPGRADE_IDS[DEFAULT_WEAPON].map((id) => [id, UPGRADE_DEFS[id].maxLevel]));
+  const nearlyDone = { ...max, ...ownMax, recovery: 1 };
+  check('an upgrade at its maximum level is never offered', [...Array(200)].every(() => !rollOffer({ ...max, 'fast-feet': 0, recovery: 0 }, DEFAULT_WEAPON).some((id) => ['vitality', 'resistance', 'long-reach'].includes(id))));
+  check('fewer cards when fewer upgrades are open; none when all are at the maximum', rollOffer(nearlyDone, DEFAULT_WEAPON).join() === 'recovery' && rollOffer({ ...max, ...ownMax }, DEFAULT_WEAPON).length === 0 && availableUpgrades({ ...max, ...ownMax }, DEFAULT_WEAPON).length === 0);
   const seq = [0.99, 0.5, 0];
-  check('the roll uses the random source it is given', rollOffer({}, () => seq.shift()).join() === 'recovery,fast-feet,vitality');
+  check('the roll uses the random source it is given', rollOffer({}, DEFAULT_WEAPON, () => seq.shift()).join() === 'echo-pulse,resistance,vitality');
   check('a pick payload is [wave, upgrade id]; anything else is rejected', JSON.stringify(parsePick([2, 'vitality'])) === '[2,"vitality"]'
     && [null, 'vitality', [2], [0, 'vitality'], [1.5, 'vitality'], ['1', 'vitality'], [1, 'nope'], [1, 'vitality', 3], { wave: 1, id: 'vitality' }].every((p) => parsePick(p) === null));
 }
@@ -181,17 +187,22 @@ function nearest(c, pred = () => true) {
 }
 
 /** `c` stands next to the nearest zombie, facing it, and attacks until `done()` (or the time runs out). */
+/** Out of every zombie's reach, high above the bait's spot: whoever is only waiting there cannot be hurt or draw the zombies elsewhere. */
+const aloft = (c) => c.at(BAIT.x, 20, BAIT.z);
 async function fight(c, done, ms = 40000, gap = 400) {
   const end = Date.now() + ms;
   while (Date.now() < end && !done()) {
     if (c.down() || c.st?.phase !== 'wave') { await sleep(80); continue; }
-    const best = nearest(c);
+    // The King (wave 5) comes last and is fought from the Energy Pulse's distance: up close he would win.
+    const king = c.st.boss?.id;
+    const best = nearest(c, (w) => w[0] !== king) ?? nearest(c);
     if (!best) { await sleep(60); continue; }
     const ax = c.pos.x - best[1], az = c.pos.z - best[2];
     const al = Math.hypot(ax, az) || 1;
-    const x = best[1] + (ax / al) * 1.1, z = best[2] + (az / al) * 1.1;
+    const away = best[0] === king ? 7 : 1.1;
+    const x = best[1] + (ax / al) * away, z = best[2] + (az / al) * away;
     c.at(x, 0.12, z, Math.atan2(best[1] - x, best[2] - z));
-    c.s.emit('player:swing', c.swingN++);
+    c.s.emit('player:swing', best[0] === king ? [c.swingN++, 7.8] : c.swingN++);
     await sleep(gap);
   }
   return done();
@@ -227,8 +238,12 @@ async function takeHits(c, n, ms = 45000, at = BAIT) {
 }
 
 try {
-  pure();
-  if (CARDS < 9) await randomOffers(); else await fullRun();
+  if (!part || part === 'rules') pure();
+  if (CARDS < 12) await randomOffers();
+  else {
+    if (!part || part === 'solo') await soloRun();
+    if (!part || part === 'coop') await coopRun();
+  }
 } catch (err) {
   failed++;
   console.log('FAIL  test crashed:', err);
@@ -255,7 +270,7 @@ async function randomOffers() {
     offers.push(A.up.offer.cards.join(), B.up.offer.cards.join());
     for (const c of [A, B]) {
       const o = c.up.offer;
-      check(`wave ${w}, ${c.name}: three different valid cards, nothing picked, none at its maximum`, o.cards.length === 3 && new Set(o.cards).size === 3 && o.cards.every((id) => UPGRADE_IDS.includes(id) && c.level(id) < UPGRADE_DEFS[id].maxLevel) && o.picked === null, JSON.stringify(o));
+      check(`wave ${w}, ${c.name}: three different valid cards, nothing picked, none at its maximum`, o.cards.length === 3 && new Set(o.cards).size === 3 && o.cards.every((id) => fitsWeapon(id, DEFAULT_WEAPON) && c.level(id) < UPGRADE_DEFS[id].maxLevel) && o.cards.some((id) => UPGRADE_DEFS[id].weapon) && o.picked === null, JSON.stringify(o));
     }
     const notOffered = UPGRADE_IDS.find((id) => !A.up.offer.cards.includes(id));
     const r1 = await A.pick(w, notOffered);
@@ -279,7 +294,7 @@ async function randomOffers() {
 }
 
 // --- Every upgrade, deterministically (all open upgrades offered) -----------------------------------------------------
-async function fullRun() {
+async function soloRun() {
   // ===== Match 1: solo — Vitality to its maximum, Power Surge, Full Health, refusals, pause, rematch =====
   head('solo: the cards and the rules of picking');
   const A = await mk('Ava');
@@ -295,7 +310,7 @@ async function fullRun() {
   check('wave 1 cleared', await clearWave([A]));
   check('cards for wave 1 arrive at the intermission', await A.offerFor(1));
   const o1 = A.up.offer;
-  check(`every upgrade still open is offered (test server: ${CARDS} cards), none picked`, o1.cards.length === 9 && new Set(o1.cards).size === 9 && o1.picked === null, JSON.stringify(o1));
+  check(`every upgrade still open is offered (test server: ${CARDS} cards), none picked`, o1.cards.length === 12 && new Set(o1.cards).size === 12 && o1.picked === null, JSON.stringify(o1));
   const stale = await A.pick(2, 'vitality');
   check('a pick for another wave is refused (stale)', !stale.ok && stale.code === 'stale', JSON.stringify(stale));
   // The solo pause freezes the choice: no pick while paused, and the intermission does not run out.
@@ -329,7 +344,7 @@ async function fullRun() {
   }
   await clearWave([A]);
   await A.offerFor(4);
-  check('an upgrade at its maximum level is no longer offered (8 cards left)', !A.up.offer.cards.includes('vitality') && A.up.offer.cards.length === 8, JSON.stringify(A.up.offer.cards));
+  check('an upgrade at its maximum level is no longer offered (11 cards left)', !A.up.offer.cards.includes('vitality') && A.up.offer.cards.length === 11, JSON.stringify(A.up.offer.cards));
   const maxed = await A.pick(4, 'vitality');
   check('picking it anyway is refused (not offered)', !maxed.ok && maxed.code === 'not-offered', JSON.stringify(maxed));
   const ps = await A.pick(4, 'power-surge');
@@ -361,7 +376,9 @@ async function fullRun() {
   check('no levels, no cards, base maximum health', Object.keys(A.up.levels).length === 0 && A.up.offer === null && A.hp === T.playerHealth && A.max === T.playerHealth, JSON.stringify({ up: A.up, hp: A.hp, max: A.max }));
   await A.req('room:end');
   A.s.disconnect();
+}
 
+async function coopRun() {
   // ===== Match 2: two players — separate builds, Long Reach, Quick Pulse, Resistance, Frost Touch, Regeneration, auto pick =====
   head('co-op: baselines (no upgrades)');
   const P = await mk('Pia'), Q = await mk('Quinn');
@@ -381,6 +398,7 @@ async function fullRun() {
   // Long Reach baseline: a still zombie 9.6 m away, in front, is out of the 7.8 m reach.
   const reachTest = async (c, bait) => {
     bait.at(BAIT.x, 0.12, BAIT.z);
+    aloft(c); // until it is its turn
     // A zombie swiping at the bait: next to it and (nearly) standing still.
     const near = (w) => w[4] <= 0.5 && Math.hypot(w[1] - BAIT.x, w[2] - BAIT.z) < 1.6;
     const still = await waitFor(() => !!nearest(c, near), 45000);
@@ -394,7 +412,9 @@ async function fullRun() {
     const n0 = c.zhits.length;
     c.s.emit('player:swing', [c.swingN++, 20]);
     await sleep(700);
-    return c.zhits.slice(n0).some(({ m }) => m[3] === c.id());
+    if (c.down() || bait.down()) return null; // no fair test
+    const hit = c.zhits.slice(n0).some(({ m }) => m[3] === c.id());
+    return hit;
   };
   const reach0 = await reachTest(P, Q);
   check('without Long Reach, a zombie 9.6 m away is not reached', reach0 === false, String(reach0));
@@ -422,6 +442,7 @@ async function fullRun() {
   check('with Long Reach 2 (10.14 m), the zombie 9.6 m away is reached', reach2 === true, String(reach2));
   // Q is the bait: zombies swipe at Q, standing still. With Resistance 1 (or more, if it was also the automatic pick) a swipe takes less.
   const qMods = upgradeMods(Q.up.levels);
+  aloft(P);
   const qHits = await takeHits(Q, 2);
   const want = damageTaken(T.zombieTypes.normal.damage, qMods);
   check(`Resistance: a zombie's swipe takes ${want} instead of 15`, qHits.length === 2 && qHits.every(([a, b]) => b === Math.max(0, a - want)), JSON.stringify(qHits));
@@ -459,6 +480,7 @@ async function fullRun() {
   const fast = await swingTest(P, Q);
   check('with Quick Pulse 2 (one per 224 ms), all eight swings 240 ms apart are accepted', fast === 8, `${fast}/8 (baseline ${base}/8)`);
   // Q gets hit, then heals by itself at 1 HP per second.
+  aloft(P);
   const qHurt = await takeHits(Q, 2);
   Q.at(BAIT.x, 20, BAIT.z); // out of reach (high up), so no zombie interrupts the healing
   const h0 = Q.hp, t0 = Date.now();
@@ -487,6 +509,7 @@ async function fullRun() {
   check('P: Recovery; Q: Vitality', r31.ok && r31q.ok && await waitFor(() => Q.max === 125, 2000));
   await nextWave(P, 2);
   // P gets hurt, then defeats zombies: each defeat gives 5 HP back. Q stands still until eliminated.
+  aloft(Q);
   check('P is hurt first', (await takeHits(P, 1)).length === 1);
   const pBefore = P.health.length;
   P.at(P.pos.x, 20, P.pos.z); // out of the zombies' reach until Q is down (so the wave is not lost)

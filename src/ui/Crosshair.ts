@@ -70,10 +70,11 @@ export class Crosshair {
     this.root.classList.toggle('xh-cooldown', state === 'cooldown');
   }
 
-  /** A server-confirmed hit: a brief tick marker, whatever the current state. */
-  hit(): void {
+  /** A server-confirmed hit: a brief tick marker, whatever the current state; a critical one (Phase 3.21.9) is gold and bigger. */
+  hit(crit = false): void {
     if (!this.shown) return;
     this.root.classList.remove('xh-hitting');
+    this.root.classList.toggle('xh-crit', crit);
     void this.root.offsetWidth; // restart the animation
     this.root.classList.add('xh-hitting');
     clearTimeout(this.markerTimer);

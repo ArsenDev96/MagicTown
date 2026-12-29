@@ -300,10 +300,15 @@ export type HealthMessage = [id: number, hp: number, max: number, cause: HealthC
 
 /**
  * `zombie:hit` (Survival): [zombie id, its health left, its maximum, the player who hit it, their defeats so far, 1 if defeated,
- * 1 if the hit froze it (Frost Touch, Phase 3.19.6; missing from older servers), how far the Energy Pulse pushed it back in metres
+ * what else the hit did (the HIT_ flags below; missing: nothing), how far the Energy Pulse pushed it back in metres
  * (Phase 3.21.7; 0 or missing: not at all; the zombie's own position travels with the bots' snapshots, this is only for the effect)].
  */
-export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1, frost?: 0 | 1, knock?: number];
+export type ZombieHitMessage = [id: number, hp: number, max: number, by: number, byDefeats: number, defeated: 0 | 1, effects?: number, knock?: number];
+
+/** Frost Touch slowed it (Phase 3.19.6); Paralysis slowed it, a critical hit (Phase 3.21.9). */
+export const HIT_FROST = 1;
+export const HIT_SHOCK = 2;
+export const HIT_CRIT = 4;
 
 /**
  * The tuning with overrides (SURVIVAL_TUNING, tests): zombie types merge per kind and per field; a `waveMix` given without

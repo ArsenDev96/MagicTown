@@ -75,8 +75,8 @@ export class SpeciesFx {
   private time = 0;
   /** The reach (m) the last Energy Pulse was drawn to (tests). */
   lastPulseReach = 0;
-  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall' | 'shove' | 'muzzle' | 'plasmaHit' | 'arcHit', number> = {
-    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0, shove: 0, muzzle: 0, plasmaHit: 0, arcHit: 0,
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall' | 'shove' | 'muzzle' | 'plasmaHit' | 'arcHit' | 'echo' | 'crit' | 'shock', number> = {
+    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0, shove: 0, muzzle: 0, plasmaHit: 0, arcHit: 0, echo: 0, crit: 0, shock: 0,
   };
 
   constructor(private readonly scene: Object3D) {
@@ -112,17 +112,21 @@ export class SpeciesFx {
   /**
    * Energy Pulse from a player at (x, y, z) facing `yaw`: rings and sparkles rush forward to `reach` (m; the base range unless
    * given: Phase 3.20's longer alien pulse, cut at the first wall). The sparkles fly as far, so the effect shows the real reach.
+   * Phase 3.21.9: `wide`: Wide Pulse's factor on the spread; `echo`: the fainter second pulse of Echo Pulse.
    */
-  pulse(x: number, y: number, z: number, yaw: number, reach: number = PRIMARIES['energy-pulse'].range): void {
-    this.played.pulse++;
+  pulse(x: number, y: number, z: number, yaw: number, reach: number = PRIMARIES['energy-pulse'].range, wide = 1, echo = false): void {
+    this.played[echo ? 'echo' : 'pulse']++;
     this.lastPulseReach = reach;
     const far = Math.max(0.4, reach / PRIMARIES['energy-pulse'].range);
     const cy = y + PULSE_HEIGHT;
-    this.ring('pulse', x, cy, z, yaw, 0.12, 0.75, 0.34, FX_COLORS.pulse, 0.95, reach);
-    this.ring('pulse', x, cy, z, yaw, 0.08, 0.5, 0.3, FX_COLORS.pulseEdge, 1, reach * 0.8);
-    this.ring('pulse', x, cy, z, yaw, 0.05, 0.3, 0.24, FX_COLORS.teleport, 1, reach * 0.55);
-    for (let i = 0; i < 26; i++) {
-      const spread = (Math.random() - 0.5) * 0.9;
+    if (echo) this.ring('pulse', x, cy, z, yaw, 0.06, 0.5 * wide, 0.36, FX_COLORS.pulseEdge, 0.65, reach);
+    else {
+      this.ring('pulse', x, cy, z, yaw, 0.12, 0.75 * wide, 0.34, FX_COLORS.pulse, 0.95, reach);
+      this.ring('pulse', x, cy, z, yaw, 0.08, 0.5 * wide, 0.3, FX_COLORS.pulseEdge, 1, reach * 0.8);
+      this.ring('pulse', x, cy, z, yaw, 0.05, 0.3 * wide, 0.24, FX_COLORS.teleport, 1, reach * 0.55);
+    }
+    for (let i = 0; i < (echo ? 10 : 26); i++) {
+      const spread = (Math.random() - 0.5) * 0.9 * wide;
       const speed = (3 + Math.random() * 4.5) * far;
       const a = yaw + spread * 0.6;
       const c = i % 3 === 0 ? FX_COLORS.pulseEdge : i % 3 === 1 ? FX_COLORS.pulse : WHITE;
@@ -244,6 +248,27 @@ export class SpeciesFx {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, r = 0.2 + Math.random() * 0.25;
       this.particle(x + Math.cos(a) * r, y + (Math.random() - 0.5) * 0.9, z + Math.sin(a) * r, Math.cos(a) * 1.4, (Math.random() - 0.3) * 2.2, Math.sin(a) * 1.4, 0.2 + Math.random() * 0.22, i % 2 ? FX_COLORS.arc : FX_COLORS.arcEdge, 0);
+    }
+  }
+
+  /** Critical Charge (Phase 3.21.9): a critical hit at a zombie's body: a gold flash over the blue splash. */
+  crit(x: number, y: number, z: number): void {
+    this.played.crit++;
+    this.ring('column', x, y - 0.25, z, 0, 0.12, 0.95, 0.34, FX_COLORS.gold, 1, 0);
+    this.ring('column', x, y + 0.15, z, 0, 0.08, 0.6, 0.26, FX_COLORS.rageEdge, 1, 0);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, speed = 2.4 + Math.random() * 1.4;
+      this.particle(x, y + 0.1, z, Math.cos(a) * speed, 1 + Math.random() * 2, Math.sin(a) * speed, 0.35 + Math.random() * 0.2, i % 3 ? FX_COLORS.gold : WHITE, 0.6);
+    }
+  }
+
+  /** Paralysis (Phase 3.21.9): a zombie at (x, y, z) was slowed by the lightning: a yellow ring closes round its feet, sparks cling to its legs. */
+  shock(x: number, y: number, z: number): void {
+    this.played.shock++;
+    this.ring('ground', x, y + 0.07, z, 0, 1, 0.35, 0.55, FX_COLORS.arcEdge, 0.95, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      this.particle(x + Math.cos(a) * 0.4, y + 0.1 + Math.random() * 0.5, z + Math.sin(a) * 0.4, -Math.sin(a) * 0.9, 0.2 + Math.random() * 0.4, Math.cos(a) * 0.9, 0.45 + Math.random() * 0.25, i % 2 ? FX_COLORS.arcEdge : FX_COLORS.arc, 0);
     }
   }
 

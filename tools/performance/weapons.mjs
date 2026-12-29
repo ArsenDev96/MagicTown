@@ -2,13 +2,17 @@
 // the horde (nobody can die) and attacks as fast as the weapon allows, turning towards the nearest zombie, while frame times, draw calls and
 // the server's CPU are measured; first without attacking (the reference), then with each weapon, each in a room of its own.
 //
-//   node tools/performance/weapons.mjs [--port 3372] [--seconds 12] [--out phase-3.21.8/weapons.json]
+//   node tools/performance/weapons.mjs [--port 3372] [--seconds 12] [--out phase-3.21.8/weapons.json] [--upgrades]
+//
+// --upgrades (Phase 3.21.9): every upgrade at its maximum, the weapon's own ones included: more shots, more hits per shot, more effects.
 //
 // Needs the production build (dist/). Run it with nothing else on the machine.
+import { UPGRADE_DEFS, UPGRADE_IDS } from '../../shared/upgrades.ts';
 import { launchChrome, startServer, sleep, save, opts, pct, r2, mean, summarizeProbe } from './lib.mjs';
 
-const o = opts({ out: 'phase-3.21.8/weapons.json', port: 3372, seconds: 12 });
-const TUNING = JSON.stringify({ intermissionMs: 600000, playerHealth: 1000000, soloZombies: [24, 24, 24, 24, 24], maxActive: 24, zombieTypes: { normal: { health: 1000000 }, runner: { health: 1000000 }, tank: { health: 1000000 } } });
+const o = opts({ out: 'phase-3.21.8/weapons.json', port: 3372, seconds: 12, upgrades: false });
+const { upgrades } = o;
+const TUNING = JSON.stringify({ intermissionMs: 600000, playerHealth: 1000000, soloZombies: [24, 24, 24, 24, 24], maxActive: 24, ...(upgrades && { startUpgrades: Object.fromEntries(UPGRADE_IDS.map((id) => [id, UPGRADE_DEFS[id].maxLevel])) }), zombieTypes: { normal: { health: 1000000 }, runner: { health: 1000000 }, tank: { health: 1000000 } } });
 const server = await startServer(o.port, { MAX_POWERUPS: '0', ROOM_CLEANUP_MS: '2000', SURVIVAL_TUNING: TUNING });
 const browser = await launchChrome({ args: ['--enable-precise-memory-info'] });
 const results = [];
@@ -49,13 +53,13 @@ try {
         last = t;
         calls.push(k.renderer().info.render.calls);
         if (t < end) requestAnimationFrame(loop);
-        else { clearInterval(hit); resolve({ frames, calls, swings: k.player().swings - s0, zombies: k.bots().length, fx: k.weapon().fx.played, heap: performance.memory?.usedJSHeapSize / 1048576, quality: k.quality().features }); }
+        else { clearInterval(hit); resolve({ frames, calls, swings: k.player().swings - s0, zombies: k.bots().length, fx: k.weapon().fx.played, sparks: k.weapon().sparks, heap: performance.memory?.usedJSHeapSize / 1048576, quality: k.quality().features }); }
       };
       requestAnimationFrame(loop);
     }), [Number(o.seconds), attack]);
     const cpu = summarizeProbe(server.probe(t0));
     const r = {
-      weapon, attack, zombies: m.zombies, swings: m.swings, shots: m.fx, quality: m.quality, fps: r2(1000 / mean(m.frames)),
+      weapon, attack, upgrades, zombies: m.zombies, swings: m.swings, shots: m.fx, effects: upgrades ? { echo: m.sparks.echo, crit: m.sparks.crit, shock: m.sparks.shock, frost: m.sparks.frost } : undefined, quality: m.quality, fps: r2(1000 / mean(m.frames)),
       frameMs: { p50: r2(pct(m.frames, 50)), p95: r2(pct(m.frames, 95)), p99: r2(pct(m.frames, 99)), max: r2(Math.max(...m.frames)) },
       drawCalls: { mean: r2(mean(m.calls)), max: Math.max(...m.calls) }, heapMB: r2(m.heap), server: cpu,
     };

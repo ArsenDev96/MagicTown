@@ -1,11 +1,13 @@
 import { UPGRADE_DEFS, levelOf, type PickReply, type UpgradeId, type UpgradeState } from '../../shared/upgrades.ts';
 import { isMilestone } from '../../shared/survival.ts';
+import { WEAPONS } from '../../shared/weapons.ts';
+import { ABILITY_ICON } from './teamIcons';
 
 /**
  * Survival's between-wave upgrade cards (Phase 3.19.6). During an intermission the server offers three cards; this shows them
  * (icon, name, description, current and next level), the time left to choose, and the choice: a click, a tap, or the keys 1–3.
  * The server decides everything (which cards, whether a pick counts, the automatic pick when time runs out); this only asks and
- * shows. Self-contained DOM with procedural SVG icons (no image assets), touched only when something changes.
+ * shows. A weapon's own upgrades (Phase 3.21.9) carry the weapon's picture and name on a tag. Self-contained DOM with procedural SVG icons (no image assets), touched only when something changes.
  */
 
 type Pick = (wave: number, id: UpgradeId) => Promise<PickReply | { ok: false; code: 'no-answer' }>;
@@ -21,6 +23,18 @@ const LOOK: Record<UpgradeId, { color: string; icon: () => string }> = {
   regeneration: { color: '#2fb36b', icon: () => `<path d="M38 18A15 15 0 1 0 39 30" stroke="#2fb36b" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M41 9l-2 10-9-3" stroke="#2fb36b" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 17v14M17 24h14" stroke="#1a8a4c" stroke-width="4.5" stroke-linecap="round"/>` },
   'frost-touch': { color: '#3a9be0', icon: () => `<circle cx="24" cy="24" r="20" fill="#e3f3ff"/>${snowflake(24, 24, 17, '#2b86cf')}` },
   recovery: { color: '#d14fa0', icon: () => `${heart('#f59ad0', '#a8337a')}<path d="M24 31V17m-6 6 6-6 6 6" stroke="#fff" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` },
+  // Energy Pulse (Phase 3.21.9): a wave pushing outwards; a cone opening wide; an orb with its fading repeats.
+  'force-wave': { color: '#0f9f8c', icon: () => `<path d="M8 12q9 12 0 24M17 8q12 16 0 32" stroke="#4fd8c4" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M26 24h17m-8-8 8 8-8 8" stroke="#0b7d6e" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` },
+  'wide-pulse': { color: '#1c8fc4', icon: () => `<path d="M24 43 5 15a24 24 0 0 1 38 0z" fill="#a9e2fb" stroke="#1c8fc4" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 43 15 17a20 20 0 0 1 18 0z" fill="#4db8e8"/><path d="M12 7 4 12l1.500-9M36 7l8 5-1.500-9" stroke="#0f6d99" stroke-width="3.500" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` },
+  'echo-pulse': { color: '#7a55e6', icon: () => `<circle cx="14" cy="24" r="9.500" fill="#7a55e6"/><circle cx="14" cy="24" r="4" fill="#efe7ff"/><path d="M28 12q8 12 0 24" stroke="#9c80f2" stroke-width="4.500" fill="none" stroke-linecap="round"/><path d="M36 8q11 16 0 32" stroke="#c9b9fa" stroke-width="4" fill="none" stroke-linecap="round" stroke-dasharray="5 6"/>` },
+  // Plasma Blaster: a bolt through two rings; two bolts; a target with a burst in it.
+  'piercing-shot': { color: '#2f6fe0', icon: () => `<ellipse cx="17" cy="24" rx="6" ry="13" fill="none" stroke="#9dbdf5" stroke-width="4"/><ellipse cx="31" cy="24" rx="6" ry="13" fill="none" stroke="#9dbdf5" stroke-width="4"/><path d="M3 24h34" stroke="#2f6fe0" stroke-width="5.500" stroke-linecap="round"/><path d="M35 16l11 8-11 8z" fill="#1d4fae"/>` },
+  'twin-shot': { color: '#3a4fd0', icon: () => `<path d="M5 16h14M11 33h10" stroke="#a9b6f7" stroke-width="4" stroke-linecap="round"/><ellipse cx="31" cy="16" rx="12" ry="7" fill="#3a4fd0"/><ellipse cx="34" cy="16" rx="5.500" ry="3" fill="#dbe3ff"/><ellipse cx="31" cy="33" rx="9" ry="5" fill="#6f82ee"/><ellipse cx="33" cy="33" rx="4" ry="2.200" fill="#e8edff"/>` },
+  'critical-charge': { color: '#d9780f', icon: () => `<circle cx="24" cy="24" r="15" fill="none" stroke="#2f6fe0" stroke-width="3.500"/><path d="M24 3v9M24 36v9M3 24h9M36 24h9" stroke="#2f6fe0" stroke-width="3.500" stroke-linecap="round"/><path d="${star(24, 24, 12, 5.5, 6)}" fill="#ffc23a" stroke="#c4600c" stroke-width="2" stroke-linejoin="round"/>` },
+  // Arc Blaster: linked zombies-to-be; a bolt that grows; a bolt in a ring that pulls down.
+  'extended-chain': { color: '#7d4df0', icon: () => `<path d="M9 36 18 17l8 15 9-18 6 9" stroke="#b79bff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><g fill="#6a35e6"><circle cx="9" cy="36" r="5.500"/><circle cx="18" cy="16" r="5"/><circle cx="27" cy="33" r="4.500"/><circle cx="36" cy="13" r="4"/></g><path d="M41 26v10M36 31h10" stroke="#e0a100" stroke-width="3.500" stroke-linecap="round"/>` },
+  overload: { color: '#c99400', icon: () => `<path d="M20 3 6 26h10l-4 19 22-26H22l7-16z" fill="#ffd23a" stroke="#a87400" stroke-width="2.500" stroke-linejoin="round"/><path d="M39 32V14m-6 6 6-6 6 6" stroke="#7d4df0" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` },
+  paralysis: { color: '#a043c9', icon: () => `<circle cx="24" cy="22" r="17" fill="#f3e4fb" stroke="#a043c9" stroke-width="3" stroke-dasharray="7 4"/><path d="M27 8 15 24h8l-3 12 13-17h-8z" fill="#ffd23a" stroke="#8a5a00" stroke-width="2" stroke-linejoin="round"/><path d="M15 40l9 5 9-5" stroke="#a043c9" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` },
 };
 
 function heart(fill: string, stroke: string): string {
@@ -193,18 +207,22 @@ export class UpgradePicker {
           b.type = 'button';
           b.className = 'up-card';
           b.dataset.id = id;
+          const own = def.weapon ? WEAPONS[def.weapon] : null; // only for this weapon (Phase 3.21.9)
+          b.classList.toggle('own', !!own);
           b.style.setProperty('--up', LOOK[id].color);
           const next = level + 1;
           const pips = Array.from({ length: def.maxLevel }, (_, k) => `<i class="${k < level ? 'on' : k === level ? 'next' : ''}"></i>`).join('');
           b.innerHTML = `<span class="up-key">${i + 1}</span><span class="up-icon">${upgradeIcon(id)}</span>`
             + `<span class="up-name"></span><span class="up-desc"></span>`
             + `<span class="up-level"><span class="up-pips">${pips}</span><span class="up-lv"></span></span>`
+            + (own ? `<span class="up-weapon">${ABILITY_ICON[own.id]}<span></span></span>` : '')
             + `<span class="up-total"></span><span class="up-check" aria-hidden="true">✓</span>`;
           b.querySelector('.up-name')!.textContent = def.name;
+          if (own) b.querySelector('.up-weapon span')!.textContent = own.name;
           b.querySelector('.up-desc')!.textContent = def.blurb;
           b.querySelector('.up-lv')!.textContent = level === 0 ? `New · Lv 1${def.maxLevel === 1 ? ' (max)' : ''}` : `Lv ${level} → ${next}${next >= def.maxLevel ? ' (max)' : ''}`;
           b.querySelector('.up-total')!.textContent = `Lv ${next}: ${def.total(next)}`;
-          b.setAttribute('aria-label', `${def.name}: ${def.blurb}. Level ${level} to ${next} of ${def.maxLevel}. Key ${i + 1}.`);
+          b.setAttribute('aria-label', `${def.name}${own ? ` (${own.name} only)` : ''}: ${def.blurb}. Level ${level} to ${next} of ${def.maxLevel}. Key ${i + 1}.`);
           b.addEventListener('click', (e) => {
             e.stopPropagation();
             this.choose(id, true);

@@ -732,12 +732,12 @@ node tools/tests/strengths-ui.mjs http://localhost:3312/                        
 
 ```
 PORT=3362 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"boss":{"king":{"health":300}},"upgradeCards":12}' \
 node server/index.ts
 PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
 SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
 node server/index.ts
-node tools/tests/upgrades.mjs http://localhost:3362/                  # rules, every upgrade's effect, picks, revival, reconnect, pause, rematch
+node tools/tests/upgrades.mjs http://localhost:3362/ [--part solo]    # (parts: rules, solo, coop; they can run side by side) rules, every upgrade's effect, picks, revival, reconnect, pause, rematch
 node tools/tests/upgrades.mjs http://localhost:3363/ --cards 3        # the real three random cards and the automatic pick
 node tools/tests/upgrades-ui.mjs http://localhost:3363/ [--shots DIR] # after npm run build: desktop and phone Chrome
 ```
@@ -750,7 +750,7 @@ expects each zombie hit to deal the zombie damage reduced by the player's curren
 ```
 node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs --no-server    # rules and headless simulations only
 PORT=3364 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":9}' \
+SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":12}' \
 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs http://localhost:3364/      # plus over the wire
 PORT=3365 SOLO_TESTING=1 node server/index.ts
@@ -779,7 +779,7 @@ node tools/tests/endless-ui.mjs http://localhost:3367/ [--shots DIR]            
 `endless.mjs`: the rules (waves 1–5 untouched, growth and caps, any wave number, broken tuning, milestones, upgrade exhaustion, the
 pick payload, the HUD texts, the personal bests with a fake storage); headless, the director over waves 1–60 for 1/2/4/16 players,
 wave numbers up to 2^53, 500 waves in a row (time, heap, pool), a capped Runner's measured speed, the time in play without a pause;
-over the wire, a solo match to wave 26 (every upgrade maxed after 23 picks, then no cards and no deadlock), a lost match and its
+over the wire, a solo match past the last upgrade (every upgrade maxed after 29 picks since Phase 3.21.9, then no cards and no deadlock), a lost match and its
 rematch, two players in step with a reconnect. Its endless tuning starts after wave 2 and caps low so a short match reaches the caps.
 `endless-ui.mjs`: "Wave X", zombies left with the queued ones, the milestone (cards and banner), two-card and one-card offers
 (shown with `koreez.upgradesShow`), the stronger-horde note, the results, and the bests in localStorage across a rematch and a reload.
@@ -990,6 +990,26 @@ revival, rematch, what the others hear; the ordinary server's refusals and the o
 its range, beyond it and behind a solid (reticle, server hit, hit marker), pace, the other player's shots, a dropped connection, the rematch with another
 weapon, the remembered choice, no selector in Free-for-All; on the eight landscape phone sizes the selector without scrolling, a real tap on the attack
 button and the HUD's share of the screen. Look at the screenshots.
+
+## Phase 3.21.9: the weapons' own upgrades
+
+```
+# rules and server (rooms inside the test's own process; survival-rooms.mjs, shared with weapons.mjs); the sections can share the work on different ports
+node --disable-warning=ExperimentalWarning tools/tests/weapon-upgrades.mjs 3130 [--only=2,3]
+# real Chrome, after npm run build: two servers, commands in the file header; weapons and sizes can share the work
+node --disable-warning=ExperimentalWarning tools/tests/weapon-upgrades-ui.mjs http://localhost:3387/ --weapons arc-blaster --only 667x320,844x340n [--shots DIR]
+node --disable-warning=ExperimentalWarning tools/tests/weapon-upgrades-ui.mjs http://localhost:3386/ --part effects --weapons plasma-blaster
+# cost with 24 zombies and every upgrade at its maximum, nothing else running
+node --disable-warning=ExperimentalWarning tools/performance/weapons.mjs --upgrades --out phase-3.21.9/weapons-upgraded.json
+```
+
+`weapon-upgrades.mjs`: levels, limits and offers; each upgrade at each level and with the general ones; walls, the Tank and the King, shields, one reward per
+defeat; the cards over the wire with two players, refusals, the automatic pick, pause, revival, reconnect and rematch. `weapon-upgrades-ui.mjs`: three
+weapon cards at once and one among general ones, on a desktop and the eight landscape phone sizes (on screen, clear of the notch, nothing cut off or
+overlapping), a click, a key, real taps, the HUD's share afterwards; the echo, the second bolt, the pierced zombies, the critical hit's marker, the long
+chain and the sparks in play.
+
+`survival.mjs` now knows that wave 5 is the Zombie King's (his escorts and those he summons), and `upgrades.mjs` gives him little health.
 
 ## v0.4.2 release checks
 
