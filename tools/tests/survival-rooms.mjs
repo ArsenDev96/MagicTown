@@ -1,5 +1,5 @@
 // Real Survival rooms on a real Socket.IO server inside the test's own process (Phase 3.21.8; its own file since 3.21.9), so zombies can be put exactly
-// where a check needs them and the world can be looked into. Used by weapons.mjs, weapon-upgrades.mjs and events.mjs.
+// where a check needs them and the world can be looked into. Used by weapons.mjs, weapon-upgrades.mjs, events.mjs and crates.mjs.
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { io } from 'socket.io-client';
@@ -32,13 +32,14 @@ export async function survivalRooms(PORT, tuning) {
     socket.on('game:pause', (p, ack) => lobby.pause(conn, p, ack));
     for (const [ev, fn] of [['player:move', 'move'], ['player:swing', 'swing'], ['powerup:collect', 'collect']]) socket.on(ev, (p) => { const m = conn.member; if (m?.room.world && m.player) m.room.world[fn](m.player, p); });
     socket.on('upgrade:pick', (p, ack) => ack(conn.member.room.world.pickUpgrade(conn.member.player, p)));
+    socket.on('crate:open', (p, ack) => { const m = conn.member, w = m?.room.world; const r = w && m.player ? w.openCrate(m.player, p) : { ok: false, code: 'not-in-game' }; if (typeof ack === 'function') ack(r); });
     socket.on('disconnect', (r) => lobby.detach(conn, r));
   });
   await new Promise((r) => http.listen(PORT, '127.0.0.1', r));
 
   async function page(url, name, { session = name + '-session-' + Math.random().toString(36).slice(2), weapon, resume } = {}) {
     const s = io(url, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session, ...(weapon ? { weapon } : {}), ...(resume ? { resume } : {}) } });
-    const c = { s, name, session, room: null, init: null, hits: [], shots: [], swung: [], joined: [], health: [], pickups: [], up: null, sv: null, seq: 0, sw: 0 };
+    const c = { s, name, session, room: null, init: null, hits: [], shots: [], swung: [], joined: [], health: [], pickups: [], crates: [], paused: [], up: null, sv: null, seq: 0, sw: 0 };
     s.on('room:state', (r) => { c.room = r; });
     s.on('world:init', (m) => { c.init = m; c.up = m.upgrades ?? null; c.sv = m.survival ?? null; if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
     s.on('zombie:hit', (m) => c.hits.push({ m, t: performance.now() }));
@@ -47,6 +48,8 @@ export async function survivalRooms(PORT, tuning) {
     s.on('player:joined', (m) => c.joined.push(m));
     s.on('player:health', (m) => c.health.push(m));
     for (const e of ['spawned', 'taken', 'gone']) s.on(`powerup:${e}`, (m) => c.pickups.push([e, m]));
+    for (const e of ['spawned', 'opening', 'opened', 'gone']) s.on(`crate:${e}`, (m) => c.crates.push([e, m, performance.now()]));
+    s.on('world:paused', (m) => c.paused.push(m));
     s.on('upgrade:state', (m) => { c.up = m; });
     s.on('survival:state', (m) => { c.sv = m; });
     c.ask = (ev, ...a) => s.timeout(5000).emitWithAck(ev, ...a);

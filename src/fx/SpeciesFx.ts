@@ -75,8 +75,8 @@ export class SpeciesFx {
   private time = 0;
   /** The reach (m) the last Energy Pulse was drawn to (tests). */
   lastPulseReach = 0;
-  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall' | 'shove' | 'muzzle' | 'plasmaHit' | 'arcHit' | 'echo' | 'crit' | 'shock', number> = {
-    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0, shove: 0, muzzle: 0, plasmaHit: 0, arcHit: 0, echo: 0, crit: 0, shock: 0,
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall' | 'shove' | 'muzzle' | 'plasmaHit' | 'arcHit' | 'echo' | 'crit' | 'shock' | 'crate', number> = {
+    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0, shove: 0, muzzle: 0, plasmaHit: 0, arcHit: 0, echo: 0, crit: 0, shock: 0, crate: 0,
   };
 
   constructor(private readonly scene: Object3D) {
@@ -259,6 +259,17 @@ export class SpeciesFx {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2, speed = 2.4 + Math.random() * 1.4;
       this.particle(x, y + 0.1, z, Math.cos(a) * speed, 1 + Math.random() * 2, Math.sin(a) * speed, 0.35 + Math.random() * 0.2, i % 3 ? FX_COLORS.gold : WHITE, 0.6);
+    }
+  }
+
+  /** A mystery crate springs open (Phase 3.21.11): a burst of its reward's colour and gold out of the box. */
+  crateOpen(x: number, y: number, z: number, color: Color): void {
+    this.played.crate++;
+    this.ring('ground', x, y + 0.07, z, 0, 0.4, 1.7, 0.5, color, 0.95, 0);
+    this.ring('column', x, y + 0.5, z, 0, 0.3, 0.8, 0.45, FX_COLORS.gold, 0.9, 0);
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + Math.random() * 0.3, speed = 0.7 + Math.random() * 1.5;
+      this.particle(x + Math.cos(a) * 0.2, y + 0.6, z + Math.sin(a) * 0.2, Math.cos(a) * speed, 2 + Math.random() * 2.2, Math.sin(a) * speed, 0.5 + Math.random() * 0.35, i % 3 === 0 ? WHITE : i % 3 === 1 ? FX_COLORS.gold : color, 0.7);
     }
   }
 

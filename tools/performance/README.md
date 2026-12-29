@@ -63,3 +63,9 @@ the horde's share per player and the behaviour modes. Results: `docs/performance
 `node --disable-warning=ExperimentalWarning tools/performance/events.mjs --part server|client` (needs dist/): an ordinary wave of 24 zombies against a wave of
 each event. `server`: CPU, memory and traffic with four light clients, one server per case side by side; `client`: a real page in the middle of the horde, one
 case after another, with nothing else running. Results: `docs/performance/results/phase-3.21.10/`.
+
+## Survival mystery crates (Phase 3.21.11)
+
+`node --disable-warning=ExperimentalWarning tools/performance/crates.mjs --part server|client` (needs dist/): 24 zombies without crates against crates that are opened all the time, some 25 times
+as often as in a match. `server`: CPU, memory and traffic with four light clients; `client`: a real page in the middle of the horde (also with two crates waiting in view), one case after another,
+with nothing else running. Results: `docs/performance/results/phase-3.21.11/`.

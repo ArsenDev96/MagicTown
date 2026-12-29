@@ -1848,3 +1848,13 @@ Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base
 - **Page:** the wave banner carries the event; a chip next to "Wave N" while it lasts. The golden look is a crowd-only jacket and hair ('golden-jacket', 'golden-tufts'), no extra draw calls.
 - **Tests:** tools/tests/events.mjs, events-ui.mjs; tools/performance/events.mjs (results in docs/performance/results/phase-3.21.10/). Development-only tuning `events` (`firstWave`, `chance`, `plan`); every suite that plays past wave 2 switches events off with `"events":{"chance":0}`. Screenshots: docs/screenshots/phase3/wave-events/.
 - **Not deployed, not merged into main.**
+
+## 19s. Phase 3.21.11 (mystery crates, branch feature/aliens-vs-zombies, from ab0042f)
+
+- **Mystery crates**, Survival only: from wave 2, first after 15–25 s, then every 35–50 s, at most two in a room, gone when the wave or the match ends. E / Interact, 0.8 s, cancelled by walking off, going down or disconnecting. Rewards: Full Health 25, Shield 25, Double Damage 15 (12 s), Speed Boost 15 (+25%, 15 s), Rapid Fire 15 (−30% cooldown, 12 s), Bonus Upgrade 5. Useless ones are replaced; nothing stacks beyond the existing limits. All numbers and texts in shared/crates.ts; rules in docs/SURVIVAL.md (Mystery crates).
+- **Server:** server/world.ts spawns, times and opens them and rolls the reward when the opening ends, all on the world's own clock (the solo pause holds it); server/survival.ts tells it when a wave starts and ends. Boosts live on the player record and its reservation.
+- **Protocol:** `crate:open` (page, with an answer), `crate:spawned`, `crate:opening`, `crate:opened`, `crate:gone`; `world:init.crates` and `.boosts`; `world:paused` has the boosts as its fifth entry.
+- **Page:** src/fx/MysteryCrates.ts (pooled model, no lights or shadows of its own), src/fx/crateArt.ts, three sounds, a mini-map marker, the existing Interact prompt, chips in the existing power-up row.
+- **Upright phones** (style.css, end of the phone section): in Survival the wave panel sits beside the scoreboard button, boosts are compact chips, the health strip is on the joystick's side.
+- **Tests:** tools/tests/crates.mjs, crates-ui.mjs; tools/performance/crates.mjs (results in docs/performance/results/phase-3.21.11/). Development-only tuning `crates` (times, `max`, `plan`; `{"max":0}` switches them off). Screenshots: docs/screenshots/phase3/mystery-crates/.
+- **Not deployed, not merged into main.**

@@ -1,7 +1,11 @@
 # MagicTown release notes
 
-## Next (Phases 3.21.8 to 3.21.10, not released)
+## Next (Phases 3.21.8 to 3.21.11, not released)
 
+- **Mystery crates in Survival.** From wave 2 on, purple crates with a glowing question mark appear around the town (look for them on the mini-map). Walk up to one, press
+  **E** or the Interact button and stay by it for a moment: it gives you **Full Health**, a **Shield**, **Double Damage**, a **Speed Boost**, **Rapid Fire** or, with luck, a
+  **Bonus Upgrade**. Zombies do not wait while you open it, and each crate opens once, for one player.
+- **Survival on a phone held upright** is tidier: the wave panel no longer covers the scoreboard button, power-ups are small chips, and the health bar moved off your character.
 - **Surprise waves in Survival.** From wave 3 on, a wave sometimes has a twist: **Runner Rush**, **Tank Invasion**, **Mystery Horde** (a random mix),
   **Supercharged** (weapons fire faster), **Supply Drop** (extra health and shields on the ground) or a **Golden Zombie** that restores your full health when
   you defeat it. Never on the King's waves and never twice in a row.

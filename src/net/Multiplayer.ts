@@ -28,6 +28,7 @@ import {
   type UsedMessage,
 } from '../../shared/protocol';
 import { SNOWBALLS } from '../../shared/snowballs.ts';
+import { BOOST_IDS, BOOST_INDEX, boostMs, isCrateReward, type BoostId, type CrateMessage, type CrateOpenedMessage, type CrateReply } from '../../shared/crates.ts';
 import type { PlayerState } from '../character/PlayerState';
 import type { RemotePlayers } from './RemotePlayers';
 
@@ -113,6 +114,21 @@ export interface MultiplayerHooks {
    * one it replaces; `init`: it came with world:init. `upgrades` and `mods` are already updated.
    */
   onUpgrades?(state: UpgradeState | null, prev: UpgradeState | null, init: boolean): void;
+  /**
+   * Survival's mystery crates (Phase 3.21.11): the set was replaced (world:init) or emptied; one appeared; `player` started to open it (0: they
+   * stopped); it is open (our own boost or shield clock is already set); these went unopened.
+   */
+  onCratesReset?(list: readonly CrateMessage[]): void;
+  onCrateSpawned?(c: CrateMessage): void;
+  onCrateOpening?(id: number, player: PlayerId): void;
+  onCrateOpened?(msg: CrateOpenedMessage, mine: boolean): void;
+  onCratesGone?(ids: readonly number[]): void;
+}
+
+/** Our boosts from mystery crates (Phase 3.21.11), like AbilityClock: [damage, speed, rapid fire]. */
+export interface BoostClock {
+  until: [number, number, number];
+  total: [number, number, number];
 }
 
 /** Local player's power-up abilities (Phase 3.5/3.6), in local seconds: [speed, jump, shield, flame]. */
@@ -189,6 +205,8 @@ export class Multiplayer {
   /** Power-ups lying in the town as the server last said (id → kind), and our own abilities. */
   readonly powerups = new Map<number, CollectibleKind>();
   readonly abilities: AbilityClock = { until: [0, 0, 0, 0], total: [0, 0, 0, 0] };
+  /** Our boosts from mystery crates (Phase 3.21.11), in local seconds. */
+  readonly boosts: BoostClock = { until: [0, 0, 0], total: [0, 0, 0] };
   /** Pickup requests sent (collectible id → local time), so a touch isn't sent every frame. */
   private readonly asked = new Map<number, number>();
   /**
@@ -328,6 +346,13 @@ export class Multiplayer {
         ab.until[i] = left > 0 ? t + left / 1000 : 0;
         ab.total[i] = Math.max(left, POWERUPS[ABILITY_KINDS[i]].durationMs) / 1000;
       }
+      // The same for the crates' boosts (Phase 3.21.11).
+      for (const id of BOOST_IDS) {
+        const i = BOOST_INDEX[id], left = Number(msg.boosts?.[i]) || 0;
+        this.boosts.until[i] = left > 0 ? t + left / 1000 : 0;
+        this.boosts.total[i] = Math.max(left, boostMs(id)) / 1000;
+      }
+      this.hooks.onCratesReset?.(Array.isArray(msg.crates) ? msg.crates : []);
       const list = Array.isArray(msg.powerups) ? msg.powerups : [];
       this.powerups.clear();
       for (const c of list) this.powerups.set(c[0], c[1]);
@@ -364,6 +389,10 @@ export class Multiplayer {
       for (let i = 0; i < ABILITY_KINDS.length; i++) {
         const left = Number(m[1][i]) || 0;
         ab.until[i] = left > 0 ? t + left / 1000 : 0;
+      }
+      for (let i = 0; i < BOOST_IDS.length; i++) {
+        const left = Number(m[4]?.[i]) || 0;
+        this.boosts.until[i] = left > 0 ? t + left / 1000 : 0;
       }
       this.specialReadyAt = t + Math.max(0, Number(m[2]) || 0) / 1000;
       this.game.protectUntil = m[3] > 0 ? t + m[3] / 1000 : 0;
@@ -449,6 +478,7 @@ export class Multiplayer {
         g.protectUntil = 0;
         g.by = a?.name ?? 'someone';
         this.abilities.until.fill(0); // abilities end when tagged (the server does the same)
+        this.boosts.until.fill(0);
         this.snow = 0; // and the snowballs are dropped
       } else {
         this.remotes.knockOut(victim);
@@ -463,6 +493,7 @@ export class Multiplayer {
         g.down = false;
         g.protectUntil = t + m[5] / 1000;
         this.abilities.until.fill(0);
+        this.boosts.until.fill(0);
         this.hooks.onLocalRespawn(m[1], m[3], m[4]);
         this.force = true; // tell everyone where we are now
       } else {
@@ -497,6 +528,38 @@ export class Multiplayer {
       if (!Array.isArray(ids)) return;
       for (const id of ids) { this.powerups.delete(id); this.asked.delete(id); }
       this.hooks.onPowerupsGone?.(ids);
+    });
+    // Survival's mystery crates (Phase 3.21.11): the server says where they are, who opens them and what was in them.
+    gated('crate:spawned', (c) => {
+      this.stats.received++;
+      if (Array.isArray(c) && c.length >= 4) this.hooks.onCrateSpawned?.(c);
+    });
+    gated('crate:opening', (m) => {
+      this.stats.received++;
+      if (Array.isArray(m)) this.hooks.onCrateOpening?.(m[0], m[1]);
+    });
+    gated('crate:opened', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || !isCrateReward(m[2])) return;
+      const [, by, reward, ms] = m;
+      const t = now(), mine = by === this.you?.id;
+      const boost = (BOOST_IDS as readonly string[]).includes(reward) ? BOOST_INDEX[reward as BoostId] : -1;
+      if (reward === 'shield') {
+        // The power-up's shield, on its own clock.
+        const i = ABILITY_KINDS.indexOf('shield');
+        if (mine) {
+          this.abilities.until[i] = t + ms / 1000;
+          this.abilities.total[i] = ms / 1000;
+        } else this.remotes.setAbility(by, i, t + ms / 1000);
+      } else if (boost >= 0 && mine) {
+        this.boosts.until[boost] = t + ms / 1000;
+        this.boosts.total[boost] = ms / 1000;
+      }
+      this.hooks.onCrateOpened?.(m, mine);
+    });
+    gated('crate:gone', (ids) => {
+      this.stats.received++;
+      if (Array.isArray(ids)) this.hooks.onCratesGone?.(ids);
     });
     gated('player:look', ([id, wire]) => {
       this.stats.received++;
@@ -591,6 +654,7 @@ export class Multiplayer {
         this.rosterVersion++;
         this.powerups.clear();
         this.hooks.onPowerupsReset([]);
+        this.hooks.onCratesReset?.([]);
         this.hooks.onBotsReset?.();
       }, CLEAR_AFTER_MS);
       // Server-initiated disconnects are not retried automatically by Socket.IO. The usual cause is
@@ -687,6 +751,7 @@ export class Multiplayer {
     g.protectUntil = 0;
     g.by = '';
     this.abilities.until.fill(0);
+    this.boosts.until.fill(0);
     this.snow = 0;
     this.lastSnowHit = { victim: -1, at: 0 };
     this.teamScores = null;
@@ -700,6 +765,7 @@ export class Multiplayer {
     this.last.x = NaN; // the next game publishes our position at once
     if (was) {
       this.hooks.onPowerupsReset([]);
+      this.hooks.onCratesReset?.([]);
       this.hooks.onSnowmenReset?.([]);
       this.hooks.onSnowballsReset?.([]);
     }
@@ -888,6 +954,7 @@ export class Multiplayer {
         g.down = false;
         g.protectUntil = 0;
         this.abilities.until.fill(0);
+        this.boosts.until.fill(0);
         this.hooks.onLocalRespawn(s.x, s.z, s.yaw);
       }
       return;
@@ -962,6 +1029,23 @@ export class Multiplayer {
 
   abilityLeft(i: number, t = now()): number {
     return Math.max(0, this.abilities.until[i] - (this.paused ? this.pausedAt : t));
+  }
+
+  /** Seconds left of a crate boost (Phase 3.21.11; 0: not active; it stands still during a solo pause). */
+  boostLeft(id: BoostId, t = now()): number {
+    return Math.max(0, this.boosts.until[BOOST_INDEX[id]] - (this.paused ? this.pausedAt : t));
+  }
+
+  /**
+   * Asks the server to open mystery crate `id` (Phase 3.21.11). Our exact position goes out first, so it judges the distance by where we really
+   * are. The answer says only whether we may; what was inside comes with crate:opened when the time is up.
+   */
+  openCrate(id: number): Promise<CrateReply | { ok: false; code: 'no-answer' }> {
+    if (!this.joined || !this.socket.connected || this.game.down) return Promise.resolve({ ok: false, code: 'no-answer' });
+    this.force = true;
+    this.update();
+    this.stats.sent++;
+    return this.socket.timeout(5000).emitWithAck('crate:open', id).catch(() => ({ ok: false as const, code: 'no-answer' as const }));
   }
 
   /**

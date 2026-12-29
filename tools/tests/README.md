@@ -1032,6 +1032,31 @@ or overlapping, the HUD's share of the screen, the middle clear afterwards); how
 **Events are random:** a suite that plays past wave 2 switches them off with `"events":{"chance":0}` in its `SURVIVAL_TUNING`, or names them with
 `"events":{"firstWave":1,"plan":{"1":"supply-drop"}}`.
 
+## Phase 3.21.11: mystery crates
+
+```
+# rules and server (rooms inside the test's own process); the sections can share the work on different ports
+node --disable-warning=ExperimentalWarning tools/tests/crates.mjs 3170 [--only=2,3]
+# real Chrome, after npm run build: two servers, commands in the file header; the sizes can share the work
+node tools/tests/crates-ui.mjs http://localhost:3391/ --only 667x320,844x340n [--shots DIR]
+node tools/tests/crates-ui.mjs http://localhost:3391/ --part pair [--shots DIR]
+node tools/tests/crates-ui.mjs http://localhost:3392/ --part look [--shots DIR]
+# cost with 24 zombies, nothing else running
+node --disable-warning=ExperimentalWarning tools/performance/crates.mjs --part server
+node --disable-warning=ExperimentalWarning tools/performance/crates.mjs --part client
+```
+
+`crates.mjs`: the chances over many rolls and every replacement; when crates come and where (every spot reachable, clear of players, zombies and pickups); opening, walking away, going down,
+two players on one crate, the wave's end; every reward with the three weapons and its limits; the solo pause, a reconnect, defeat, rematch and the other modes; wave events and the King.
+`crates-ui.mjs`: marker, prompt, opening, reward, chips and the HUD's share of the screen on a desktop, the eight landscape phone sizes and four upright ones (320x568, 360x740, 390x844n, 412x915), with the wave panel at its fullest; two pages on one crate; the look on Low, Medium and
+High from 3 to 80 m, in the evening and in winter, and every place a crate can stand.
+
+`endless.mjs` now runs in parts (`--part rules|long|lost|duo`, side by side on one server) and counts the helpers the King calls when he stands for more than 9 s; `zombie-types-ui.mjs` leaves
+out stray pixels drifting past behind a zombie when it measures its height.
+
+**Crates are random:** a suite they could disturb (waves from 2 on that last over 15 s) switches them off with `"crates":{"max":0}` in its `SURVIVAL_TUNING`, or names the rewards with
+`"crates":{"plan":["damage"]}`. No older suite opens one by accident: that takes a `crate:open` message.
+
 ## v0.4.2 release checks
 
 `release-smoke.mjs` (production server, as above) also plays a health-based Free-for-All round with two raw players (a hit takes 25, a Full Health pickup heals, four hits eliminate, the player respawns at 100/100) and checks that a returning Survival page is told how hurt a zombie is (BotWire 9th entry). `endless.mjs`, `zombie-types.mjs` and `minimap.mjs` were updated for the Zombie King on wave 5 and for health-based hits.

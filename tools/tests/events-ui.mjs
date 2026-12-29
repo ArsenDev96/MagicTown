@@ -173,8 +173,8 @@ async function hud(size) {
         await shot(page, `${T}-playing`);
         if (!phone) { // a dropped connection in the middle of the event
           await page.evaluate(() => window.koreez.netDrop());
-          await waitL(page, () => window.koreez.net().status !== 'online', null, 3000);
-          await waitL(page, () => window.koreez.net().status === 'online' && window.koreez.survival().state?.wave === 11 && window.koreez.bots().length === 1, null, 15000);
+          await waitL(page, () => window.koreez.net().status !== 'connected', null, 3000);
+          await waitL(page, () => window.koreez.net().status === 'connected' && window.koreez.survival().state?.wave === 11 && window.koreez.bots().length === 1, null, 15000);
           await sleep(300);
           check(`${n}: reconnected: the same event, still golden`, (await layout(page)).chip?.name === def.name && (await z())?.kind === 'golden');
         }

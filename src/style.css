@@ -830,6 +830,8 @@ kbd {
 .refill-prompt kbd { margin-right: 4px; }
 .refill-prompt:hover { background: #ffffff; }
 .refill-prompt.full { opacity: 0.75; }
+/* A mystery crate in reach (Phase 3.21.11): above the health bar's notices in Survival. */
+.refill-prompt.crate { bottom: 122px; box-shadow: inset 0 0 0 2px #8a45e6; }
 .snow-toast {
   position: absolute;
   z-index: 2;
@@ -2830,6 +2832,40 @@ button, select, label, input[type='range'] { touch-action: manipulation; }
   .up-pips i { width: 10px; height: 5px; }
   .up-lv { font-size: 10.5px; }
   .up-check { top: -8px; right: -6px; }
+}
+/* Phase 3.21.11: Survival on a phone held upright. From the top: Pause, the scoreboard and the wave panel in one row (the panel lay over the
+   scoreboard button), the boosts as the same small chips as on a phone held sideways (their panel lay under the turn-sideways hint), the
+   hint, the feed below the minimap. The health strip goes to the joystick's side: it lay across your character. */
+@media (orientation: portrait) and (max-width: 600px) {
+  #app.touch-ui.survival .sv-panel { left: calc(var(--sal) + 116px); right: calc(var(--sar) + 8px); width: fit-content; max-width: none; margin: 0 auto; transform: none; gap: 6px; padding: 3px 8px 6px; }
+  #app.touch-ui.survival .sv-wave { font-size: 12px; letter-spacing: 0; }
+  #app.touch-ui.survival .sv-stats { gap: 7px; padding-left: 7px; font-size: 12px; }
+  #app.touch-ui.survival .sv-stat { gap: 3px; }
+  #app.touch-ui.survival .sv-panel.done .sv-stat:first-child { display: none; } /* "next in 10s" needs the room, and no zombie is left then */
+  #app.touch-ui.survival .abilities { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px; max-width: calc(100% - 108px - var(--sal) - var(--sar)); padding: 0; background: none; box-shadow: none; backdrop-filter: none; }
+  #app.touch-ui.survival .ab { width: auto; grid-template-columns: 16px auto; column-gap: 3px; padding: 3px 5px 4px; border-radius: 11px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 1px 4px rgba(40, 30, 70, 0.2); }
+  #app.touch-ui.survival .ab svg { width: 16px; height: 16px; }
+  #app.touch-ui.survival .ab-name { display: none; }
+  #app.touch-ui.survival .ab-time { font-size: 12px; opacity: 1; white-space: nowrap; }
+  #app.touch-ui.survival .ab-bar { grid-column: 1 / 3; }
+  #app.touch-ui.survival:not(.sv-boss-on) .feed { top: calc(var(--sat) + 172px); }
+  #app.touch-ui.survival .feed div:nth-child(n + 3) { display: none; }
+  #app.touch-ui.survival .sv-health { left: calc(var(--sal) + 8px); bottom: calc(var(--sab) + 168px); transform: none; gap: 6px; padding: 3px 10px; }
+  #app.touch-ui.survival .sv-health-ico { font-size: 13px; }
+  #app.touch-ui.survival .sv-health-bar { width: 96px; height: 9px; }
+  #app.touch-ui.survival .sv-health-text { min-width: 48px; font-size: 12.5px; }
+  #app.touch-ui.survival .snow-toast { bottom: calc(var(--sab) + 202px); }
+}
+@media (orientation: portrait) and (max-width: 375px) {
+  #app.touch-ui.survival .sv-panel { gap: 4px; padding: 3px 6px 6px; }
+  #app.touch-ui.survival .sv-wave, #app.touch-ui.survival .sv-stats { font-size: 11.5px; }
+  #app.touch-ui.survival .sv-stats { gap: 5px; padding-left: 5px; }
+  #app.touch-ui.survival .sv-event { padding: 1px 3px; font-size: 11px; }
+}
+/* The narrowest (320 px): your score is on the scoreboard too. */
+@media (orientation: portrait) and (max-width: 340px) {
+  #app.touch-ui.survival .sv-score { display: none; }
+  .rotate-hint { gap: 6px; padding: 4px 4px 4px 8px; font-size: 11.5px; }
 }
 /* The scoreboard on a phone is read on its own: the power-up chips, the feed, the names and the snowball count behind it showed through. */
 #app.touch-ui:has(#scoreboard:not([hidden])) :is(.abilities, .feed, .labels, .snowballs, .snow-toast, .round-alert) { visibility: hidden; }

@@ -10,7 +10,8 @@
 //      pick, then no cards and no deadlock); a lost match (results, time in play without the pause, the upgrades taken) and its
 //      rematch reset; two players kept in step, one reconnecting, the host ending the match.
 //
-//   node --disable-warning=ExperimentalWarning tools/tests/endless.mjs [serverUrl=http://localhost:3366/] [--no-server]
+//   node --disable-warning=ExperimentalWarning tools/tests/endless.mjs [serverUrl=http://localhost:3366/] [--no-server] [--part rules|long|lost|duo]
+//   (the parts can run side by side, on one server; all of them one after the other take almost five minutes)
 //
 // Server for part 3 (one-hit zombies that grow fast: endless from wave 3, every factor capped low so the caps are reached):
 //   PORT=3366 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
@@ -39,6 +40,7 @@ const UPGRADE_IDS = ALL_UPGRADES.filter((id) => fitsWeapon(id, DEFAULT_WEAPON));
 const args = process.argv.slice(2);
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3366/').replace(/\/?$/, '/');
 const noServer = args.includes('--no-server');
+const part = args.includes('--part') ? args[args.indexOf('--part') + 1] : null;
 const Z = SURVIVAL.zombieTypes;
 const E = SURVIVAL.endless;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -572,8 +574,10 @@ async function lostMatch() {
   }
   const wall = Date.now() - t0;
   const r = B.room.round?.survival;
+  // The wave sizes, and in wave 5 whoever the King called to his side: he does 9 s into the fight, if he still stands.
+  const all5 = [1, 2, 3, 4].reduce((a, w) => a + waveGoal(w, 1, T), 0) + Math.max(waveGoal(5, 1, T), ...B.states.filter(({ m }) => m.wave === 5).map(({ m }) => m.goal));
   info(`lost: ${JSON.stringify(r)} after ${wall} ms of wall time, ${paused} ms of it paused`);
-  check('every player down: results `defeat`, wave 6 reached, 5 waves completed, every zombie defeated counted', !!r && r.result === 'defeat' && r.wave === 6 && r.cleared === 5 && r.defeated === [1, 2, 3, 4, 5].reduce((a, w) => a + waveGoal(w, 1, T), 0) && !('waves' in r), JSON.stringify(r));
+  check('every player down: results `defeat`, wave 6 reached, 5 waves completed, every zombie defeated counted', !!r && r.result === 'defeat' && r.wave === 6 && r.cleared === 5 && r.defeated === all5 && !('waves' in r), `${all5} expected, ${JSON.stringify(r)}`);
   check('time in play leaves out the 3 s pause (it is the wall time less the pause, within a second)', !!r && Math.abs(r.activeMs - (wall - paused)) < 1500 && r.activeMs < wall - 2000, `${r?.activeMs} vs ${wall - paused}`);
   const me = B.room.round?.standings?.find((s) => s.id === B.id());
   check('the results list the upgrades taken, in order, one after each wave (5)', !!me && me.upgrades?.length === 5 && me.upgrades.map((u) => u.wave).join() === '1,2,3,4,5' && me.upgrades.every((u) => UPGRADE_DEFS[u.id] && u.level >= 1) && me.score === r.defeated, JSON.stringify(me?.upgrades));
@@ -625,12 +629,12 @@ async function duo() {
 
 // --- Run -----------------------------------------------------------------------------------------------------------------------
 try {
-  rules();
-  directorRuns();
+  const run = (p) => !part || part === p;
+  if (run('rules')) { rules(); directorRuns(); }
   if (!noServer) {
-    await longRun();
-    await lostMatch();
-    await duo();
+    if (run('long')) await longRun();
+    if (run('lost')) await lostMatch();
+    if (run('duo')) await duo();
   }
 } catch (err) {
   failed++;

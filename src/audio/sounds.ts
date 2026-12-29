@@ -189,6 +189,38 @@ export const SOUNDS = {
       [72, 76, 79, 84].forEach((m) => bell(ctx, out, 0.33, midiHz(m), 0.25, 0.7, [[1, 1], [2, 0.3], [3, 0.1]], (r() - 0.5) * 0.5));
     },
   }),
+  // --- Mystery crates (Phase 3.21.11). ------------------------------------------------------
+  'crate-appear': def({
+    duration: 0.9, variants: 1, gain: 0.36, max: 2, range: 75, ref: 12, priority: 3, // heard from about as far as crates appear
+    render(ctx, out, _v, r) {
+      // Lands with a wooden thud, then a curious little question of two notes.
+      thump(ctx, out, 0.16, 150, 0.5, 0.07);
+      noise(ctx, out, 0.16, { gain: 0.1, type: 'bandpass', freq: 900, q: 1, attack: 0.003, decay: 0.05, offset: r() * 1.5 });
+      bell(ctx, out, 0.32, midiHz(76), 0.26, 0.25, [[1, 1], [2, 0.3]]);
+      bell(ctx, out, 0.46, midiHz(83), 0.28, 0.4, [[1, 1], [2, 0.3]]);
+    },
+  }),
+  'crate-rattle': def({
+    duration: 0.85, variants: 2, gain: 0.4, max: 2, range: 28, priority: 4,
+    render(ctx, out, _v, r) {
+      // The lid clatters, faster and faster, over a rising hum.
+      for (let t = 0, step = 0.13; t < 0.76; t += step, step *= 0.87) {
+        thump(ctx, out, t, 230 + r() * 70, 0.3, 0.03);
+        tone(ctx, out, t, { freq: 1500 + r() * 500, gain: 0.05, attack: 0.002, decay: 0.03 });
+      }
+      tone(ctx, out, 0, { freq: 180, freqTo: 520, glide: 0.75, gain: 0.14, attack: 0.2, hold: 0.45, decay: 0.12, vibrato: [11, 0.03] });
+    },
+  }),
+  'crate-open': def({
+    duration: 1.2, variants: 1, gain: 0.46, max: 2, range: 32, priority: 5,
+    render(ctx, out, _v, r) {
+      // Pop, a quick breath of air, and a bright rising chord.
+      tone(ctx, out, 0, { freq: 260, freqTo: 760, glide: 0.06, gain: 0.5, attack: 0.003, decay: 0.05 });
+      whoosh(ctx, out, 0, 700, 3600, 0.24, 0.35, r);
+      sparkle(ctx, out, 0.08, [72, 76, 79, 84, 88], 0.055, 0.34, r);
+      [72, 79, 88].forEach((m) => bell(ctx, out, 0.38, midiHz(m), 0.2, 0.6, [[1, 1], [2, 0.3], [3, 0.1]], (r() - 0.5) * 0.5));
+    },
+  }),
   'powerup-end': def({
     duration: 0.6, variants: 1, gain: 0.36, max: 2, priority: 3,
     render(ctx, out) {

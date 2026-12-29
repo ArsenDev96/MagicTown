@@ -5,6 +5,8 @@ import { ABILITY_KINDS } from '../../shared/powerups.ts';
 import { ABILITY_ICON, TEAM_ICON, TEAM_MEMBER, TEAM_NAME, teamBadge } from './teamIcons';
 import type { PerfSnapshot } from '../core/PerfMonitor';
 import { css, iconSvg, POWERUP_COLORS, POWERUP_NAMES } from '../fx/powerupArt';
+import { rewardSvg } from '../fx/crateArt';
+import { BOOST_IDS, CRATE_REWARD_DEFS } from '../../shared/crates.ts';
 import { QUALITY_MODES, type QualityMode } from '../core/quality';
 import type { LoadProgress } from '../world/Town';
 
@@ -16,6 +18,9 @@ const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
 export const isolate = (name: string) => `⁨${name}⁩`;
 
 /** Thin wrapper around the static overlay markup in index.html. */
+/** What the prompt (and the touch controls' Interact button) says by a mystery crate. */
+export const CRATE_PROMPTS = { open: 'Open crate', opening: 'Opening…', busy: 'Being opened' } as const;
+
 export class Hud {
   private readonly loader = $('loader');
   private readonly bar = $('loader-bar');
@@ -358,14 +363,19 @@ export class Hud {
 
   private buildAbilities() {
     const box = $('abilities');
-    this.abilityRows = ABILITY_KINDS.map((kind) => {
+    // The power-ups, then the mystery crates' boosts (Phase 3.21.11): the same chip for all of them.
+    const chips = [
+      ...ABILITY_KINDS.map((kind) => ({ cls: `ab-${kind}`, color: POWERUP_COLORS[kind], label: POWERUP_NAMES[kind], icon: iconSvg(kind) })),
+      ...BOOST_IDS.map((id) => ({ cls: `ab-crate-${id}`, color: CRATE_REWARD_DEFS[id].color, label: CRATE_REWARD_DEFS[id].name, icon: rewardSvg(id) })),
+    ];
+    this.abilityRows = chips.map(({ cls, color, label, icon }) => {
       const row = document.createElement('div');
-      row.className = `ab ab-${kind}`;
-      row.style.setProperty('--ab-color', css(POWERUP_COLORS[kind]));
+      row.className = `ab ${cls}`;
+      row.style.setProperty('--ab-color', css(color));
       row.hidden = true;
       const name = document.createElement('span');
       name.className = 'ab-name';
-      name.textContent = POWERUP_NAMES[kind];
+      name.textContent = label;
       const timeEl = document.createElement('span');
       timeEl.className = 'ab-time';
       const time = document.createTextNode('');
@@ -374,7 +384,7 @@ export class Hud {
       track.className = 'ab-bar';
       const bar = document.createElement('b');
       track.append(bar);
-      row.append(iconSvg(kind), name, timeEl, track);
+      row.append(icon, name, timeEl, track);
       box.append(row);
       return { row, time, bar, secs: -1, fill: -1, ending: false };
     });
@@ -383,7 +393,7 @@ export class Hud {
 
   /**
    * Active abilities with time left and a shrinking bar. `left`/`total` in seconds, in
-   * ABILITY_KINDS order. Cheap to call every frame: the DOM changes only when the whole seconds
+   * ABILITY_KINDS order, then the crates' boosts in BOOST_IDS order. Cheap to call every frame: the DOM changes only when the whole seconds
    * or the bar's width (in 0.5 % steps) change.
    */
   setAbilities(left: readonly number[], total: readonly number[]): void {
@@ -444,15 +454,20 @@ export class Hud {
 
   private promptShown: string | null = null;
 
-  /** The refill prompt near a supply point (`null` hides it); `full`: already carrying the most. */
-  setRefillPrompt(state: 'refill' | 'full' | null): void {
+  /**
+   * The prompt for what E does here (`null` hides it): refill near a supply point (`full`: already carrying the most), or open a mystery
+   * crate (Phase 3.21.11; `opening`: it is being opened, by us or `busy`: by someone else).
+   */
+  setRefillPrompt(state: 'refill' | 'full' | keyof typeof CRATE_PROMPTS | null): void {
     if (state === this.promptShown) return;
     this.promptShown = state;
     const el = $('refill-prompt');
     el.hidden = state === null;
     if (!state) return;
-    el.classList.toggle('full', state === 'full');
-    $('refill-text').textContent = state === 'full' ? 'Snowballs full' : 'Refill snowballs';
+    const crate = state in CRATE_PROMPTS;
+    el.classList.toggle('full', state !== 'refill' && state !== 'open');
+    el.classList.toggle('crate', crate);
+    $('refill-text').textContent = crate ? CRATE_PROMPTS[state as keyof typeof CRATE_PROMPTS] : state === 'full' ? 'Snowballs full' : 'Refill snowballs';
   }
 
   onRefillClick(fn: () => void): void {

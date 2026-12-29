@@ -14,6 +14,7 @@
 
 import { COMBAT } from './combat.ts';
 import { WAVE_EVENTS, type WaveEventState, type WaveEventTuning } from './events.ts';
+import { CRATES, CRATE_TUNING_FIELDS, type BoostTimes, type CrateTuning } from './crates.ts';
 
 /**
  * Zombie types (Phase 3.19.7): Survival's computer-controlled zombies come in three kinds. Player-controlled zombies and the
@@ -126,6 +127,8 @@ export const SURVIVAL = {
   },
   /** Random wave events (Phase 3.21.10): when they come. What each one does: shared/events.ts. */
   events: { firstWave: WAVE_EVENTS.firstWave, chance: WAVE_EVENTS.chance } as WaveEventTuning,
+  /** Mystery crates (Phase 3.21.11): when they come and how many; everything about them is in shared/crates.ts. */
+  crates: Object.fromEntries(CRATE_TUNING_FIELDS.map((f) => [f, CRATES[f]])) as unknown as CrateTuning,
   /** The most zombies in play at once (a bigger wave sends replacements as zombies fall), and how many a page draws at once. */
   maxActive: 24,
   targetVisible: 16,
@@ -175,11 +178,12 @@ export type BossGroup = (typeof BOSS_GROUPS)[number];
 /** Boss overrides: the plain numbers, and each group per field. */
 export type BossOverrides = Partial<Omit<BossTuning, BossGroup>> & { [G in BossGroup]?: Partial<BossTuning[G]> };
 /** Overrides of the tuning (development and tests): any key; zombie types per kind and field; `endless` per field; `boss` per group and field; `events` per field. */
-export type SurvivalOverrides = Partial<Omit<SurvivalTuning, 'zombieTypes' | 'endless' | 'boss' | 'events'>> & {
+export type SurvivalOverrides = Partial<Omit<SurvivalTuning, 'zombieTypes' | 'endless' | 'boss' | 'events' | 'crates'>> & {
   zombieTypes?: Partial<Record<ZombieKind, Partial<ZombieType>>>;
   endless?: Partial<EndlessTuning>;
   boss?: BossOverrides;
   events?: Partial<WaveEventTuning>;
+  crates?: Partial<CrateTuning>;
 };
 
 /**
@@ -268,9 +272,10 @@ export type PauseRefusal = 'not-in-game' | 'not-survival' | 'not-solo' | 'not-pl
 
 /**
  * `world:paused` (server → the paused player's page): [1 paused / 0 resumed, our power-ups' ms left (speed, jump, shield,
- * flame), our special's cooldown ms left, our spawn protection ms left]: the page sets its own timers from these.
+ * flame), our special's cooldown ms left, our spawn protection ms left, the crates' boosts' ms left (Phase 3.21.11: damage, speed,
+ * rapid fire)]: the page sets its own timers from these.
  */
-export type PausedMessage = [paused: 0 | 1, abilities: number[], special: number, protect: number];
+export type PausedMessage = [paused: 0 | 1, abilities: number[], special: number, protect: number, boosts?: BoostTimes];
 
 /** How a Survival match ended (`defeat`: every player down; `ended`: the host stopped it). Part of the round's results. */
 export interface SurvivalResult {
@@ -329,7 +334,7 @@ export function withTuning(over: SurvivalOverrides = {}): SurvivalTuning {
   const ob = over.boss ?? {};
   const boss = { ...SURVIVAL.boss, ...ob } as BossTuning;
   for (const g of BOSS_GROUPS) (boss as Record<BossGroup, unknown>)[g] = { ...SURVIVAL.boss[g], ...(ob[g] ?? {}) };
-  const out: SurvivalTuning = { ...SURVIVAL, ...over, zombieTypes: types, endless: { ...SURVIVAL.endless, ...(over.endless ?? {}) }, boss, events: { ...SURVIVAL.events, ...(over.events ?? {}) } };
+  const out: SurvivalTuning = { ...SURVIVAL, ...over, zombieTypes: types, endless: { ...SURVIVAL.endless, ...(over.endless ?? {}) }, boss, events: { ...SURVIVAL.events, ...(over.events ?? {}) }, crates: { ...SURVIVAL.crates, ...(over.crates ?? {}) } };
   if (over.waveMix && !over.soloZombies) out.soloZombies = over.waveMix.map((m) => m.reduce((a, b) => a + b, 0));
   return out;
 }

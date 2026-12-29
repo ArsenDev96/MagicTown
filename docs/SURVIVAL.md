@@ -117,6 +117,39 @@ row, and never the same event twice running. The wave's size and its zombies' st
 - **For tests** (never in production): `SURVIVAL_TUNING='{"events":{"firstWave":1,"plan":{"1":"supply-drop"}}}'` chooses the event of a wave instead of the
   dice (the other rules still hold); `{"events":{"chance":0}}` switches events off.
 
+## Mystery crates (Phase 3.21.11)
+
+From wave 2 on (boss waves included), a purple crate with a glowing question mark appears somewhere in the town now and then. Walk up to it, press **E** (or the
+Interact button on a phone) and stay by it for 0.8 s: it opens and gives **one random reward to whoever opened it**. Crates are optional: no wave waits for them.
+
+| Reward | Chance | What it does |
+|---|---|---|
+| Full Health | 25% | back to your own maximum (Vitality included) |
+| Shield | 25% | the Protection Shield power-up, 8 s |
+| Double Damage | 15% | every hit twice as strong for 12 s |
+| Speed Boost | 15% | +25% speed for 15 s |
+| Rapid Fire | 15% | 30% shorter weapon cooldown for 12 s |
+| Bonus Upgrade | 5% | one level of a random upgrade you can still take, your weapon's own included |
+
+- **When.** The first one 15–25 s after a wave begins, the next ones 35–50 s after that; at most two wait in a room. None come during intermissions and results.
+  All go when the wave or the match ends, a crate that is just being opened too.
+- **Where.** On the same open, reachable ground spots as the Full Health pickups (never a roof), at least 6 m from every player, 3 m from every zombie and 6 m from
+  every pickup and other crate, and 14–50 m from the nearest player when there is such a spot. The mini-map shows each one; those further away sit on its rim.
+- **Opening.** You can be hurt meanwhile. It stops when you walk away, go down or disconnect, and the crate stays for the next try. One player at a time: the others
+  read "Being opened". A crate gives its reward once.
+- **Never a useless reward.** Full Health at full health, a Shield while one is up, a boost that is already running, Rapid Fire at the cooldown limit and Bonus
+  Upgrade with nothing left to take are replaced by another reward, by the same chances. If nothing at all would help, the boost that ends first starts again.
+- **Nothing piles up.** Double Damage and Power Surge together stop at the usual limit (×3.2, critical hits included). Speed Boost and the Speed power-up do not add up: the faster
+  one counts. Rapid Fire works with Quick Pulse and Supercharged under the same limit (never under half of the weapon's own cooldown). See [WEAPONS.md](WEAPONS.md).
+- **Pause and reconnect.** The solo pause stops everything about crates and boosts, and they go on with the time they had. A page that comes back within 30 s finds the
+  crates, an opening in progress and the rest of its own boosts. A rematch starts with none.
+- **On screen.** The prompt, a card over the open crate, one line in the feed, and a small chip with the time left for each boost next to the power-ups'. No panel of its own.
+  On a phone held upright (Phase 3.21.11) the wave panel stands beside the scoreboard button, the boosts are small chips and the health strip is on the joystick's side.
+- **Numbers and texts** are in one file, [`shared/crates.ts`](../shared/crates.ts). The page only asks (`crate:open` with the crate's id); the server checks the place, times the
+  opening and rolls the reward when it ends. Messages: `crate:spawned`, `crate:opening`, `crate:opened`, `crate:gone`; `world:init` carries `crates` and `boosts`.
+- **For tests** (never in production): `SURVIVAL_TUNING='{"crates":{"firstWave":1,"firstMinMs":500,"firstMaxMs":500,"plan":["damage","upgrade"]}}'` brings them sooner and
+  names the rewards; `{"crates":{"max":0}}` switches them off.
+
 ## Boss waves (Phase 3.19.9)
 
 Every tenth wave (10, 20, 30 …) is a boss wave; waves 1–9 and the endless growth are unchanged. The **Zombie King** rises from the
@@ -285,6 +318,7 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | `milestoneEvery` | 5 | a milestone banner after every this many waves cleared |
 | `maxActive` / `targetVisible` | 24 / 16 | zombies in play at once / drawn per page |
 | `events` | from wave 3, chance 0.3 | random wave events; everything else about them in `shared/events.ts` |
+| crates | from wave 2, at most 2 | mystery crates; all their numbers are in `shared/crates.ts` |
 | `intermissionMs` | 10 000 | pause between waves |
 | `zombieClearOfPlayers` | 24 m | spawn distance from every player |
 | `playerHealth` | 100 | |
@@ -306,6 +340,8 @@ given without `soloZombies` sets the wave sizes too (`"waveMix":[[1,0,0]]`: ever
 shared/survival.ts      balancing, zombie types, SurvivalState, HealthMessage, ZombieHitMessage, zombiesForWave / waveKinds / zombieHealthFor
 server/survival.ts      SurvivalDirector: endless waves, goals, queue and replacements, defeat, time in play, intermission hook, one timer per match
 shared/events.ts        random wave events: when they come, what they do, names and texts (Phase 3.21.10)
+shared/crates.ts        mystery crates: when and where they come, how they are opened, rewards, chances and texts (Phase 3.21.11)
+src/fx/MysteryCrates.ts the crate: model, idle, rattle, lid and the reward's card (drawings: src/fx/crateArt.ts)
 server/boss.ts          BossFight: the King's Ground Slam, Zombie Summon and Rage, on the bots' clock (frozen by the solo pause)
 server/bots.ts          BotManager: per-zombie health, damage(), activate() for replacements, Survival hunt mode
 server/world.ts         players' health, hurt / immunity / elimination / revive, hitting zombies (the primary attack), Full Health
@@ -343,6 +379,7 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 | `tools/tests/upgrades.mjs` | over the wire: upgrade rules and caps, random offers (3 distinct cards, no maxed ones), valid, invalid, duplicate, stale and unoffered picks, auto pick, Vitality/Full Health, Power Surge, Quick Pulse, Long Reach, Resistance, Frost, Regeneration, Recovery, revival and reconnect keeping the build, solo pause freezing the selection, rematch reset, Free-for-All refusal. Server commands in the file header. |
 | `tools/tests/weapon-upgrades.mjs`, `weapon-upgrades-ui.mjs` | the weapons' own upgrades: every level, limit and combination, walls, the King, shields, offers, two players, pause, revival, reconnect, rematch; real Chrome: the cards on a desktop and eight landscape phones, and what each upgrade shows in play |
 | `tools/tests/events.mjs`, `events-ui.mjs` | wave events: 20,000 matches' worth of dice, the restrictions, all six events, the three weapons' measured paces, two players, pause, reconnect, defeat, rematch; real Chrome: the banner and the chip on a desktop and eight landscape phones, the Golden Zombie near and far. `tools/performance/events.mjs` measures an ordinary wave against each event with 24 zombies |
+| `tools/tests/crates.mjs`, `crates-ui.mjs` | mystery crates: chances and replacements, times and places (all reachable), opening and cancelling, one opener, every reward with the three weapons and its limits, pause, reconnect, rematch, defeat, the other modes, events and the King; real Chrome: marker, prompt, opening, reward and chips on a desktop, eight landscape and four upright phones, two players, the look on every preset. `tools/performance/crates.mjs` measures them with 24 zombies |
 | `tools/tests/zombie-types.mjs` | the types' numbers, wave composition (solo and multiplayer), health scaling, overrides, hit areas, Resistance / Power Surge per type, the page's looks; headless: the director's typed waves under the cap, each type's speed, Frost, cooldown and damage, navigation through the town (Tanks 48/48 like Normal), a mixed horde's spacing; over the wire: kinds on the wire, speeds, health, damage, Power Surge, Frost, Recovery, Resistance, the solo pause, two players' shared view. Server command in the file header. |
 | `tools/tests/zombie-types-ui.mjs` | real Chrome, every preset: each type's clothes colour at 8, 18 and 45 m, no change of clothes at the near/far switch, sizes on screen, gaits (steps per second), line-up screenshots. |
 | `tools/tests/upgrades-ui.mjs` | real Chrome, desktop and phone: the cards, timer, mouse/tap/key picks, feedback, modifiers applied, auto-pick note, phone fit, pause freezing the timer. |
@@ -362,6 +399,8 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 - Positions are client-reported (existing trust model); the server checks reach and facing against them.
 - No player-vs-zombie body collision. One boss type (the Zombie King).
 - A page draws the 16 nearest zombies: a Golden Zombie further away shows once it comes closer, like any other.
+- Mystery crates are not solid: players and zombies walk through them. One that is being opened when the wave ends is lost without a reward.
+- With Quick Pulse 3 Rapid Fire takes off little more (the limit is near), and with Supercharged as well nothing: it is then replaced by another reward.
 - A Supply Drop has no marker of its own on the mini-map or at the screen's edge; the pickups glow like the usual ones.
 - Endless difficulty stops growing at its caps (wave 45 at the latest); after that a long match is held back only by the players.
 - Personal bests live in one browser on one device; clearing site data clears them.

@@ -130,7 +130,7 @@ export interface MapSources {
   forEachPlayer(visit: (id: number, x: number, z: number, yaw: number, team: TeamId | null, down: boolean) => void): void;
   /** The server's radar pings: opponent id → where, and when (local s). */
   radar: ReadonlyMap<number, { x: number; z: number; at: number }>;
-  /** Power-ups lying in the town. */
+  /** Power-ups lying in the town, and Survival's mystery crates (Phase 3.21.11; negative ids, kind 'crate'). */
   powerups: ReadonlyMap<number, { kind: string; x: number; z: number }>;
   /** Local time (s). */
   now: number;
@@ -161,14 +161,16 @@ export function planMarkers(src: MapSources, view: MapView, rimR: number, out: M
     }
     m.mx = p.x; m.my = p.y;
   };
-  // Power-ups: only those inside the view (a rim of icons would only be clutter).
+  // Power-ups: only those inside the view (a rim of icons would only be clutter). Mystery crates (at most two) stay on the rim when farther away:
+  // they are worth a walk.
   for (const [id, c] of src.powerups) {
     worldToMap(view, c.x, c.z, p);
     const inside = rimR > 0 ? Math.hypot(p.x - view.w / 2, p.y - view.h / 2) <= rimR - 4 : p.x >= 0 && p.y >= 0 && p.x <= view.w && p.y <= view.h;
-    if (!inside) continue;
+    const crate = c.kind === 'crate';
+    if (!inside && !crate) continue;
     const m = take();
     m.kind = 'power'; m.id = id; m.what = c.kind; m.yaw = 0; m.alpha = 1; m.age = 0; m.down = false;
-    place(m, c.x, c.z, false);
+    place(m, c.x, c.z, crate);
     n++;
   }
   // Teammates: always, wherever they are; opponents are never read from here.

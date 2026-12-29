@@ -52,6 +52,9 @@ export interface SurvivalHost {
   /** A wave event begins with its wave, and ends with it (Phase 3.21.10): cleared, lost or stopped; exactly one end for every start. */
   eventStart?(id: WaveEventId): void;
   eventEnd?(id: WaveEventId): void;
+  /** Mystery crates (Phase 3.21.11): the fight of a wave begins, and is over (cleared, lost or stopped; may be told more than once). */
+  waveStart?(wave: number): void;
+  waveEnd?(): void;
   /** The match is over (every player down); the room ends the round. */
   end(result: SurvivalResult): void;
   /**
@@ -272,6 +275,7 @@ export class SurvivalDirector {
     this.paused = false;
     this.clockOff();
     this.endEvent();
+    this.host.waveEnd?.();
   }
 
   get isPaused(): boolean {
@@ -360,6 +364,7 @@ export class SurvivalDirector {
     const boss = isBossWave(wave, this.tuning); // Phase 3.19.9: the King and a smaller horde
     this.endFight();
     this.endEvent();
+    this.host.waveEnd?.();
     this.wave = wave;
     this.phase = 'wave';
     this.goal = boss ? bossEscorts(wave, players, this.tuning) + 1 : zombiesForWave(wave, players, this.tuning);
@@ -387,6 +392,7 @@ export class SurvivalDirector {
     this.bots.setPopulation(0, [], 0);
     this.topUp();
     this.send();
+    this.host.waveStart?.(wave);
   }
 
   // --- Wave events (Phase 3.21.10) --------------------------------------------------------------------------------
@@ -512,6 +518,7 @@ export class SurvivalDirector {
   private waveDone(): void {
     this.endFight();
     this.endEvent();
+    this.host.waveEnd?.();
     this.bots.setPopulation(0, [], 0);
     this.clearedWaves++;
     this.phase = 'intermission';

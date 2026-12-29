@@ -80,7 +80,7 @@ export class GameAudio {
   private lastClock = 0;
   private dt = 0;
   private readonly remote = new Map<number, Counters>();
-  private readonly abilitiesWas = [0, 0, 0, 0];
+  private readonly abilitiesWas = [0, 0, 0, 0, 0, 0, 0]; // the power-ups, then the mystery crates' boosts (Phase 3.21.11)
   private frame = 0;
   /** Footsteps played (local by surface, remote in total) and the last surface (tests). */
   readonly steps: Record<StepSurface | 'remote' | 'alien' | 'zombie' | 'sprint', number> & { last: StepSurface | ''; lastSpecies: SpeciesId | ''; lastSprint: boolean } = {
@@ -366,6 +366,11 @@ export class GameAudio {
     const id: SoundId = was === 'mystery' ? 'pickup-mystery' : PICKUP[ability];
     if (mine) this.engine.play(id, { local: true });
     else if (at) this.engine.play(id, { at });
+  }
+
+  /** Mystery crates (Phase 3.21.11), at the crate: it appears, someone opens it, it springs open (`mine`: for us). */
+  crate(kind: 'appear' | 'rattle' | 'open', at: { x: number; y: number; z: number }, mine = false): void {
+    this.engine.play(`crate-${kind}`, mine ? { local: true } : { at });
   }
 
   /** Snowman timeline events (Phase 3.9.5), at the snowman. */

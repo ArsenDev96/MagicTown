@@ -43,6 +43,7 @@ import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
 import { oneHitCombat, type CombatOverrides } from '../shared/combat.ts';
 import { BOSS_GROUPS, SURVIVAL, ZOMBIE_KINDS, type BossGroup, type SurvivalOverrides } from '../shared/survival.ts';
 import { isWaveEventId } from '../shared/events.ts';
+import { CRATE_TUNING_FIELDS, isCrateReward, type CrateReply } from '../shared/crates.ts';
 import { isUpgradeId, type PickReply, type UpgradeTestTuning } from '../shared/upgrades.ts';
 import { DEFAULT_WEAPON, isWeaponId } from '../shared/weapons.ts';
 import { Lobby, type Conn } from './rooms.ts';
@@ -87,7 +88,8 @@ const navCode = DEV_BOTS > 0 ? await import('./navigation.ts') : null;
  * Survival's balance can be overridden for tests (SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[2,2,2,2,2]}'), never in production.
  * `upgradeCards` (Phase 3.19.6) sets how many upgrade cards are offered (12: every upgrade still open, so a test can pick any), `startUpgrades`
  * (Phase 3.21.9) the levels every player starts a match with ({"echo-pulse":1}; those of another weapon are left out). `events` (Phase 3.21.10)
- * sets when wave events come: {"chance":0} for none, {"firstWave":1,"plan":{"1":"supply-drop"}} for these and no others.
+ * sets when wave events come: {"chance":0} for none, {"firstWave":1,"plan":{"1":"supply-drop"}} for these and no others. `crates` (Phase 3.21.11)
+ * the same for the mystery crates: {"max":0} for none, {"firstWave":1,"firstMinMs":500,"firstMaxMs":500,"plan":["shield"]} for early ones with these rewards.
  */
 function survivalTuning(): SurvivalOverrides & UpgradeTestTuning {
   if (PRODUCTION || !process.env.SURVIVAL_TUNING) return {};
@@ -134,6 +136,13 @@ function survivalTuning(): SurvivalOverrides & UpgradeTestTuning {
         out[k] = {
           ...(num(firstWave) ? { firstWave } : {}), ...(num(chance) ? { chance } : {}),
           ...(plan && typeof plan === 'object' ? { plan: Object.fromEntries(Object.entries(plan).filter(([, id]) => isWaveEventId(id))) } : {}),
+        };
+      } else if (k === 'crates') {
+        if (!v || typeof v !== 'object') continue;
+        const given = v as Record<string, unknown>;
+        out[k] = {
+          ...Object.fromEntries(CRATE_TUNING_FIELDS.filter((f) => num(given[f])).map((f) => [f, given[f]])),
+          ...(Array.isArray(given.plan) ? { plan: given.plan.filter(isCrateReward) } : {}),
         };
       } else if (k === 'waveMix') { // [[normal, runner, tank], ...] per wave
         if (Array.isArray(v) && v.length > 0 && v.every((m) => Array.isArray(m) && m.length <= 3 && m.every(num))) out[k] = v;
@@ -437,6 +446,20 @@ io.on('connection', (socket) => {
       answer(world.pickUpgrade(m.player, payload));
     } catch (err) {
       console.warn(`[mp] bad upgrade pick from #${m.id}:`, err);
+      answer({ ok: false, code: 'bad-request' });
+    }
+  });
+
+  // Survival's mystery crates (Phase 3.21.11): the world checks the distance and decides what is inside.
+  socket.on('crate:open', (payload, ack) => {
+    const answer = (reply: CrateReply) => { if (typeof ack === 'function') ack(reply); };
+    const m = conn.member;
+    const world = m?.room.world;
+    if (!world || !m.player) return answer({ ok: false, code: 'not-in-game' });
+    try {
+      answer(world.openCrate(m.player, payload));
+    } catch (err) {
+      console.warn(`[mp] bad crate request from #${m.id}:`, err);
       answer({ ok: false, code: 'bad-request' });
     }
   });

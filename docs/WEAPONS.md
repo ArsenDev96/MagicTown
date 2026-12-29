@@ -47,6 +47,15 @@ Quick Pulse and under the same limits:
 
 Damage, reach, chain and knockback do not change.
 
+**Mystery crates** (Phase 3.21.11; see [SURVIVAL.md](SURVIVAL.md)) can double every hit for 12 s, bolts, echoes and lightning jumps included (with Power Surge and critical hits never over
+3.2 times the weapon's own damage), or shorten the cooldown by 30% for 12 s, on top of Quick Pulse and Supercharged and under the same limits:
+
+| | normal | Rapid Fire | + Supercharged | + Quick Pulse 3 |
+|---|---|---|---|---|
+| Energy Pulse | 650 ms | 455 ms | 341 ms | 325 ms (limit) |
+| Plasma Blaster | 900 ms | 630 ms | 472 ms | 450 ms (limit) |
+| Arc Blaster | 1400 ms | 980 ms | 735 ms | 700 ms (limit) |
+
 ## Each weapon's own upgrades (Phase 3.21.9)
 
 | Weapon | Upgrade | Per level | Max level |

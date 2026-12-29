@@ -1,5 +1,5 @@
 import './style.css';
-import { Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3, type Object3D } from 'three';
+import { Color, Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3, type Object3D } from 'three';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
 import { solveAim, type AimRay } from './combat/aim';
 import { PlayerCharacter, rigTriangles, setCharacterDetail } from './character/PlayerCharacter';
@@ -51,14 +51,16 @@ import { playedClock, SurvivalHud } from './ui/SurvivalHud';
 import { BossHud } from './ui/BossHud';
 import { BossFx, type BossEvents } from './fx/BossFx';
 import { UpgradePicker } from './ui/UpgradePicker';
-import { NO_MODS, upgradedCooldownMs, upgradedHalfAngle, upgradedRange, withCooldownFactor, type UpgradeMods } from '../shared/upgrades.ts';
+import { isUpgradeId, NO_MODS, UPGRADE_DEFS, upgradedCooldownMs, upgradedHalfAngle, upgradedRange, withCooldownFactor, type UpgradeMods } from '../shared/upgrades.ts';
 import { eventCooldownFactor, WAVE_EVENT_DEFS } from '../shared/events.ts';
+import { BOOST_IDS, CRATE_REWARD_DEFS, CRATE_REWARD_IDS, nearCrate, rapidFactor, rewardText, speedFactor, type CrateRewardId } from '../shared/crates.ts';
+import { MysteryCrates } from './fx/MysteryCrates';
 import { BOSS_NAMES, bossAt, HIT_CRIT, HIT_FROST, HIT_GOLD, HIT_SHOCK, isMilestone, SURVIVAL, type BossState, type SurvivalState } from '../shared/survival.ts';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
 import { MODES, type TeamId } from '../shared/modes.ts';
-import { Hud, isolate } from './ui/Hud';
+import { CRATE_PROMPTS, Hud, isolate } from './ui/Hud';
 import { Crosshair } from './ui/Crosshair';
 import { OverheadBars } from './ui/OverheadBars';
 import { Lobby } from './ui/Lobby';
@@ -698,6 +700,12 @@ async function start(): Promise<void> {
   scene.add(localFx.object);
   /** Seconds left of [speed, jump, shield, flame] for the local player, refreshed every frame. */
   const abilityLeft = ABILITY_KINDS.map(() => 0);
+  /** The HUD's chips: the abilities, then the mystery crates' boosts (Phase 3.21.11: damage, speed, rapid fire). Seconds left, and full lengths. */
+  const chipLeft = [...abilityLeft, ...BOOST_IDS.map(() => 0)];
+  const chipTotal = chipLeft.map(() => 0);
+  /** Survival's mystery crates in the town (Phase 3.21.11). */
+  const crates = new MysteryCrates(scene);
+  const rewardColors = Object.fromEntries(CRATE_REWARD_IDS.map((id) => [id, new Color(CRATE_REWARD_DEFS[id].color)])) as Record<CrateRewardId, Color>;
   const localFlame = createFlameEmitter();
   remotes.flames = flames;
 
@@ -777,9 +785,21 @@ async function start(): Promise<void> {
     }
     return true;
   };
-  keyboard.onPress('KeyE', () => void tryRefill());
+  /** A mystery crate in reach this frame (Phase 3.21.11; 0: none), and what E or Interact would do with it. */
+  let nearCrateId = 0;
+  let cratePrompt: keyof typeof CRATE_PROMPTS = 'open';
+  /** E, the prompt or Interact by a crate: the server says whether we may, and opens it if we stay. */
+  const tryCrate = (): boolean => {
+    if (!nearCrateId) return false;
+    if (cratePrompt !== 'open' || !playing || welcome.visible || welcome.editing || net.game.down || net.paused || frozen()) return true;
+    void net.openCrate(nearCrateId).then((r) => {
+      if (!r.ok && r.code === 'busy') hud.snowToast('Someone is opening it', true);
+    });
+    return true;
+  };
+  keyboard.onPress('KeyE', () => void (tryCrate() || tryRefill()));
   hud.onRefillClick(() => {
-    tryRefill();
+    if (!tryCrate()) tryRefill();
     if (lockHintOn()) mouse.capture(); // back to the game after a click on the prompt
   });
   /**
@@ -788,6 +808,7 @@ async function start(): Promise<void> {
    */
   let nearSnowman = -1;
   input.on('interact', () => {
+    if (tryCrate()) return;
     if (nearSupply >= 0) void tryRefill();
     else if (nearSnowman >= 0 && playing && !net.game.down && !frozen()) {
       if (!net.hitSnowman(nearSnowman)) christmas.snowmen.knock(nearSnowman, 0);
@@ -1033,6 +1054,36 @@ async function start(): Promise<void> {
       miniPowerups.set(c[0], { kind: c[1], x: c[2], z: c[4] });
     },
     onPowerupsGone: (ids) => { for (const id of ids) { collectibles.remove(id); miniPowerups.delete(id); } },
+    // Survival's mystery crates (Phase 3.21.11). On the mini-map they share the power-ups' list under negative ids.
+    onCratesReset: (list) => {
+      for (const id of crates.list.keys()) miniPowerups.delete(-id);
+      crates.reset(list);
+      for (const c of list) miniPowerups.set(-c[0], { kind: 'crate', x: c[1], z: c[3] });
+    },
+    onCrateSpawned: (c) => {
+      crates.add(c);
+      miniPowerups.set(-c[0], { kind: 'crate', x: c[1], z: c[3] });
+      audio.crate('appear', { x: c[1], y: c[2], z: c[3] });
+    },
+    onCrateOpening: (id, player) => {
+      crates.opening(id, player);
+      const c = crates.list.get(id);
+      if (c && player) audio.crate('rattle', c, player === net.you?.id);
+    },
+    onCratesGone: (ids) => { for (const id of ids) { crates.gone(id); miniPowerups.delete(-id); } },
+    onCrateOpened: ([id, by, reward, ms, up, level], mine) => {
+      const c = crates.list.get(id);
+      crates.opened(id, reward);
+      miniPowerups.delete(-id);
+      const def = CRATE_REWARD_DEFS[reward];
+      if (c) {
+        speciesFx.crateOpen(c.x, c.y, c.z, rewardColors[reward]);
+        audio.crate('open', c, mine);
+      }
+      const upgrade = up && isUpgradeId(up) ? `${UPGRADE_DEFS[up].name} Lv ${level}` : '';
+      if (mine) hud.feed(`${def.name}! ${upgrade || rewardText(reward, ms)}`, true);
+      else hud.feed(`${nameOf(by)} opened a crate: ${upgrade || def.name}`, false);
+    },
     onPowerupTaken: (id, was, by, ability, durationMs) => {
       // Heard at the pickup spot (the taker's interpolated position can still lag behind).
       const spot = collectibles.list.get(id);
@@ -1574,6 +1625,7 @@ async function start(): Promise<void> {
     // Compile shaders before revealing the town to avoid a first-frame hitch.
     follow.update(0, cameraFollow(), town.collision, town.heightfield);
     const warm = collectibles.warmup();
+    warm.add(crates.warmup());
     const warmFx = new AbilityEffects();
     warm.add(createFlameBlaster().object);
     warm.add(createBlaster('plasma').object, createBlaster('arc').object); // Survival's weapons and their shots (Phase 3.21.8)
@@ -1837,6 +1889,13 @@ async function start(): Promise<void> {
     // Power-ups (server-timed): the controller eases into and out of the speed boost itself.
     for (let i = 0; i < abilityLeft.length; i++) abilityLeft[i] = net.abilityLeft(i, now);
     state.blaster = abilityLeft[3];
+    // The mystery crates' boosts (Phase 3.21.11), server-timed too.
+    const doubleLeft = net.boostLeft('damage', now), fastLeft = net.boostLeft('speed', now), rapidLeft = net.boostLeft('rapid', now);
+    for (let i = 0; i < chipLeft.length; i++) {
+      const b = i - abilityLeft.length;
+      chipLeft[i] = b < 0 ? abilityLeft[i] : b === 0 ? doubleLeft : b === 1 ? fastLeft : rapidLeft;
+      chipTotal[i] = b < 0 ? net.abilities.total[i] : net.boosts.total[b];
+    }
     // Snowballs (Phase 3.10): held while any are carried (the Flame Blaster wins); the throw's clock.
     state.snowballs = playing ? snowNow() : 0;
     state.throwTime = Math.min(state.throwTime + dt, NO_SWING);
@@ -1845,10 +1904,10 @@ async function start(): Promise<void> {
     const kit = net.kit;
     state.primary = kit.primary;
     // Survival's Quick Pulse (Phase 3.19.6): the primary's own cooldown, shortened by our upgrade (neutral in the other modes).
-    controller.tuning.swingCooldown = abilityLeft[3] > 0 || kit.primary === 'axe' ? AXE_COOLDOWN : upgradedCooldownMs(PRIMARIES[kit.primary].cooldownMs, withCooldownFactor(net.mods, eventCooldownFactor(net.survival?.event?.id))) / 1000; // Quick Pulse, and the Supercharged event (Phase 3.21.10)
+    controller.tuning.swingCooldown = abilityLeft[3] > 0 || kit.primary === 'axe' ? AXE_COOLDOWN : upgradedCooldownMs(PRIMARIES[kit.primary].cooldownMs, withCooldownFactor(net.mods, eventCooldownFactor(net.survival?.event?.id) * rapidFactor(rapidLeft > 0))) / 1000; // Quick Pulse, the Supercharged event (Phase 3.21.10), Rapid Fire (Phase 3.21.11)
     state.specialTime = Math.min(state.specialTime + dt, NO_SWING);
     frameNow = now;
-    controller.speedMultiplier = abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1;
+    controller.speedMultiplier = speedFactor(abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1, fastLeft > 0); // the faster of the two, never both
     // Character strengths (Phase 3.20): a zombie in a team mode moves faster. Always from the base speeds, so it never stacks; the
     // walk and sprint poses follow the same speeds (the stride itself follows the distance covered).
     // Survival's Fast Feet (Phase 3.19.6) multiplies the same base speeds once more (neutral outside Survival); the speed power-up
@@ -1877,7 +1936,7 @@ async function start(): Promise<void> {
       }
     }
     character.update(state, dt);
-    localFx.update(state, abilityLeft[0], abilityLeft[1], abilityLeft[2], now);
+    localFx.update(state, Math.max(abilityLeft[0], fastLeft), abilityLeft[1], abilityLeft[2], now);
     flames.range = net.flameRange;
     flames.follow(localFlame, character, state, dt, true);
     remotes.update(dt, now);
@@ -1895,7 +1954,7 @@ async function start(): Promise<void> {
     // ambience one-shots. Heard from the character, panned as the camera looks.
     if (!audioBroken) {
       try {
-        audio.update(state.position, follow.yaw + Math.PI, playing ? localAudio : null, remoteAudio, abilityLeft, game.down);
+        audio.update(state.position, follow.yaw + Math.PI, playing ? localAudio : null, remoteAudio, chipLeft, game.down);
       } catch (err) {
         audioBroken = true; // never let sound stop the game
         console.warn('[Aliens vs. Zombies] audio disabled after an error', err);
@@ -1906,6 +1965,17 @@ async function start(): Promise<void> {
     supplies.object.visible = snowballsOn();
     nearSupply = playing && supplies.object.visible && !game.down && !customizing && !waiting ? supplies.inReach(state.position.x, state.position.y, state.position.z) : -1;
     supplies.highlight(nearSupply, now);
+    // A mystery crate in reach (Phase 3.21.11): what the prompt offers.
+    nearCrateId = 0;
+    if (crates.list.size && playing && !game.down && !customizing && !waiting && !net.paused) {
+      for (const c of crates.list.values()) {
+        const mine = c.opener !== 0 && c.opener === net.you?.id; // while we open it, the server's own (a little wider) reach counts
+        if (!nearCrate(state.position, c, mine)) continue;
+        nearCrateId = c.id;
+        cratePrompt = mine ? 'opening' : c.opener ? 'busy' : 'open';
+        if (mine) break;
+      }
+    }
     stars.update(now);
     for (let i = pendingFx.length - 1; i >= 0; i--) {
       if (pendingFx[i].at > now) continue;
@@ -1919,6 +1989,7 @@ async function start(): Promise<void> {
     follow.update(dt, cameraFollow(), walkCollision, walkGround);
     updateCrosshair(now); // the aiming reticle, after the camera has its fresh aim (Phase 3.21.6)
     collectibles.update(now, camera.position.x, camera.position.z);
+    crates.update(dt, now, camera.position, net.paused);
     flames.update(dt, camera, ctx.renderer.domElement.height);
     flameBlasterGlow().color.setScalar(0.86 + 0.14 * Math.sin(now * 6)); // the gadgets' crystals gently pulse
     if (env.update(character.object.position)) ctx.renderer.shadowMap.needsUpdate = true;
@@ -1967,9 +2038,9 @@ async function start(): Promise<void> {
 
     // HUD (DOM touched only when something changed).
     hud.setKnockout(game.by, game.down && !net.survival ? Math.ceil(game.respawnAt - now) : null); // Survival: the HUD's own line says when an eliminated player returns
-    hud.setAbilities(abilityLeft, net.abilities.total);
+    hud.setAbilities(chipLeft, chipTotal);
     hud.setSnowballs(playing && snowballsOn() ? net.snow : null, SNOWBALLS.capacity);
-    hud.setRefillPrompt(nearSupply < 0 ? null : net.snow >= SNOWBALLS.capacity ? 'full' : 'refill');
+    hud.setRefillPrompt(nearCrateId ? cratePrompt : nearSupply < 0 ? null : net.snow >= SNOWBALLS.capacity ? 'full' : 'refill');
     if (scoreVersion !== net.rosterVersion) {
       scoreVersion = net.rosterVersion;
       const me = net.me;
@@ -2091,8 +2162,9 @@ async function start(): Promise<void> {
         blocked: game.down || waiting,
       } : null);
       // The contextual interaction: a snow pile in reach, else a standing snowman nearby (Winter).
-      nearSnowman = nearSupply < 0 && christmas.isEnabled && !game.down && !waiting ? christmas.snowmen.nearestStanding(state.position, 3.2) : -1;
-      input.touch.setInteract(
+      nearSnowman = !nearCrateId && nearSupply < 0 && christmas.isEnabled && !game.down && !waiting ? christmas.snowmen.nearestStanding(state.position, 3.2) : -1;
+      if (nearCrateId) input.touch.setInteract(CRATE_PROMPTS[cratePrompt], cratePrompt !== 'open');
+      else input.touch.setInteract(
         nearSupply >= 0 ? (net.snow >= SNOWBALLS.capacity ? 'Snowballs full' : 'Refill snowballs') : nearSnowman >= 0 ? 'Knock over snowman' : null,
         nearSupply >= 0 && net.snow >= SNOWBALLS.capacity,
       );
@@ -2296,6 +2368,24 @@ async function start(): Promise<void> {
         health: Object.fromEntries([...net.roster.keys()].map((id) => [id, net.healthOf(id)])),
       };
     },
+    /** Tests (Phase 3.21.11): the mystery crates as shown, the prompt, our boosts (s left) and what they set, the HUD's chips. */
+    crates: () => ({
+      ...crates.describe(), near: nearCrateId, prompt: nearCrateId ? cratePrompt : null,
+      promptText: document.getElementById('refill-prompt')!.hidden ? null : document.getElementById('refill-text')!.textContent,
+      boosts: Object.fromEntries(BOOST_IDS.map((id) => [id, net.boostLeft(id)])), shield: net.abilityLeft(2),
+      speed: controller.speedMultiplier, cooldown: controller.tuning.swingCooldown, bursts: speciesFx.played.crate, sounds: audio.describe().played,
+      chips: [...document.querySelectorAll<HTMLElement>('#abilities .ab')].filter((e) => !e.hidden && !e.closest('[hidden]')).map((e) => ({ cls: e.className, text: e.innerText.replace(/\s+/g, ' ').trim(), rect: e.getBoundingClientRect().toJSON() })),
+      feed: [...document.querySelectorAll('#feed div')].map((e) => e.textContent),
+    }),
+    openCrate: () => tryCrate(),
+    /** Screenshots: shows a crate (or opens one) as if the server had said so; the server is not involved. */
+    crateShow: (x: number, y: number, z: number, id = 9001) => { crates.add([id, x, y, z, 0, 0]); return id; },
+    crateOpenShown: (id: number, reward: CrateRewardId) => {
+      const c = crates.list.get(id);
+      if (c) speciesFx.crateOpen(c.x, c.y, c.z, rewardColors[reward]);
+      crates.opened(id, reward);
+    },
+    crateOpeningShown: (id: number, player: number) => crates.opening(id, player),
     /** Tests: the falling snow on or off (pixel measurements of a character), whatever the environment; returns its state. */
     snowfall: (on?: boolean) => { if (typeof on === 'boolean') snow.setEnabled(on); return snow.describe(); },
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),

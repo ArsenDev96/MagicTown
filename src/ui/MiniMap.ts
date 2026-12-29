@@ -1,4 +1,5 @@
 import { iconCanvas, mysteryCanvas, type IconKind } from '../fx/powerupArt';
+import { crateMarkerCanvas } from '../fx/crateArt';
 import {
   COMPACT_RADIUS_M, MAP_RATE_HZ, compactView, fullView, mapToWorld, planMarkers, pulseProgress,
   type MapSources, type MapView, type Marker,
@@ -264,7 +265,7 @@ export class MiniMap {
   private sprite(kind: string): HTMLCanvasElement {
     let s = this.sprites.get(kind);
     if (!s) {
-      s = kind === 'mystery' ? mysteryCanvas(48) : iconCanvas(kind as IconKind, 48);
+      s = kind === 'mystery' ? mysteryCanvas(48) : kind === 'crate' ? crateMarkerCanvas(48) : iconCanvas(kind as IconKind, 48);
       this.sprites.set(kind, s);
     }
     return s;
@@ -277,7 +278,7 @@ export class MiniMap {
       const edge = m.edge ? 0.7 : 1;
       g.globalAlpha = m.alpha * (m.edge ? 0.8 : 1);
       if (m.kind === 'power') {
-        const s = 11 * u * grow;
+        const s = (m.what === 'crate' ? 13 : 11) * u * grow * edge;
         g.drawImage(this.sprite(m.what), m.mx - s / 2, m.my - s / 2, s, s);
       } else if (m.kind === 'ally') {
         const r = 4.2 * u * edge * grow * 0.9;

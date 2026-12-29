@@ -33,6 +33,10 @@
  *                    zombie:hit     ZombieHitMessage   a player's attack hit a zombie (Survival, Phase 3.19.3, to everyone)
  *                    weapon:shot    ShotMessage        what a Plasma or Arc Blaster shot did (Survival, Phase 3.21.8, to everyone)
  *                    upgrade:state  UpgradeState       your upgrade levels and cards (Survival, Phase 3.19.6, to you only)
+ *                    crate:spawned  CrateMessage       a mystery crate appeared (Survival, Phase 3.21.11, shared/crates.ts; to everyone, like the next three)
+ *                    crate:opening  CrateOpeningMessage someone is opening it (player 0: they stopped; it is closed again)
+ *                    crate:opened   CrateOpenedMessage it is open: who, and what was in it
+ *                    crate:gone     number[]           these went unopened (the wave is over)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
  *                    powerup:collect number            you touched this collectible (its id)
@@ -56,6 +60,7 @@
  *                    room:weapon    WeaponId, ack      your weapon for the next Survival match (Phase 3.21.8; not during a match)
  *                    ability:special SpecialPayload    you pressed Q (Phase 3.16): [counter, x, y, z] (the Teleport destination)
  *                    upgrade:pick   PickPayload, ack   you chose an upgrade card (Survival, Phase 3.19.6): [wave, upgrade id]
+ *                    crate:open     number, ack        you want to open this mystery crate (Survival, Phase 3.21.11); the server says what is in it
  *   Every room request is answered through its acknowledgement (RoomReply); a request sent without
  *   one gets room:error on failure. The new state itself always arrives as room:state.
  *
@@ -149,6 +154,7 @@ import type { BotsMessage } from './bots.ts';
 import type { HealthMessage, PausedMessage, PauseReply, SurvivalState, ZombieHitMessage } from './survival.ts';
 import type { PickReply, UpgradeState } from './upgrades.ts';
 import type { ShotMessage, WeaponId } from './weapons.ts';
+import type { BoostTimes, CrateMessage, CrateOpenedMessage, CrateOpeningMessage, CrateReply } from './crates.ts';
 
 export type PlayerId = number;
 
@@ -309,6 +315,9 @@ export interface WorldInit {
   upgrades?: UpgradeState;
   /** Your maximum health: Vitality included in Survival (Phase 3.19.8), the species' own in Aliens vs. Zombies, 100 in Free-for-All (Phase 3.21.7); missing from older servers. */
   maxHp?: number;
+  /** Survival (Phase 3.21.11): the mystery crates in the town, and the ms left of your crate boosts (damage, speed, rapid fire). */
+  crates?: CrateMessage[];
+  boosts?: BoostTimes;
 }
 
 /** Sent in the Socket.IO handshake (`auth`). Neither field is trusted as an identity. */
@@ -375,6 +384,11 @@ export interface ServerToClientEvents {
   'world:paused': (msg: PausedMessage) => void;
   /** Survival between-wave upgrades (Phase 3.19.6): to the player's own page only. */
   'upgrade:state': (msg: UpgradeState) => void;
+  /** Survival's mystery crates (Phase 3.21.11). */
+  'crate:spawned': (msg: CrateMessage) => void;
+  'crate:opening': (msg: CrateOpeningMessage) => void;
+  'crate:opened': (msg: CrateOpenedMessage) => void;
+  'crate:gone': (ids: number[]) => void;
 }
 
 export interface ClientToServerEvents {
@@ -403,6 +417,8 @@ export interface ClientToServerEvents {
   'game:pause': (paused: boolean, ack: (reply: PauseReply) => void) => void;
   /** Survival between-wave upgrades (Phase 3.19.6): [wave, upgrade id]; the server checks it was offered and not yet picked. */
   'upgrade:pick': (pick: unknown, ack: (reply: PickReply) => void) => void;
+  /** Survival's mystery crates (Phase 3.21.11): open this one (its id); answered at once, the reward comes with crate:opened. */
+  'crate:open': (id: number, ack: (reply: CrateReply) => void) => void;
 }
 
 // --- Tuning shared by both sides -------------------------------------------

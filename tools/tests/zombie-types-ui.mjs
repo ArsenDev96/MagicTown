@@ -94,12 +94,13 @@ try {
       await sleep(250);
       const bg = await grab(box, null);
       const d = withZ.rgb, e = bg.rgb, J = JACKET[kind];
+      const rows = new Array(withZ.h).fill(0);
       let n = 0, jacket = 0, white = 0, sr = 0, sg = 0, sb = 0, top = Infinity, bottom = -1, hem = -1;
       for (let i = 0; i < d.length; i += 4) {
         if (Math.abs(d[i] - e[i]) + Math.abs(d[i + 1] - e[i + 1]) + Math.abs(d[i + 2] - e[i + 2]) < 40) continue;
         n++;
         const row = Math.floor(i / 4 / withZ.w);
-        top = Math.min(top, row); bottom = Math.max(bottom, row);
+        rows[row]++;
         const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
         sr += r; sg += g; sb += b;
         const max = Math.max(r, g, b), min = Math.min(r, g, b), s = max ? (max - min) / max : 0;
@@ -110,6 +111,8 @@ try {
         if (hh >= J.hue[0] && hh <= J.hue[1] && s > J.s && max >= J.v[0] && max <= J.v[1]) { jacket++; hem = Math.max(hem, row); }
         if (s < 0.12 && max > 0.8) white++;
       }
+      // Rows with a pixel or two are something drifting past behind it (a snowflake, a bird), not the zombie.
+      for (let row = 0; row < withZ.h; row++) if (rows[row] >= 3) { top = Math.min(top, row); bottom = row; }
       const k = Math.max(1, n);
       // `legs`: from the jacket's hem down to the feet (rows), a length every type shares at its own scale (hair and hoods differ).
       return { px: n, jacket: jacket / k, white: white / k, mean: [sr / k, sg / k, sb / k], height: bottom >= top ? bottom - top + 1 : 0, legs: hem >= 0 ? bottom - hem : 0 };

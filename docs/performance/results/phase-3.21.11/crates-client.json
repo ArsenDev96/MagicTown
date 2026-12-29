@@ -1,0 +1,77 @@
+[
+  {
+    "case": "none",
+    "opened": 0,
+    "inView": 0,
+    "zombies": 24,
+    "kinds": {
+      "normal": 12,
+      "runner": 7,
+      "tank": 5
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17.1,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 349.71,
+      "max": 425
+    },
+    "heapMB": 90.36,
+    "errors": []
+  },
+  {
+    "case": "waiting",
+    "opened": 0,
+    "inView": 2,
+    "zombies": 24,
+    "kinds": {
+      "normal": 12,
+      "runner": 7,
+      "tank": 5
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17.1,
+      "max": 17.2
+    },
+    "drawCalls": {
+      "mean": 324.31,
+      "max": 462
+    },
+    "heapMB": 84.12,
+    "errors": []
+  },
+  {
+    "case": "opening",
+    "opened": 18,
+    "inView": 7,
+    "zombies": 24,
+    "kinds": {
+      "normal": 12,
+      "runner": 7,
+      "tank": 5
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 408.19,
+      "max": 484
+    },
+    "heapMB": 91.45,
+    "errors": []
+  }
+]

@@ -80,12 +80,16 @@ import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../sha
 import { BOT_TUNING } from '../shared/bots.ts';
 import { BOSS_WIRE, HIT_CRIT, HIT_FROST, HIT_GOLD, HIT_SHOCK, withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import {
-  NO_MODS, chainDamage, damageTaken, fitsWeapon, levelOf, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage, upgradedHalfAngle, upgradedIntervalMs,
+  NO_MODS, availableUpgrades, chainDamage, damageTaken, fitsWeapon, levelOf, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage, upgradedHalfAngle, upgradedIntervalMs,
   upgradedKnockback, upgradedMaxHealth, upgradedRange, withCooldownFactor,
   UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradePick, type UpgradeState, type UpgradeTestTuning,
 } from '../shared/upgrades.ts';
 import { attackDistance, cadenceDue, chainTargets, DEFAULT_WEAPON, SHOT_EXTRA, SHOT_THROUGH, WEAPON_IDS, weaponOf, type ChainBody, type ShotMessage, type WeaponDef, type WeaponId } from '../shared/weapons.ts';
 import { eventCooldownFactor, supplyKinds, WAVE_EVENTS } from '../shared/events.ts';
+import {
+  BOOST_IDS, BOOST_INDEX, boostMs, CRATES, CRATE_REWARD_DEFS, nearCrate, parseCrateOpen, rapidFactor, rollReward,
+  type BoostTimes, type CrateMessage, type CrateOpenedMessage, type CrateReply, type CrateRewardId,
+} from '../shared/crates.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
@@ -194,6 +198,9 @@ export interface PlayerRecord {
   build: Build;
   regenAt: number;
   regenAcc: number;
+  /** Mystery crates (Phase 3.21.11): when each boost ends (the world's clock, ms; [damage, speed, rapid fire]; 0 = not active), and the crate being opened. */
+  boostUntil: BoostTimes;
+  crate: Crate | null;
 }
 
 /** A player's upgrades for this match (Survival, Phase 3.19.6). Only the server changes it. */
@@ -205,7 +212,7 @@ interface Build {
   /** The cards on offer in this intermission (null between offers), and the last upgrade:state counter sent. */
   offer: UpgradeOffer | null;
   n: number;
-  /** Every upgrade taken, in order (Phase 3.19.8: the results list them). At most one per wave, so it stays small. */
+  /** Every upgrade taken, in order (Phase 3.19.8: the results list them), crates' bonus levels included. The level limits keep it small. */
   picks: UpgradePick[];
 }
 
@@ -262,6 +269,8 @@ interface Reservation {
   hp: number;
   /** Survival's slower weapons (Phase 3.21.8): when the next attack is due; a reconnect never resets it. */
   swingDue: number;
+  /** Crate boosts' end times (Phase 3.21.11): they keep running while away, like the abilities. */
+  boostUntil: BoostTimes;
   until: number;
 }
 
@@ -272,6 +281,16 @@ interface Collectible {
   spot: number;
   /** A Supply Drop's (Phase 3.21.10): apart from the usual pickups' numbers, never replaced, gone when its wave ends. */
   supply?: true;
+}
+
+/** A mystery crate (Phase 3.21.11) and, while someone opens it, who, since when (the world's clock) and the timer that finishes it. */
+interface Crate {
+  id: number;
+  /** Index into POWERUP_POINTS. */
+  spot: number;
+  opener: PlayerRecord | null;
+  since: number;
+  timer: PendingTimer | null;
 }
 
 /** A snowball in flight. Its path: from the thrower's feet (ox, oy, oz) offset to the throwing hand, along (dx, dz). */
@@ -316,6 +335,16 @@ export class GameWorld {
   private readonly builds = new Map<string, Build>();
   private readonly collectibles = new Map<number, Collectible>();
   private nextCollectibleId = 1;
+  /**
+   * Mystery crates (Phase 3.21.11): the ones waiting in the town, whether they may come now (the fight of a wave that has them), the timer
+   * of the next one, the rewards given so far (a test's plan goes through its list) and their dice.
+   */
+  private readonly crates = new Map<number, Crate>();
+  private nextCrateId = 1;
+  private cratesOn = false;
+  private crateTimer: PendingTimer | null = null;
+  private crateRewards = 0;
+  private readonly crateDice: () => number = Math.random;
   /** Snowmen (Phase 3.9.5): when each one was knocked over (the world's clock); decoration only, no score. */
   private readonly snowmanFell = new Map<number, number>();
   private readonly flights = new Map<number, Flight>();
@@ -416,11 +445,18 @@ export class GameWorld {
     return (this.pausedAt || Date.now()) - this.pausedFor;
   }
 
-  /** Runs `run` in `ms` (the world's clock: a pause holds it). Cancelled by dispose(). */
-  private later(ms: number, run: () => void): void {
+  /** Runs `run` in `ms` (the world's clock: a pause holds it). Cancelled by dispose() and cancel(). */
+  private later(ms: number, run: () => void): PendingTimer {
     const t: PendingTimer = { due: this.now() + ms, run, handle: undefined };
     this.arm(t);
     this.timers.add(t);
+    return t;
+  }
+
+  private cancel(t: PendingTimer | null): void {
+    if (!t) return;
+    clearTimeout(t.handle);
+    this.timers.delete(t);
   }
 
   private arm(t: PendingTimer): void {
@@ -495,7 +531,7 @@ export class GameWorld {
   /** The paused player's page sets its own timers from the server's (world:paused). */
   private tellPaused(rec: PlayerRecord, paused: 0 | 1): void {
     const w = wire(rec, this.now());
-    const msg: PausedMessage = [paused, [...w.abilities], w.special ?? 0, w.protect];
+    const msg: PausedMessage = [paused, [...w.abilities], w.special ?? 0, w.protect, this.boostsLeft(rec)];
     rec.socket.emit('world:paused', msg);
   }
 
@@ -516,6 +552,8 @@ export class GameWorld {
       slam: (x, z, radius, damage, bossId) => this.bossSlam(x, z, radius, damage, bossId),
       eventStart: (id) => { this.log(`wave event: ${id}`); if (id === 'supply-drop') this.dropSupplies(); },
       eventEnd: (id) => { if (id === 'supply-drop') this.clearSupplies(); },
+      waveStart: (wave) => this.startCrates(wave),
+      waveEnd: () => this.endCrates(),
     };
   }
 
@@ -735,7 +773,8 @@ export class GameWorld {
   private hitZombie(rec: PlayerRecord, id: number, base: number, { share = 1, crit = false, push = true } = {}): void {
     if (!this.play || this.pausedAt || !this.bots || !this.director) return; // no damage is dealt during a pause
     const mods = rec.build.mods;
-    const r = this.bots.damage(id, upgradedDamage(base, mods, share * (crit ? UPGRADES.criticalCharge.damageFactor : 1))); // Power Surge (Phase 3.19.6)
+    const double = this.boosted(rec, 'damage') ? CRATES.damage.factor : 1; // a crate's Double Damage (Phase 3.21.11), under the same limit as all the rest
+    const r = this.bots.damage(id, upgradedDamage(base, mods, share * double * (crit ? UPGRADES.criticalCharge.damageFactor : 1))); // Power Surge (Phase 3.19.6)
     if (!r) return;
     if (r.defeated) rec.info.ko++;
     // Frost Touch (Phase 3.19.6): a zombie that survives the hit is slowed for a moment; a boss shrugs part of it off (Phase 3.19.9).
@@ -1006,6 +1045,7 @@ export class GameWorld {
       hp: 0, hurtUntil: 0, knockUntil: 0,
       // Survival upgrades (Phase 3.19.6): a returning page finds its build (levels and open cards) where it left it.
       build: this.sv ? this.buildFor(e.session ?? `#${e.id}`, info.weapon) : newBuild(), regenAt: 0, regenAcc: 0,
+      boostUntil: reserved ? [...reserved.boostUntil] : [0, 0, 0], crate: null,
     };
     // Full health (Survival: with Vitality's bonus), or what a returning page had.
     {
@@ -1033,7 +1073,10 @@ export class GameWorld {
       radar: this.radarFor(rec, now),
       ...(this.bots ? { bots: this.bots.snapshot() } : {}),
       maxHp: this.maxHealth(rec),
-      ...(this.director ? { survival: this.director.state(), upgrades: this.upgradeState(rec.build) } : {}),
+      ...(this.director ? {
+        survival: this.director.state(), upgrades: this.upgradeState(rec.build),
+        crates: [...this.crates.values()].map((c) => crateMessage(c, now)), boosts: this.boostsLeft(rec),
+      } : {}),
     });
     this.others(rec).emit('player:joined', wire(rec, now));
     this.emit('world:count', this.players.size);
@@ -1052,6 +1095,7 @@ export class GameWorld {
     if (this.pausedBy === rec) this.resume();
     this.players.delete(rec.info.id);
     this.reveals.delete(rec.info.id);
+    this.stopOpening(rec); // a crate they were opening is closed again, for the others
     clearTimeout(rec.respawnTimer);
     clearTimeout(rec.lookTimer);
     clearTimeout(rec.flameTimer);
@@ -1062,7 +1106,7 @@ export class GameWorld {
     if (reserve && rec.session) {
       this.reservations.set(rec.session, {
         ko: info.ko, out: info.out, respawnAt: rec.respawnAt, abilityUntil: [...rec.abilityUntil],
-        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, hp: rec.hp, swingDue: rec.swingDue, until: this.now() + this.reservationMs,
+        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, hp: rec.hp, swingDue: rec.swingDue, boostUntil: [...rec.boostUntil], until: this.now() + this.reservationMs,
       });
     }
     rec.socket.leave(this.channel);
@@ -1098,6 +1142,9 @@ export class GameWorld {
     this.flightTimer = undefined;
     this.flights.clear();
     this.collectibles.clear();
+    this.crates.clear();
+    this.crateTimer = null;
+    this.cratesOn = false;
     this.snowmanFell.clear();
   }
 
@@ -1188,6 +1235,7 @@ export class GameWorld {
     info.seq = seq; info.x = x; info.y = y; info.z = z; info.yaw = yaw; info.vx = vx; info.vz = vz; info.vy = vy;
     const msg: MovedMessage = [info.id, seq, x, y, z, yaw, vx, vz, vy];
     this.others(rec).emit('player:moved', msg);
+    this.checkOpening(rec);
   }
 
   swing(rec: PlayerRecord, payload: unknown): void {
@@ -1202,7 +1250,7 @@ export class GameWorld {
     // (Phase 3.16; the axe: SWING_MIN_INTERVAL_MS, as before).
     const flame = rec.abilityUntil[FLAME] > now;
     let minInterval = flame || rec.primary === 'axe' ? SWING_MIN_INTERVAL_MS : PRIMARIES[rec.primary].minIntervalMs;
-    const pace = this.sv ? withCooldownFactor(rec.build.mods, eventCooldownFactor(this.director?.event)) : NO_MODS; // Quick Pulse (Phase 3.19.6), Supercharged (Phase 3.21.10)
+    const pace = this.sv ? this.pace(rec, this.boosted(rec, 'rapid')) : NO_MODS; // Quick Pulse (Phase 3.19.6), Supercharged (Phase 3.21.10), Rapid Fire (Phase 3.21.11)
     if (this.sv && !flame && rec.primary !== 'axe') minInterval = upgradedIntervalMs(minInterval, pace);
     // Duplicate/out of date, or faster than the cooldown allows.
     if (swing <= info.swing || now - rec.swingAt < minInterval) return;
@@ -1227,6 +1275,11 @@ export class GameWorld {
       rec.swingReach = this.swingReach(rec, reach);
       setTimeout(() => this.resolveSwing(rec), rec.primary === 'axe' ? SWING_IMPACT_MS : PRIMARIES[rec.primary].impactMs);
     }
+  }
+
+  /** Survival: the player's modifiers with everything that shortens their weapon's cooldown right now, together held by the upgrades' limits. */
+  private pace(rec: PlayerRecord, rapid: boolean): UpgradeMods {
+    return withCooldownFactor(rec.build.mods, eventCooldownFactor(this.director?.event) * rapidFactor(rapid));
   }
 
   /** Survival (Phase 3.21.8): `rec`'s Plasma or Arc Blaster; null for the Energy Pulse and everything else, which work as they always did. */
@@ -1280,6 +1333,7 @@ export class GameWorld {
       if (d > TELEPORT.distance + TELEPORT.slack || dy > TELEPORT.maxRise || dy < -TELEPORT.maxDrop) return refuse();
       info.x = x; info.y = y; info.z = z; info.vx = 0; info.vz = 0; info.vy = 0;
       rec.tally.teleports++;
+      this.checkOpening(rec);
     } else {
       rec.stompTimer = setTimeout(() => this.resolveStomp(rec), STOMP.impactMs);
       this.reveal(rec, now); // offensive: shows where the stomp started (a Teleport never does)
@@ -1770,6 +1824,8 @@ export class GameWorld {
     best.respawnAt = now + hold;
     best.protectUntil = 0;
     best.abilityUntil.fill(0);
+    best.boostUntil.fill(0);
+    this.stopOpening(best);
     this.scheduleRespawn(best);
     clearTimeout(best.stompTimer); // a stomp still in the air when its zombie is tagged lands on nothing
     best.stompTimer = undefined;
@@ -1801,6 +1857,7 @@ export class GameWorld {
   private pickSpot(avoid: number, pool: readonly number[] | null = null): number | null {
     const used = new Set<number>();
     for (const c of this.collectibles.values()) used.add(c.spot);
+    for (const c of this.crates.values()) used.add(c.spot);
     const quality = (i: number): number => {
       const s = POWERUP_POINTS[i];
       for (const p of this.players.values()) {
@@ -1959,19 +2016,190 @@ export class GameWorld {
     return f;
   }
 
+  // --- Mystery crates (Phase 3.21.11, shared/crates.ts): only while a Survival wave is being fought -----------------
+
+  /** A wave's fight begins: from `firstWave` on, crates come. */
+  private startCrates(wave: number): void {
+    const t = this.sv?.crates;
+    if (!t || this.disposed || t.max < 1 || wave < t.firstWave || !this.healthSpots.length) return;
+    this.cratesOn = true;
+    this.nextCrate(t.firstMinMs, t.firstMaxMs);
+  }
+
+  /** The fight is over, however it ended: no more crates, and those nobody opened go (one being opened too). */
+  private endCrates(): void {
+    this.cratesOn = false;
+    this.cancel(this.crateTimer);
+    this.crateTimer = null;
+    if (!this.crates.size) return;
+    const ids = [...this.crates.keys()];
+    for (const c of this.crates.values()) {
+      this.cancel(c.timer);
+      if (c.opener) c.opener.crate = null;
+    }
+    this.crates.clear();
+    if (!this.disposed) this.emit('crate:gone', ids);
+  }
+
+  /** The next crate in a random time between the two, unless one is on its way already. */
+  private nextCrate(minMs: number, maxMs: number): void {
+    if (!this.cratesOn || this.crateTimer) return;
+    this.crateTimer = this.later(minMs + Math.random() * Math.max(0, maxMs - minMs), () => {
+      this.crateTimer = null;
+      this.spawnCrate();
+    });
+  }
+
+  private spawnCrate(): void {
+    const t = this.sv?.crates;
+    if (!t || !this.cratesOn || this.crates.size >= t.max) return; // full: opening one schedules the next
+    const spot = this.crateSpot();
+    if (spot === null) return this.nextCrate(CRATES.retryMs, CRATES.retryMs);
+    const c: Crate = { id: this.nextCrateId++, spot, opener: null, since: 0, timer: null };
+    this.crates.set(c.id, c);
+    this.emit('crate:spawned', crateMessage(c, this.now()));
+    this.log(`mystery crate #${c.id} at ${POWERUP_POINTS[spot].x}, ${POWERUP_POINTS[spot].z}`);
+    this.nextCrate(t.respawnMinMs, t.respawnMaxMs);
+  }
+
+  /**
+   * Where the next crate goes: open, reachable ground (the Full Health pickups' spots), clear of the players, the zombies, the pickups and the
+   * other crate; a detour away from the nearest player when there is such a spot, otherwise any of the rest. Null: none right now.
+   */
+  private crateSpot(): number | null {
+    const good: number[] = [], ideal: number[] = [];
+    for (const i of this.healthSpots) {
+      const s = POWERUP_POINTS[i];
+      const near = (x: number, z: number, d: number): boolean => Math.hypot(x - s.x, z - s.z) < d;
+      let clear = true, nearest = Infinity;
+      for (const p of this.players.values()) if (p.respawnAt === 0) nearest = Math.min(nearest, Math.hypot(p.info.x - s.x, p.info.z - s.z));
+      if (nearest < CRATES.playerClearance) continue;
+      for (const c of this.collectibles.values()) if (near(POWERUP_POINTS[c.spot].x, POWERUP_POINTS[c.spot].z, CRATES.spacing)) clear = false;
+      for (const c of this.crates.values()) if (near(POWERUP_POINTS[c.spot].x, POWERUP_POINTS[c.spot].z, CRATES.spacing)) clear = false;
+      this.bots?.forEachActive((b) => { if (near(b.x, b.z, CRATES.zombieClearance)) clear = false; });
+      if (!clear) continue;
+      good.push(i);
+      if (nearest >= CRATES.idealMin && nearest <= CRATES.idealMax) ideal.push(i);
+    }
+    const list = ideal.length ? ideal : good;
+    return list.length ? list[Math.floor(Math.random() * list.length)] : null;
+  }
+
+  /**
+   * `crate:open`: `rec` starts to open a crate they stand by. It takes CRATES.openMs on the world's clock (a pause holds it), during which
+   * the player can move, fight and be hurt as usual; leaving its reach or going down stops it. The first to start has it; nobody else can
+   * open it meanwhile. What is inside is decided here, when it is open: the page has no say in it.
+   */
+  openCrate(rec: PlayerRecord, payload: unknown): CrateReply {
+    if (!this.live(rec)) return { ok: false, code: 'not-in-game' };
+    if (!this.sv) return { ok: false, code: 'not-survival' };
+    if (!this.takeToken(rec, this.now())) return { ok: false, code: 'bad-request' };
+    const id = parseCrateOpen(payload);
+    if (id === null) return { ok: false, code: 'bad-request' };
+    if (this.pausedAt) return { ok: false, code: 'paused' };
+    if (rec.respawnAt > 0 || rec.hp <= 0) return { ok: false, code: 'down' };
+    const c = this.crates.get(id);
+    if (!c || !this.play) return { ok: false, code: 'gone' };
+    if (rec.info.seq < 0 || !nearCrate(rec.info, POWERUP_POINTS[c.spot], true)) return { ok: false, code: 'too-far' };
+    if (c.opener === rec) return { ok: true }; // asked again: it goes on as it was
+    if (c.opener || rec.crate) return { ok: false, code: 'busy' };
+    c.opener = rec;
+    c.since = this.now();
+    c.timer = this.later(CRATES.openMs, () => this.crateOpened(c));
+    rec.crate = c;
+    this.emit('crate:opening', [c.id, rec.info.id]);
+    return { ok: true };
+  }
+
+  /** The player moved: too far from the crate they were opening, it is closed again. */
+  private checkOpening(rec: PlayerRecord): void {
+    if (rec.crate && !nearCrate(rec.info, POWERUP_POINTS[rec.crate.spot], true)) this.stopOpening(rec);
+  }
+
+  private stopOpening(rec: PlayerRecord): void {
+    const c = rec.crate;
+    if (!c) return;
+    rec.crate = null;
+    this.cancel(c.timer);
+    c.timer = null;
+    c.opener = null;
+    if (!this.disposed && this.crates.has(c.id)) this.emit('crate:opening', [c.id, 0]);
+  }
+
+  /** The time is up: the crate is used up, once and for all, and its opener has the reward. */
+  private crateOpened(c: Crate): void {
+    const rec = c.opener;
+    c.timer = null;
+    if (!rec || !this.crates.has(c.id)) return;
+    if (!this.live(rec) || rec.respawnAt > 0 || !this.play || !nearCrate(rec.info, POWERUP_POINTS[c.spot], true)) return this.stopOpening(rec);
+    this.crates.delete(c.id);
+    c.opener = null;
+    rec.crate = null;
+    rec.tally.powerups++;
+    const msg = this.reward(rec, c.id);
+    this.emit('crate:opened', msg);
+    this.log(`${rec.info.name} opened mystery crate #${c.id}: ${CRATE_REWARD_DEFS[msg[2]].name}${msg[4] ? ` (${msg[4]} ${msg[5]})` : ''}`);
+    this.nextCrate(this.sv!.crates.respawnMinMs, this.sv!.crates.respawnMaxMs);
+  }
+
+  /** Rolls and gives `rec` the reward of crate `id`: never something they have already or have no use for, and never on top of itself. */
+  private reward(rec: PlayerRecord, id: number): CrateOpenedMessage {
+    const now = this.now();
+    const b = rec.build;
+    const base = (this.shotWeapon(rec) ?? PRIMARIES[rec.primary]).cooldownMs;
+    const open = availableUpgrades(b.levels, b.weapon);
+    const plan = this.sv!.crates.plan;
+    const wanted = plan?.length ? plan[this.crateRewards++ % plan.length] : undefined;
+    let kind: CrateRewardId | null = rollReward({
+      hurt: rec.hp < this.maxHp(b),
+      shielded: rec.abilityUntil[SHIELD] > now,
+      fast: rec.abilityUntil[ABILITY_INDEX.speed] > now || this.boosted(rec, 'speed'),
+      damage: this.boosted(rec, 'damage'),
+      rapid: this.boosted(rec, 'rapid'),
+      rapidHelps: upgradedCooldownMs(base, this.pace(rec, true)) < upgradedCooldownMs(base, this.pace(rec, false)),
+      upgrades: open.length,
+    }, this.crateDice, wanted);
+    // Nothing would be new (all of it active, every upgrade maxed): the boost that would end first runs its full time again.
+    kind ??= BOOST_IDS.filter((k) => this.boosted(rec, k)).sort((x, y) => rec.boostUntil[BOOST_INDEX[x]] - rec.boostUntil[BOOST_INDEX[y]])[0] ?? 'shield';
+    switch (kind) {
+      case 'health':
+        this.setHealth(rec, this.maxHp(b), 'pickup', 0);
+        return [id, rec.info.id, kind, 0];
+      case 'shield': // the power-up's own shield, on the power-up's own timer
+        rec.abilityUntil[SHIELD] = now + POWERUPS.shield.durationMs;
+        return [id, rec.info.id, kind, POWERUPS.shield.durationMs];
+      case 'upgrade': {
+        const up = open[Math.min(open.length - 1, Math.floor(this.crateDice() * open.length))];
+        return [id, rec.info.id, kind, 0, up, this.applyUpgrade(b, up, false)];
+      }
+      default:
+        rec.boostUntil[BOOST_INDEX[kind]] = now + boostMs(kind); // set, never added to
+        return [id, rec.info.id, kind, boostMs(kind)];
+    }
+  }
+
+  private boosted(rec: PlayerRecord, kind: 'damage' | 'speed' | 'rapid'): boolean {
+    return rec.boostUntil[BOOST_INDEX[kind]] > this.now();
+  }
+
+  private boostsLeft(rec: PlayerRecord): BoostTimes {
+    const now = this.now();
+    return rec.boostUntil.map((t) => Math.max(0, t - now)) as BoostTimes;
+  }
+
   /** Snowball flights in progress, for late joiners. */
   private activeFlights(now: number): ThrownMessage[] {
     return [...this.flights.values()].map((f) => thrownMessage(f, now));
   }
 
   /** Test and log aid: what this world holds right now. */
-  describe(): { players: number; powerups: number; health: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null; bots: number; paused: boolean } {
+  describe(): { players: number; powerups: number; health: number; flights: number; snowmenDown: number; play: boolean; timers: number; teams: Record<TeamId, number> | null; bots: number; paused: boolean; crates: number } {
     let stomps = 0;
     for (const p of this.players.values()) if (p.stompTimer) stomps++;
     return {
       players: this.players.size, powerups: this.countOf(false), health: this.countOf(true), flights: this.flights.size, snowmenDown: this.activeSnowmen(this.now()).length,
       play: this.play, timers: this.timers.size + (this.flightTimer ? 1 : 0) + stomps + (this.bots?.running ? 1 : 0), teams: this.teamMode ? { ...this.teamScores } : null,
-      bots: this.bots?.active ?? 0, paused: this.paused,
+      bots: this.bots?.active ?? 0, paused: this.paused, crates: this.crates.size,
     };
   }
 }
@@ -2006,6 +2234,11 @@ const GROUND_SPOTS: readonly number[] = POWERUP_POINTS.map((p, i) => ({ p, i }))
 function collectibleMessage(c: Collectible): CollectibleMessage {
   const s = POWERUP_POINTS[c.spot];
   return [c.id, c.kind, s.x, s.y, s.z];
+}
+
+function crateMessage(c: Crate, now: number): CrateMessage {
+  const s = POWERUP_POINTS[c.spot];
+  return [c.id, s.x, s.y, s.z, c.opener?.info.id ?? 0, c.opener ? Math.max(0, now - c.since) : 0];
 }
 
 /** Can this player touch the power-up at `s`, judging by its last reported position? */
