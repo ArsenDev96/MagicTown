@@ -15,8 +15,9 @@ import {
   type WebGLRenderer,
 } from 'three';
 import type { Look, SpeciesId } from '../../shared/cosmetics.ts';
+import { DEFAULT_WEAPON, WEAPONS, type WeaponId } from '../../shared/weapons.ts';
 import { PlayerCharacter } from '../character/PlayerCharacter';
-import { createPlayerState } from '../character/PlayerState';
+import { createPlayerState, NO_SWING } from '../character/PlayerState';
 
 /** Front three-quarter view the preview starts at (and returns to on "reset rotation"). */
 const HOME_YAW = 0.42;
@@ -50,6 +51,7 @@ export class CharacterPreview {
   private camera: PerspectiveCamera | null = null;
   private character: PlayerCharacter | null = null;
   private readonly state = createPlayerState('preview', 0, 0, 0, HOME_YAW);
+  private readonly homePrimary = this.state.primary;
   private owned: { dispose(): void }[] = [];
   private backdrop: ShaderMaterial | null = null;
   private bgScene: Scene | null = null;
@@ -178,6 +180,14 @@ export class CharacterPreview {
   setLook(look: Look): void {
     this.character?.setAppearance(look);
     this.setTheme(look.species);
+  }
+
+  /** What the character holds: a Survival weapon (Phase 3.21.8), or null for the usual pose. */
+  setWeapon(weapon: WeaponId | null): void {
+    this.state.primary = weapon ?? this.homePrimary;
+    this.equipment = weapon !== null;
+    // A gun is shown held up, not hanging at the side: a shot's pose, held still after its kick.
+    this.state.swingTime = weapon && weapon !== DEFAULT_WEAPON ? WEAPONS[weapon].impactMs / 1000 + 0.22 : NO_SWING;
   }
 
   /** Backdrop colours for the species. */

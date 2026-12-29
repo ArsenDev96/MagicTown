@@ -1820,3 +1820,12 @@ Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base
 - **Fix:** late-join zombie health. BotWire gains a 9th entry (health left in percent, 1–99) on hurt zombies in the full lists only; the page seeds the target bar from it (src/main.ts onBots). Unhurt zombies and every normal update are unchanged (7 or 8 entries).
 - **Tests:** release-smoke now covers health-based Free-for-All under production rules (hit 75/100, Full Health pickup, four hits to a knockout, respawn at 100/100) and the late-join zombie health. Outdated expectations fixed: endless.mjs and zombie-types.mjs (wave 5 is a King wave), minimap.mjs (one tag no longer knocks out). No game defects were found in the Survival regressions.
 - **Version** 0.4.2 (package.json, package-lock.json). Not deployed, not merged into main.
+
+## 19p. Phase 3.21.8 (selectable Survival weapons, branch feature/aliens-vs-zombies, from f553713)
+
+- **Three weapons, Survival only**, chosen per player in the room's lobby: Energy Pulse (default, unchanged), Plasma Blaster (40, 18 m, 0.9 s, one target, no knockback), Arc Blaster (30/20/10, 10 m then 4 m jumps, 1.4 s, three different zombies). All numbers in shared/weapons.ts; rules, protocol and limitations in docs/WEAPONS.md.
+- **Protocol:** `room:weapon` (client, ack), `weapon:shot` (server), `player:swing` may be [count, reach, yaw], `PlayerInfo.weapon` and `RoomMemberView.weapon` in Survival, optional `weapon` in the handshake. Older pages play the Energy Pulse.
+- **Server:** choice validated and kept by the room (reconnect, revival, rematch), refused during a match; pace over several shots; walls checked with the page's measured reach and the server's own grid; upgrades from each weapon's base with its own caps.
+- **Page:** src/character/SurvivalWeapons.ts, src/fx/WeaponFx.ts, sounds plasma and arc, a reticle shape per weapon, the selector in Lobby.ts (nothing added to the HUD).
+- **Tests:** tools/tests/weapons.mjs, tools/tests/weapons-ui.mjs, tools/performance/weapons.mjs. tools/tests/survival.mjs still expects a normal wave 5 (outdated since the King moved there in v0.4.1): it fails the same way on f553713.
+- **Not deployed, not merged into main.**

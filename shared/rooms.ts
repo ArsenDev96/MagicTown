@@ -18,6 +18,7 @@
 import type { LookWire } from './cosmetics.ts';
 import { DEFAULT_MODE, isModeId, MODES, type ModeDefinition, type ModeId, type TeamId } from './modes.ts';
 import { isRoundDuration, ROUND_DURATIONS, roundLabel, type RoundView } from './rounds.ts';
+import type { WeaponId } from './weapons.ts';
 
 // --- Room codes ---------------------------------------------------------------------------
 
@@ -144,6 +145,8 @@ export interface RoomMemberView {
    * are already their saved look of that species). null in Free-for-All; always 'aliens' in Survival.
    */
   team: TeamId | null;
+  /** Survival rooms (Phase 3.21.8): the weapon this player chose (missing in the other modes and from older servers). */
+  weapon?: WeaponId;
 }
 
 /** What a player asks for in the team selection (Phase 3.16): a team, or the smaller one. */
@@ -197,6 +200,7 @@ export type RoomErrorCode =
   | 'not-ready'
   | 'empty-team'
   | 'no-teams'
+  | 'no-weapons'
   | 'solo-disabled'
   | 'solo-only-alone'
   | 'too-many-rooms'
@@ -245,6 +249,8 @@ export function roomErrorMessage(code: RoomErrorCode, detail?: string | number):
       return 'Both teams need at least one player.';
     case 'no-teams':
       return 'This mode has no teams.';
+    case 'no-weapons':
+      return 'Weapons can only be chosen in Survival.';
     case 'solo-disabled':
       return 'Solo starts are a development option and are off on this server.';
     case 'solo-only-alone':

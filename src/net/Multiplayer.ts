@@ -6,6 +6,7 @@ import type { BotsMessage } from '../../shared/bots.ts';
 import { COMBAT, maxHealthFor } from '../../shared/combat.ts';
 import { SURVIVAL, type HealthMessage, type PausedMessage, type SurvivalState, type ZombieHitMessage } from '../../shared/survival.ts';
 import { NO_MODS, upgradeMods, upgradedMaxHealth, type PickReply, type UpgradeId, type UpgradeMods, type UpgradeState } from '../../shared/upgrades.ts';
+import { DEFAULT_WEAPON, isWeaponId, type ShotMessage, type WeaponId } from '../../shared/weapons.ts';
 import { ABILITY_KINDS, POWERUPS, type AbilityKind, type CollectibleKind } from '../../shared/powerups.ts';
 import { DEFAULT_LOOK, lookToWire, parseLook, sameLook, sanitizeLook, type CosmeticId, type Look } from '../../shared/cosmetics.ts';
 import {
@@ -103,6 +104,8 @@ export interface MultiplayerHooks {
   onHealth?(msg: HealthMessage, mine: boolean): void;
   /** Survival (Phase 3.19.3): a player's attack hit a zombie (the attacker's score line is already updated). */
   onZombieHit?(msg: ZombieHitMessage): void;
+  /** Survival (Phase 3.21.8): what a Plasma or Arc Blaster shot did (`mine`: ours), for the effects. */
+  onShot?(msg: ShotMessage, mine: boolean): void;
   /**
    * Survival upgrades (Phase 3.19.6): our levels and cards as the server last said (null: none, the game ended). `prev` is the
    * one it replaces; `init`: it came with world:init. `upgrades` and `mods` are already updated.
@@ -235,6 +238,8 @@ export class Multiplayer {
   readonly radar = new Map<PlayerId, { x: number; z: number; at: number }>();
   /** Our saved look of each species (Phase 3.16), sent in the handshake: a team mode uses the team's one. */
   private savedLooks: [Look, Look] | null = null;
+  /** The Survival weapon last chosen on this page (Phase 3.21.8), sent in the handshake: the next Survival room starts with it. */
+  savedWeapon: WeaponId = DEFAULT_WEAPON;
   /** The latest snowball hit, so the knockout that follows it can say "with a snowball". */
   lastSnowHit = { victim: -1, at: 0 };
 
@@ -398,6 +403,11 @@ export class Multiplayer {
         this.rosterVersion++;
       }
       this.hooks.onZombieHit?.(m);
+    });
+    gated('weapon:shot', (m) => {
+      this.stats.received++;
+      if (!Array.isArray(m) || m.length < 5 || !m.slice(0, 4).every((v) => typeof v === 'number' && Number.isFinite(v)) || !Array.isArray(m[4])) return;
+      this.hooks.onShot?.(m, m[0] === this.you?.id);
     });
     gated('player:joined', (p) => {
       this.stats.received++;
@@ -737,6 +747,7 @@ export class Multiplayer {
     // Back in a running game after a dropped connection: continue where we stand.
     if (this.joined) auth.resume = [round(p.x, 100), round(p.y, 100), round(p.z, 100), round(this.state.yaw, 1000)];
     if (this.quick !== null) auth.quick = this.quick;
+    if (this.savedWeapon !== DEFAULT_WEAPON) auth.weapon = this.savedWeapon;
     if (this.savedLooks) auth.looks = [lookToWire(this.savedLooks[0]), lookToWire(this.savedLooks[1])];
     return auth;
   }
@@ -784,7 +795,9 @@ export class Multiplayer {
    * species we play (our own look): in every mode, offline too (the special needs the server).
    */
   get kit(): { primary: PrimaryId; special: SpecialId } {
-    return kitFor(this.team, this.look.species);
+    const kit = kitFor(this.team, this.look.species);
+    const weapon = this.you?.weapon; // Survival (Phase 3.21.8): the weapon the server says we play this match with
+    return isWeaponId(weapon) ? { primary: weapon, special: kit.special } : kit;
   }
 
   /**
@@ -923,11 +936,13 @@ export class Multiplayer {
    * Tells the others that the local player started a swing (called right when it starts, so it
    * isn't delayed by the next frame). Offline swings are simply not sent: there is nobody to see them.
    */
-  sendSwing(reach?: number): void {
+  sendSwing(reach?: number, yaw?: number): void {
     this.game.protectUntil = 0; // swinging ends your spawn protection (the server does the same)
     if (!this.joined || !this.socket.connected) return;
     // With the Flame Blaster: also how far the flame gets before a wall (the server can't see walls).
-    this.socket.emit('player:swing', reach === undefined ? this.state.swings : [this.state.swings, Math.round(reach * 100) / 100]);
+    // Survival's Plasma and Arc Blasters (Phase 3.21.8) also say exactly where they aim.
+    const r = Math.round((reach ?? 0) * 100) / 100;
+    this.socket.emit('player:swing', reach === undefined ? this.state.swings : yaw === undefined ? [this.state.swings, r] : [this.state.swings, r, Math.round(wrapAngle(yaw) * 10_000) / 10_000]);
     this.stats.sent++;
   }
 

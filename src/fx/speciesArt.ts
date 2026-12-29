@@ -42,6 +42,12 @@ export const FX_COLORS = {
   rage: new Color('#ff4a2e'),
   rageEdge: new Color('#ffb43a'),
   gold: new Color('#ffd65a'),
+  /** Survival's Plasma Blaster (deep blue) and Arc Blaster (electric lilac and yellow) (Phase 3.21.8). */
+  plasma: new Color('#3f8cff'),
+  plasmaEdge: new Color('#a8e2ff'),
+  arc: new Color('#6f45ff'),
+  arcCore: new Color('#f3edff'),
+  arcEdge: new Color('#fff2a0'),
 } as const;
 
 let orbParts: { core: SphereGeometry; halo: SphereGeometry; coreMat: MeshBasicMaterial; haloMat: MeshBasicMaterial } | null = null;

@@ -75,8 +75,8 @@ export class SpeciesFx {
   private time = 0;
   /** The reach (m) the last Energy Pulse was drawn to (tests). */
   lastPulseReach = 0;
-  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall' | 'shove', number> = {
-    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0, shove: 0,
+  readonly played: Record<'pulse' | 'swipe' | 'teleportOut' | 'teleportIn' | 'stomp' | 'convert' | 'frost' | 'bossRise' | 'bossSlam' | 'bossSummon' | 'bossRage' | 'bossFall' | 'shove' | 'muzzle' | 'plasmaHit' | 'arcHit', number> = {
+    pulse: 0, swipe: 0, teleportOut: 0, teleportIn: 0, stomp: 0, convert: 0, frost: 0, bossRise: 0, bossSlam: 0, bossSummon: 0, bossRage: 0, bossFall: 0, shove: 0, muzzle: 0, plasmaHit: 0, arcHit: 0,
   };
 
   constructor(private readonly scene: Object3D) {
@@ -208,6 +208,42 @@ export class SpeciesFx {
     for (let i = 0; i < 7; i++) {
       const back = 0.6 + Math.random() * 1.2;
       this.particle(x - dx * 0.2 + (Math.random() - 0.5) * 0.4, y + 0.15 + Math.random() * 0.5, z - dz * 0.2 + (Math.random() - 0.5) * 0.4, -dx * back, 0.4 + Math.random() * 0.6, -dz * back, 0.25 + Math.random() * 0.15, i % 2 ? FX_COLORS.pulse : FX_COLORS.pulseEdge, 0.2);
+    }
+  }
+
+  // --- Survival's Plasma and Arc Blasters (Phase 3.21.8; the bolts and the lightning themselves: WeaponFx) ---
+
+  /** A shot leaves the muzzle at (x, y, z) towards (dx, dz): a small ring and a few sparks. */
+  muzzle(x: number, y: number, z: number, dx: number, dz: number, color: Color, edge: Color): void {
+    this.played.muzzle++;
+    this.ring('pulse', x - dx * 0.35, y, z - dz * 0.35, Math.atan2(dx, dz), 0.05, 0.28, 0.16, edge, 0.95, 0.2);
+    for (let i = 0; i < 6; i++) this.particle(x, y, z, dx * (2 + Math.random() * 2) + (Math.random() - 0.5) * 1.6, (Math.random() - 0.4) * 1.6, dz * (2 + Math.random() * 2) + (Math.random() - 0.5) * 1.6, 0.18 + Math.random() * 0.12, i % 2 ? color : edge, 0);
+  }
+
+  /** One spark left behind by a bolt. */
+  trail(x: number, y: number, z: number, color: Color): void {
+    this.particle(x, y, z, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, 0.22 + Math.random() * 0.12, color, 0);
+  }
+
+  /** A plasma bolt hits a zombie or a wall: a blue splash. */
+  plasmaHit(x: number, y: number, z: number): void {
+    this.played.plasmaHit++;
+    this.ring('column', x, y - 0.3, z, 0, 0.08, 0.62, 0.26, FX_COLORS.plasma, 1, 0);
+    this.ring('column', x, y - 0.15, z, 0, 0.05, 0.36, 0.2, FX_COLORS.plasmaEdge, 1, 0);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, speed = 1.6 + Math.random() * 2.2;
+      this.particle(x, y, z, Math.cos(a) * speed, (Math.random() - 0.2) * 2.6, Math.sin(a) * speed, 0.28 + Math.random() * 0.2, i % 3 === 0 ? WHITE : i % 3 === 1 ? FX_COLORS.plasma : FX_COLORS.plasmaEdge, 0.5);
+    }
+  }
+
+  /** Lightning strikes a zombie: a quick crackle round its body (`power` 1: the first and strongest). */
+  arcHit(x: number, y: number, z: number, power: number): void {
+    this.played.arcHit++;
+    this.ring('ground', x, y - 0.6, z, 0, 0.15, 0.4 + 0.5 * power, 0.24, FX_COLORS.arc, 0.9, 0);
+    const n = Math.round(6 + 8 * power);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.2 + Math.random() * 0.25;
+      this.particle(x + Math.cos(a) * r, y + (Math.random() - 0.5) * 0.9, z + Math.sin(a) * r, Math.cos(a) * 1.4, (Math.random() - 0.3) * 2.2, Math.sin(a) * 1.4, 0.2 + Math.random() * 0.22, i % 2 ? FX_COLORS.arc : FX_COLORS.arcEdge, 0);
     }
   }
 

@@ -61,6 +61,7 @@ import { rankByScore, teamWinner, UNLIMITED, type RoundView, type TeamResult } f
 import { computeAwards, EMPTY_STATS, type AwardId, type PlayerStats } from '../shared/awards.ts';
 import type { PauseReply, SurvivalResult } from '../shared/survival.ts';
 import type { UpgradePick } from '../shared/upgrades.ts';
+import { isWeaponId, WEAPONS, type WeaponId } from '../shared/weapons.ts';
 import { Round, type RoundTiming } from './round.ts';
 import { GameWorld, type GameServer, type GameSocket, type PlayerRecord, type WorldConfig } from './world.ts';
 
@@ -74,6 +75,8 @@ export interface Conn {
   look: LookWire | null;
   /** The page's saved look of each species (Phase 3.16; from the handshake and every change). */
   looks: Partial<Record<SpeciesId, LookWire>>;
+  /** The Survival weapon this page last chose (Phase 3.21.8; from the handshake, then every accepted change): what it joins a room with. */
+  weapon: WeaponId;
   /** Position to continue from if this page reconnects into a running game. */
   resume: [number, number, number, number] | null;
   member: Member | null;
@@ -99,6 +102,8 @@ export interface Member {
   looks: Partial<Record<SpeciesId, LookWire>>;
   /** Team modes (Phase 3.16): the member's team; null in Free-for-All. */
   team: TeamId | null;
+  /** The Survival weapon chosen (Phase 3.21.8): kept through reconnects, rematches and mode changes; used only in Survival. */
+  weapon: WeaponId;
   ready: boolean;
   /** In the room's world (the game is running and this page is in it). */
   player: PlayerRecord | null;
@@ -278,6 +283,25 @@ export class Lobby {
     if (team === m.team) return;
     m.team = team;
     this.log(room, `${m.name} joined the ${team}${raw === 'auto' ? ' (auto)' : ''}`);
+    this.broadcast(room);
+  }
+
+  /**
+   * Weapon selection (Phase 3.21.8), in a Survival room: before a match (the waiting lobby) or between two (the results, for Play Again);
+   * never while one is starting or being played. Ready states are kept. The running world reads the choice only when a player enters it.
+   */
+  weapon(conn: Conn, raw: unknown, ack: unknown): void {
+    if (this.precheck(conn, ack, true)) return;
+    const m = conn.member!;
+    const room = m.room;
+    if (!this.survivalMode(room)) return this.reply(conn, ack, error('no-weapons'));
+    if (room.phase !== 'waiting' && room.round?.state !== 'results') return this.reply(conn, ack, error('wrong-phase'));
+    if (!isWeaponId(raw)) return this.reply(conn, ack, error('bad-settings'));
+    this.reply(conn, ack, { ok: true });
+    conn.weapon = raw;
+    if (raw === m.weapon) return;
+    m.weapon = raw;
+    this.log(room, `${m.name} chose the ${WEAPONS[raw].name}`);
     this.broadcast(room);
   }
 
@@ -494,6 +518,7 @@ export class Lobby {
     if (conn.look) m.look = conn.look;
     else conn.look = m.look;
     Object.assign(m.looks, conn.looks);
+    conn.weapon = m.weapon; // the room's record wins: a reconnect never changes the weapon of a running match
     clearTimeout(room.emptyTimer);
     room.emptyTimer = undefined;
     this.log(room, `${m.name} reconnected`);
@@ -603,6 +628,7 @@ export class Lobby {
       looks: { ...conn.looks },
       // Team modes: the smaller team (the suggestion; the player can change it in the lobby).
       team: this.teamMode(room) ? smallerTeam(this.teamSizes(room, false, null)) : this.survivalMode(room) ? 'aliens' : null,
+      weapon: conn.weapon,
       ready: false, player: null, expiry: undefined,
     };
     room.members.push(m);
@@ -689,7 +715,7 @@ export class Lobby {
   private enterWorld(m: Member): void {
     const world = m.room.world;
     if (!world || !m.conn || m.player) return;
-    m.player = world.add({ id: m.id, name: m.name, session: m.session, look: this.lookOf(m), socket: m.conn.socket, resume: m.conn.resume, team: m.team });
+    m.player = world.add({ id: m.id, name: m.name, session: m.session, look: this.lookOf(m), socket: m.conn.socket, resume: m.conn.resume, team: m.team, weapon: m.weapon });
     m.conn.resume = null; // only for the first entry after a reconnect
     m.room.round?.expect(m); // joined while the round is loading: the countdown waits for this page too
   }
@@ -876,7 +902,7 @@ export class Lobby {
       members: room.members.map((x) => {
         const wire = this.lookOf(x);
         const look = sanitizeLook(wire);
-        return { id: x.id, name: x.name, species: look.species, body: look.body, look: wire, ready: x.ready, host: x === room.host, connected: !!x.conn, team: x.team };
+        return { id: x.id, name: x.name, species: look.species, body: look.body, look: wire, ready: x.ready, host: x === room.host, connected: !!x.conn, team: x.team, ...(this.survivalMode(room) ? { weapon: x.weapon } : {}) };
       }),
     };
   }

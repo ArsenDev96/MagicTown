@@ -53,7 +53,7 @@ export const UPGRADES = {
     minServerIntervalMs: 160,
     /** Most damage multiplier. */
     maxDamageFactor: 2,
-    /** Most primary reach multiplier, and the longest reach in metres whatever the base (the alien pulse is 7.8 m). */
+    /** Most primary reach multiplier, and the Energy Pulse's longest reach in metres (from 7.8; the other weapons': WeaponDef.maxRange). */
     maxRangeFactor: 1.3,
     maxRange: 10.5,
     /** Most movement multiplier from upgrades (the speed power-up still multiplies on top, as for everyone). */
@@ -97,7 +97,7 @@ export const UPGRADE_DEFS: Readonly<Record<UpgradeId, UpgradeDef>> = {
     total: (l) => `+${pct(U.powerSurge.damagePerLevel * l)} damage`,
   },
   'long-reach': {
-    id: 'long-reach', name: 'Long Reach', maxLevel: U.longReach.maxLevel, blurb: `+${pct(U.longReach.rangePerLevel)} pulse range`,
+    id: 'long-reach', name: 'Long Reach', maxLevel: U.longReach.maxLevel, blurb: `+${pct(U.longReach.rangePerLevel)} attack range`,
     total: (l) => `+${pct(U.longReach.rangePerLevel * l)} range`,
   },
   'fast-feet': {
@@ -204,10 +204,13 @@ export function upgradedDamage(base: number, m: UpgradeMods): number {
   return Math.max(0, Math.round(base * m.damageFactor));
 }
 
-/** The primary's reach (m), from the reach the mode and species give it (primaryRange in shared/abilities.ts). */
-export function upgradedRange(range: number, m: UpgradeMods): number {
+/**
+ * The primary's reach (m), from the reach the mode and species give it (primaryRange in shared/abilities.ts). `cap`: the longest reach
+ * the weapon may get (Phase 3.21.8: WeaponDef.maxRange in shared/weapons.ts; the Energy Pulse's unless given).
+ */
+export function upgradedRange(range: number, m: UpgradeMods, cap: number = U.limits.maxRange): number {
   if (m.rangeFactor <= 1) return range;
-  return Math.max(range, Math.min(U.limits.maxRange, range * m.rangeFactor));
+  return Math.max(range, Math.min(cap, range * m.rangeFactor));
 }
 
 /** What a hit of `base` damage takes after Resistance (at least 1 HP, unless `base` is 0). */

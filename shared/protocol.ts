@@ -30,6 +30,7 @@
  *                    player:health  HealthMessage      a player's health changed (Survival, Phase 3.19.3; every mode since Phase 3.21.7; to everyone)
  *                    player:knock   KnockMessage       an Energy Pulse pushes a player back (Phase 3.21.7, to everyone; the victim's page moves them)
  *                    zombie:hit     ZombieHitMessage   a player's attack hit a zombie (Survival, Phase 3.19.3, to everyone)
+ *                    weapon:shot    ShotMessage        what a Plasma or Arc Blaster shot did (Survival, Phase 3.21.8, to everyone)
  *                    upgrade:state  UpgradeState       your upgrade levels and cards (Survival, Phase 3.19.6, to you only)
  *   client → server  player:move    MoveMessage        your movement, ~15 Hz while moving
  *                    player:swing   SwingPayload       you swung your axe (your swing counter) or puffed the Flame Blaster
@@ -51,6 +52,7 @@
  *                    round:rematch  ack                host, from the results: Play Again (a new round, same room)
  *                    room:team      TeamChoice, ack    your team in a team mode's lobby: aliens, zombies or auto (Phase 3.16)
  *                    room:balance   ack                host: even out the teams (Phase 3.16)
+ *                    room:weapon    WeaponId, ack      your weapon for the next Survival match (Phase 3.21.8; not during a match)
  *                    ability:special SpecialPayload    you pressed Q (Phase 3.16): [counter, x, y, z] (the Teleport destination)
  *                    upgrade:pick   PickPayload, ack   you chose an upgrade card (Survival, Phase 3.19.6): [wave, upgrade id]
  *   Every room request is answered through its acknowledgement (RoomReply); a request sent without
@@ -145,6 +147,7 @@ import type { HostChange, RoomError, RoomReply, RoomSettings, RoomView, TeamChoi
 import type { BotsMessage } from './bots.ts';
 import type { HealthMessage, PausedMessage, PauseReply, SurvivalState, ZombieHitMessage } from './survival.ts';
 import type { PickReply, UpgradeState } from './upgrades.ts';
+import type { ShotMessage, WeaponId } from './weapons.ts';
 
 export type PlayerId = number;
 
@@ -160,9 +163,10 @@ export type MovedMessage = [id: PlayerId, seq: number, x: number, y: number, z: 
 
 /**
  * Client → server swing: the swing counter, or with the Flame Blaster [counter, reach]: metres
- * from the player's centre to the first wall along the flame (at most the flame's range).
+ * from the player's centre to the first wall along the flame (at most the flame's range). Survival's Plasma and Arc Blasters (Phase
+ * 3.21.8) add the exact aim: [counter, reach, yaw].
  */
-export type SwingPayload = number | [swing: number, reach: number];
+export type SwingPayload = number | [swing: number, reach: number] | [swing: number, reach: number, yaw: number];
 
 /** Server → other clients: [sender's server-assigned id, sender's swing counter]. */
 export type SwungMessage = [id: PlayerId, swing: number];
@@ -218,6 +222,8 @@ export interface PlayerInfo {
   snow?: number;
   /** Team modes (Phase 3.16): the player's team; null or missing in Free-for-All. */
   team?: TeamId | null;
+  /** Survival (Phase 3.21.8): the weapon they play this match with (missing elsewhere and from older servers: the Energy Pulse). */
+  weapon?: WeaponId;
   /** ms until the player's special ability is ready (0 = ready); in every mode since Phase 3.16.5 (team modes only before). */
   special?: number;
   /** Health left (shared/combat.ts, shared/survival.ts): every mode since Phase 3.21.7 (Survival only before); missing from older servers. */
@@ -320,6 +326,8 @@ export interface HandshakeAuth {
    * player's `look` if it is of that species, otherwise the species' default.
    */
   looks?: [alien: LookWire, zombie: LookWire];
+  /** The weapon last chosen on this page (Phase 3.21.8), for the next Survival room it joins. Missing or unknown: the Energy Pulse. */
+  weapon?: string;
   /**
    * Development and tests only (Phase 3.14): go straight into the running Free-for-All game of room
    * `quick` (created if needed; '' = room TESTS), skipping the lobby. Ignored unless the server runs
@@ -360,6 +368,7 @@ export interface ServerToClientEvents {
   'player:health': (msg: HealthMessage) => void;
   'player:knock': (msg: KnockMessage) => void;
   'zombie:hit': (msg: ZombieHitMessage) => void;
+  'weapon:shot': (msg: ShotMessage) => void;
   /** Solo Survival pause (Phase 3.20.1): to the paused player's page only. */
   'world:paused': (msg: PausedMessage) => void;
   /** Survival between-wave upgrades (Phase 3.19.6): to the player's own page only. */
@@ -385,6 +394,7 @@ export interface ClientToServerEvents {
   'round:end': (ack: RoomAck) => void;
   'round:rematch': (ack: RoomAck) => void;
   'room:team': (choice: TeamChoice, ack: RoomAck) => void;
+  'room:weapon': (weapon: WeaponId, ack: RoomAck) => void;
   'room:balance': (ack: RoomAck) => void;
   'ability:special': (msg: SpecialPayload) => void;
   /** Solo Survival pause (Phase 3.20.1): true pauses, false resumes; the server decides whether the room qualifies. */
@@ -470,14 +480,16 @@ export function parseMove(payload: unknown): MoveMessage | null {
 const swingCounter = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0x7fffffff;
 
 /**
- * Validates a `player:swing` payload: [swing counter, wall reach in m, or -1 if not sent], or null.
+ * Validates a `player:swing` payload: [swing counter, wall reach in m, or -1 if not sent, aim or null if not sent], or null.
  * The reach is only clamped to be non-negative; the server caps it at the flame's range.
  */
-export function parseSwing(payload: unknown): [swing: number, reach: number] | null {
-  if (swingCounter(payload)) return [payload, -1];
-  if (!Array.isArray(payload) || payload.length !== 2) return null;
-  const [swing, reach] = payload as unknown[];
-  return swingCounter(swing) && finite(reach) ? [swing, Math.max(0, reach)] : null;
+export function parseSwing(payload: unknown): [swing: number, reach: number, yaw: number | null] | null {
+  if (swingCounter(payload)) return [payload, -1, null];
+  if (!Array.isArray(payload) || (payload.length !== 2 && payload.length !== 3)) return null;
+  const [swing, reach, yaw = null] = payload as unknown[];
+  if (!swingCounter(swing) || !finite(reach)) return null;
+  if (yaw !== null && (!finite(yaw) || Math.abs(yaw) > 1000)) return null;
+  return [swing, Math.max(0, reach), yaw === null ? null : wrapAngle(yaw)];
 }
 
 /** Validates the optional resume position from the handshake. */

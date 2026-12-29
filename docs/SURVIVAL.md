@@ -176,6 +176,12 @@ running"). A pause ends when the player resumes, leaves or drops, or the round e
 How: the world (`server/world.ts`) and the bots (`server/bots.ts`) keep every deadline on their own clock, which stands still while
 paused; the director (`server/survival.ts`) keeps the intermission's time left; pickup respawns are timers the pause holds.
 
+## Weapons (Phase 3.21.8)
+
+Each player picks a weapon in the room's lobby: the Energy Pulse (default: 25 damage, 7.8 m, pushes back), the Plasma Blaster (40, 18 m, one target) or
+the Arc Blaster (30/20/10, 10 m, jumps between up to three zombies). It can be changed between matches, never during one. Numbers, rules, upgrades and
+limitations: [WEAPONS.md](WEAPONS.md).
+
 ## Between-wave upgrades (Phase 3.19.6)
 
 After every wave but the last, each player is offered **three random upgrade cards** and picks one (click, tap or keys 1–3).
@@ -189,9 +195,9 @@ clicked and recaptures it after the pick.
 | Upgrade | Per level | Max level | Cap (`UPGRADES.limits`) |
 |---|---|---|---|
 | Vitality | +25 max HP (raises current HP by the same) | 3 | +100 |
-| Quick Pulse | −15% attack cooldown | 3 | ≥ 50% of base, ≥ 300 ms; server interval ≥ 160 ms |
+| Quick Pulse | −15% attack cooldown (the weapon's own) | 3 | ≥ 50% of base, ≥ 300 ms; server interval ≥ 160 ms |
 | Power Surge | +20% attack damage | 3 | ×2 |
-| Long Reach | +15% primary attack range | 2 | ×1.3, ≤ 10.5 m |
+| Long Reach | +15% primary attack range | 2 | ×1.3, ≤ 10.5 m (Plasma 23.4 m, Arc 13 m) |
 | Fast Feet | +10% movement speed | 3 | ×1.3 |
 | Resistance | −15% zombie damage taken | 3 | ≤ 60%, at least 1 damage |
 | Regeneration | +1 HP per second | 2 | ≤ 3 HP/s |
@@ -265,6 +271,7 @@ src/ui/BossHud.ts       the boss bar: name, health, rage mark, ability chips
 src/fx/BossFx.ts        the slam's warning ring, his aura and rage glow, his rise and the slam's leap (bursts: src/fx/SpeciesFx.ts)
 src/ui/survivalRecords.ts  personal bests on the device (localStorage)
 src/ui/RoundUi.ts       results (Survival: tiles, upgrades taken, bests)
+shared/weapons.ts       the three weapons: numbers, attack areas, the lightning's chain (Phase 3.21.8)
 shared/upgrades.ts      between-wave upgrades: definitions, caps, offers, modifiers
 src/ui/UpgradePicker.ts the three-card picker and the auto-pick note
 src/character/zombieTypes.ts  each zombie type's look, size and gait (jackets: src/character/cosmetics/jackets.ts)

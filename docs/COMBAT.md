@@ -12,6 +12,8 @@ decides every hit, every number lives in [shared/combat.ts](../shared/combat.ts)
 | Free-for-All, either species | 100 | 25 | the species' own reach | none |
 | Survival player | 100 (and its upgrades) | 25 | the Energy Pulse | Runner 1.0 m, Normal 0.8 m, Tank 0.3 m, the Zombie King immune |
 
+Survival players can also choose a Plasma Blaster or an Arc Blaster (Phase 3.21.8): [WEAPONS.md](WEAPONS.md).
+
 Movement speeds and cooldowns are unchanged. The other ways to tag take a share of the health, never all of it:
 
 | Source | Damage |

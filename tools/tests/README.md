@@ -973,6 +973,24 @@ and a drag that starts on each piece of the HUD (it must still turn the camera).
 clear of the notch, no page scroll or zoom, no information piece over a touch control, and nothing but the minimap (which forwards a drag
 to the camera) catching a finger in the gesture area. Screenshots with `--shots`: look at them.
 
+## Phase 3.21.8: selectable Survival weapons
+
+```
+# rules and server (starts its own servers on the port and the next one); the sections can share the work on different ports
+node --disable-warning=ExperimentalWarning tools/tests/weapons.mjs 3114 [--only=5,6]
+# real Chrome: server command in the file header (port 3385), after npm run build; the parts can run at the same time
+node --disable-warning=ExperimentalWarning tools/tests/weapons-ui.mjs http://localhost:3385/ --parts plasma-blaster [--shots DIR]
+node --disable-warning=ExperimentalWarning tools/tests/weapons-ui.mjs http://localhost:3385/ --parts phones --only 667x320,844x340n [--all]
+# cost with 24 zombies in play, nothing else running
+node tools/performance/weapons.mjs
+```
+
+`weapons.mjs`: the numbers, areas, chain and pace; in real rooms damage, range, walls, chains, cooldowns, every upgrade and cap, the King, pause, reconnect,
+revival, rematch, what the others hear; the ordinary server's refusals and the other modes. `weapons-ui.mjs`: the lobby's selector, each weapon near, at
+its range, beyond it and behind a solid (reticle, server hit, hit marker), pace, the other player's shots, a dropped connection, the rematch with another
+weapon, the remembered choice, no selector in Free-for-All; on the eight landscape phone sizes the selector without scrolling, a real tap on the attack
+button and the HUD's share of the screen. Look at the screenshots.
+
 ## v0.4.2 release checks
 
 `release-smoke.mjs` (production server, as above) also plays a health-based Free-for-All round with two raw players (a hit takes 25, a Full Health pickup heals, four hits eliminate, the player respawns at 100/100) and checks that a returning Survival page is told how hurt a zombie is (BotWire 9th entry). `endless.mjs`, `zombie-types.mjs` and `minimap.mjs` were updated for the Zombie King on wave 5 and for health-based hits.

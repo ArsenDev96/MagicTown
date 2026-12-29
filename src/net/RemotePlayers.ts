@@ -3,6 +3,7 @@ import { wrapAngle, type MovedMessage, type PlayerId, type PlayerInfo, type Resp
 import { sanitizeLook, type Look } from '../../shared/cosmetics.ts';
 import { isTeamId, kitFor, moveSpeedFactor, type PrimaryId, type SpecialId } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
+import { isWeaponId, type WeaponId } from '../../shared/weapons.ts';
 import { TEAM_ICON, TEAM_NAME } from '../ui/teamIcons';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
 import { PlayerCharacter } from '../character/PlayerCharacter';
@@ -108,6 +109,8 @@ class RemotePlayer {
   /** Team modes (Phase 3.16): team, abilities, and the special shown (local arrival time). */
   team: TeamId | null = null;
   primary: PrimaryId = 'energy-pulse';
+  /** Survival (Phase 3.21.8): the weapon this player carries instead of the species' primary (null: every other mode). */
+  weapon: WeaponId | null = null;
   specialKind: SpecialId | null = null;
   specialAt = -NO_SWING;
 
@@ -157,6 +160,7 @@ class RemotePlayer {
       this.abilityUntil[i] = left > 0 ? now + left / 1000 : 0;
     }
     this.nameText.data = info.name;
+    this.weapon = isWeaponId(info.weapon) ? info.weapon : null;
     this.setLook(sanitizeLook(info.look));
     this.setTeam(isTeamId(info.team) ? info.team : null);
     this.specialKind = null;
@@ -179,7 +183,7 @@ class RemotePlayer {
   /** Appearance (Phase 3.8): the character's cosmetics and the label's colour dot. */
   setLook(look: Look): void {
     this.character.setAppearance(look);
-    this.primary = kitFor(this.team, look.species).primary; // the species decides the abilities (Phase 3.16.5)
+    this.primary = this.weapon ?? kitFor(this.team, look.species).primary; // the species decides the abilities (Phase 3.16.5)
     this.dot.style.background = bodySwatch(look.body);
   }
 
@@ -189,7 +193,7 @@ class RemotePlayer {
    */
   setTeam(team: TeamId | null): void {
     this.team = team;
-    this.primary = kitFor(team, this.character.species).primary;
+    this.primary = this.weapon ?? kitFor(team, this.character.species).primary;
     // Phase 3.20: a zombie in a team mode moves faster; its walk and sprint poses follow its real speeds (base x the factor).
     const k = moveSpeedFactor(team);
     this.character.walkSpeedRef = DEFAULT_TUNING.walkSpeed * k;
@@ -454,6 +458,11 @@ export class RemotePlayers {
       r.resetLabel();
     }
     return true;
+  }
+
+  /** Where the Plasma or Arc Blaster in a remote player's hand shoots from (Phase 3.21.8), written to `pos`; false when not known. */
+  muzzleOf(id: PlayerId, pos: Vector3): boolean {
+    return this.players.get(id)?.character.muzzleOrigin(pos) ?? false;
   }
 
   /** A remote player's team and primary (tests, effects). */

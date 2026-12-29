@@ -12,15 +12,21 @@
  * reticle sits at the screen centre, the camera's aim point, so a third-person camera offset never
  * makes it lie: the target test is done in world space from the player, not by where anyone is drawn.
  *
+ * `setAim` (Phase 3.21.8) shapes the ticks like the attack: set wide for a cone, close together for a straight shot, tilted for a
+ * chain of lightning.
+ *
  * Self-contained DOM, touched only when a value changes. It carries no weapon knowledge, so any
  * weapon (melee, blast, projectile, area) can drive it.
  */
 export type CrosshairState = 'ready' | 'target' | 'cooldown';
+/** The attack's kind: a cone (the usual reticle), a straight line, a chain. */
+export type CrosshairAim = 'cone' | 'line' | 'chain';
 
 export class Crosshair {
   readonly root: HTMLElement;
   private shown = false;
   private state: CrosshairState | '' = '';
+  private aim: CrosshairAim = 'cone';
   private markerTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(parent: HTMLElement) {
@@ -46,6 +52,14 @@ export class Crosshair {
       this.root.classList.remove('xh-hitting');
       clearTimeout(this.markerTimer);
     }
+  }
+
+  /** The kind of attack the reticle stands for. */
+  setAim(aim: CrosshairAim): void {
+    if (aim === this.aim) return;
+    this.aim = aim;
+    this.root.classList.toggle('xh-line', aim === 'line');
+    this.root.classList.toggle('xh-chain', aim === 'chain');
   }
 
   /** The reticle's state this frame. */

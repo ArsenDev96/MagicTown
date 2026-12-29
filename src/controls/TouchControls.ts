@@ -344,6 +344,7 @@ export class TouchControls {
     b.setAttribute('aria-label', p.label);
     b.querySelector('.tc-ico')!.innerHTML = p.kind === 'snowball' ? '<i class="snowball-icon"></i>' : p.icon;
     b.querySelector('.tc-label')!.textContent = p.label;
+    b.classList.toggle('tc-long', p.label.length > 12);
     const badge = b.querySelector<HTMLElement>('.tc-badge')!;
     badge.hidden = p.badge === null;
     badge.textContent = p.badge ?? '';

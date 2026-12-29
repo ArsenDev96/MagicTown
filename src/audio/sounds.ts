@@ -314,6 +314,28 @@ export const SOUNDS = {
       sparkle(ctx, out, 0.3, [88, 93, 96].map((m) => m + Math.floor(r() * 2)), 0.04, 0.12, r);
     },
   }),
+  // Survival's other weapons (Phase 3.21.8).
+  plasma: def({
+    duration: 0.42, variants: 3, gain: 0.4, max: 4, range: 34, priority: 3,
+    render(ctx, out, v, r) {
+      // Plasma Blaster: a tiny charge, then a clean, round "pyoo" sliding down with a glassy edge.
+      tone(ctx, out, 0, { freq: 420 + v * 25, freqTo: 1150, glide: 0.1, gain: 0.12, attack: 0.01, hold: 0.07, decay: 0.03 });
+      tone(ctx, out, 0.11, { type: 'triangle', freq: 2100 + r() * 160, freqTo: 330, glide: 0.2, gain: 0.4, attack: 0.002, hold: 0.05, decay: 0.14 });
+      tone(ctx, out, 0.11, { type: 'square', freq: 1050 + v * 40, freqTo: 180, glide: 0.16, gain: 0.09, attack: 0.002, hold: 0.03, decay: 0.09 });
+      whoosh(ctx, out, 0.1, 2600, 700, 0.18, 0.16, r);
+    },
+  }),
+  arc: def({
+    duration: 0.62, variants: 3, gain: 0.4, max: 4, range: 32, priority: 3,
+    render(ctx, out, v, r) {
+      // Arc Blaster: a buzzing build-up, a sharp snap and a crackle that dies away.
+      tone(ctx, out, 0, { type: 'sawtooth', freq: 95 + v * 8, freqTo: 210, glide: 0.14, gain: 0.14, attack: 0.02, hold: 0.1, decay: 0.05, vibrato: [47, 0.12] });
+      noise(ctx, out, 0.15, { gain: 0.42, type: 'highpass', freq: 2400, attack: 0.001, hold: 0.012, decay: 0.05, offset: r() * 1.5 });
+      tone(ctx, out, 0.15, { type: 'sawtooth', freq: 1500 + r() * 300, freqTo: 120, glide: 0.09, gain: 0.2, attack: 0.001, hold: 0.03, decay: 0.08, vibrato: [60, 0.2] });
+      grains(ctx, out, 0.17, 0.36, 26, r, { gain: 0.3, freq: 3400, spread: 0.7, decay: 0.014 });
+      tone(ctx, out, 0.17, { type: 'square', freq: 118, freqTo: 96, glide: 0.3, gain: 0.07, attack: 0.005, hold: 0.16, decay: 0.16, vibrato: [31, 0.3] });
+    },
+  }),
   swipe: def({
     duration: 0.55, variants: 3, gain: 0.44, max: 4, range: 30, priority: 3,
     render(ctx, out, v, r) {

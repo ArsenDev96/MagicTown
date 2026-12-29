@@ -23,6 +23,7 @@ import { accessoryMaterials, glowMaterial } from './cosmetics/kit';
 import { ACCESSORY_SLOTS, accessoryModel, SLOT_ANCHOR, type AccessorySlot } from './cosmetics/registry';
 import { createFlameBlaster } from './FlameBlaster';
 import type { PlayerState } from './PlayerState';
+import { createBlaster, type BlasterKind } from './SurvivalWeapons';
 import { buildAlien } from './species/alienRig';
 import { GESTURES, newGesturePose, type GestureId } from './gestures';
 import { CHARACTER_SCALE, FRAMES } from './species/anatomy';
@@ -224,12 +225,19 @@ const AIM_YAW = 0.17;
 
 /**
  * What the right hand holds: the axe, the Flame Blaster, a snowball, the alien's energy orb (Energy
- * Pulse, Phase 3.16) or nothing (the Zombie Swipe is the arm itself).
+ * Pulse, Phase 3.16), Survival's Plasma or Arc Blaster (Phase 3.21.8) or nothing (the Zombie Swipe is the arm itself).
  */
-export type HeldItem = 'blaster' | 'snowball' | 'orb' | 'none';
+export type HeldItem = 'blaster' | 'snowball' | 'orb' | BlasterKind | 'none';
 
 /** The hand item that goes with a primary ability (no equipment). */
-const PRIMARY_ITEM: Record<PrimaryId, HeldItem> = { axe: 'none', 'energy-pulse': 'orb', 'zombie-swipe': 'none' };
+const PRIMARY_ITEM: Record<PrimaryId, HeldItem> = { axe: 'none', 'energy-pulse': 'orb', 'zombie-swipe': 'none', 'plasma-blaster': 'plasma', 'arc-blaster': 'arc' };
+
+// Plasma and Arc Blaster (Phase 3.21.8): the arm comes up to aim (the Flame Blaster's pose), kicks back as the shot leaves and settles; the
+// weapon stays up for the whole animation, so shooting on the move reads clearly. Values: the arm's kick (rad), the weapon's tip (rad).
+const SHOT_AIM = 26;
+// The camera looks from right behind: the weapon is held a little out to the side, so the round body does not hide it.
+const SHOT_SPLAY = -0.62;
+const SHOT_KICK: Record<BlasterKind, { arm: number; tip: number; lean: number }> = { plasma: { arm: 0.34, tip: -0.22, lean: -0.1 }, arc: { arm: 0.2, tip: -0.12, lean: -0.05 } };
 
 // Energy Pulse (alien, Phase 3.16): both hands draw back to the chest while the orb swells, then
 // thrust forward (the pulse leaves at PRIMARIES['energy-pulse'].impactMs), hold, and come back.
@@ -356,6 +364,8 @@ export class PlayerCharacter implements CharacterView {
   private snowballMesh: Mesh | null = null;
   /** The alien's energy orb (Phase 3.16), built when first needed. */
   private readonly orbPivot = new Group();
+  /** Survival's Plasma and Arc Blasters (Phase 3.21.8), each made when first held. */
+  private readonly weapons: Record<BlasterKind, { pivot: Group; muzzle: Object3D | null }> = { plasma: { pivot: new Group(), muzzle: null }, arc: { pivot: new Group(), muzzle: null } };
   private orb: Group | null = null;
   /** Team marker ring on the ground (Phase 3.16), built when a team is first set. */
   private teamMarker: Mesh | null = null;
@@ -481,6 +491,10 @@ export class PlayerCharacter implements CharacterView {
     // Energy orb (Phase 3.16): floats just in front of the hand.
     this.orbPivot.visible = false;
     this.armR.add(this.orbPivot);
+    for (const w of Object.values(this.weapons)) {
+      w.pivot.visible = false;
+      this.armR.add(w.pivot);
+    }
 
     // Soft contact shadow, always on (cheap; grounds the character on all presets).
     const r = resources();
@@ -545,6 +559,7 @@ export class PlayerCharacter implements CharacterView {
     this.blasterPivot.position.copy(this.axePivot.position);
     this.snowballPivot.position.set(0, f.handY - 0.045, 0.03);
     this.orbPivot.position.set(0, f.handY - 0.07, 0.05);
+    for (const w of Object.values(this.weapons)) w.pivot.position.copy(this.axePivot.position);
 
     this.main = { body: this.mesh(g.body, r.skin, this.bodyPivot, true), head: null, armL: null, armR: null };
     if (g.head) this.main.head = this.mesh(g.head, r.skin, this.headPivot, true);
@@ -768,6 +783,15 @@ export class PlayerCharacter implements CharacterView {
     return true;
   }
 
+  /** Where a shot of the Plasma or Arc Blaster in hand comes out, in world space (Phase 3.21.8); false when neither is in hand. */
+  muzzleOrigin(pos: Vector3): boolean {
+    const w = this.held === 'plasma' || this.held === 'arc' ? this.weapons[this.held] : null;
+    if (!w?.muzzle || !w.pivot.visible || this.down) return false;
+    w.muzzle.updateWorldMatrix(true, false);
+    pos.setFromMatrixPosition(w.muzzle.matrixWorld);
+    return true;
+  }
+
   /** Team identification (Phase 3.16): a ring in the team's colour on the ground; null hides it. */
   setTeam(team: TeamId | null): void {
     if (!team && !this.teamMarker) return;
@@ -854,11 +878,18 @@ export class PlayerCharacter implements CharacterView {
       this.orb = createEnergyOrb();
       this.orbPivot.add(this.orb);
     }
+    for (const kind of ['plasma', 'arc'] as const) {
+      const w = this.weapons[kind];
+      if (w.muzzle || (this.held !== kind && this.prevHeld !== kind)) continue;
+      const b = createBlaster(kind);
+      w.pivot.add(b.object);
+      w.muzzle = b.muzzle;
+    }
     const pop = smooth(0.5, 1, this.swap);
     const popIn = pop + 0.25 * Math.sin(pop * Math.PI); // swells a little past full size, then settles
     const shrink = 1 - smooth(0, 0.5, this.swap);
     const scaleOf = (item: HeldItem) => (item === this.held ? popIn : item === this.prevHeld ? shrink : 0);
-    for (const [item, pivot] of [['blaster', this.blasterPivot], ['snowball', this.snowballPivot], ['orb', this.orbPivot]] as const) {
+    for (const [item, pivot] of [['blaster', this.blasterPivot], ['snowball', this.snowballPivot], ['orb', this.orbPivot], ['plasma', this.weapons.plasma.pivot], ['arc', this.weapons.arc.pivot]] as const) {
       const k = scaleOf(item);
       pivot.visible = k > 0.001 && this.showHeldItem;
       pivot.scale.setScalar(Math.max(0.001, k));
@@ -933,16 +964,20 @@ export class PlayerCharacter implements CharacterView {
     // With the Flame Blaster in hand the click puffs a flame (aiming pose) instead of a chop.
     const holding = this.held === 'blaster' && this.swap >= 0.5;
     const puffing = holding && state.swingTime < FLAME_EMIT;
-    this.aim = damp(this.aim, puffing ? 1 : 0, puffing ? 18 : 7, dt);
+    // Survival's Plasma and Arc Blasters (Phase 3.21.8) aim the same way while they shoot.
+    const gun = this.held === 'plasma' || this.held === 'arc' ? this.held : null;
+    const shotMs = state.swingTime * 1000;
+    const shooting = gun !== null && shotMs < PRIMARIES[state.primary].durationMs;
+    this.aim = damp(this.aim, puffing || shooting ? 1 : 0, shooting ? SHOT_AIM : puffing ? 18 : 7, dt);
     // The swing is the primary ability's animation (Phase 3.16): the axe chop, the Energy Pulse with
     // the orb in hand, or the Zombie Swipe with an empty hand (not while a snowball is in hand).
     const motion = this.held === 'orb' ? 'pulse' : this.held === 'none' ? 'swipe' : 'chop';
     const swingU = state.swingTime / (motion === 'chop' ? SWING_DURATION : PRIMARIES[state.primary].durationMs / 1000);
-    const swinging = swingU < 1 && !holding;
+    const swinging = swingU < 1 && !holding && !gun;
     // Snowball throw (Phase 3.10): only with a snowball in hand.
     const throwU = state.throwTime / THROW_DURATION;
     const throwingNow = throwU < 1 && this.held === 'snowball';
-    this.idleTime = speed < 0.05 && !swinging && !throwingNow && !airborne ? this.idleTime + dt : 0;
+    this.idleTime = speed < 0.05 && !swinging && !shooting && !throwingNow && !airborne ? this.idleTime + dt : 0;
 
     const w = this.walk;
     const s = Math.sin(this.phase);
@@ -979,6 +1014,7 @@ export class PlayerCharacter implements CharacterView {
 
     this.axePivot.rotation.x = AXE_REST;
     this.blasterPivot.rotation.set(BLASTER_REST, 0, 0.42);
+    if (gun) this.weapons[gun].pivot.rotation.set(BLASTER_REST, 0, 0.42);
 
     // In the air: arms lift outward, one foot forward and one back, a small paddle; the body
     // stretches while rising and relaxes on the way down. Aliens fling their arms right up; zombies
@@ -1083,12 +1119,18 @@ export class PlayerCharacter implements CharacterView {
     const a = this.aim;
     if (a > 0.001) {
       const shake = puffing ? Math.sin(this.time * 32) * 0.035 : 0;
-      this.armR.rotation.x += (AIM_ARM + shake - this.armR.rotation.x) * a;
-      this.armR.rotation.z += (AIM_SPLAY - this.armR.rotation.z) * a;
-      this.blasterPivot.rotation.x = BLASTER_REST + (AIM_PITCH - AIM_ARM - BLASTER_REST) * a;
-      this.blasterPivot.rotation.y = AIM_YAW * a;
-      this.blasterPivot.rotation.z = 0.42 + (-AIM_SPLAY - 0.42) * a;
-      this.bodyPivot.rotation.x -= 0.06 * a;
+      // The kick of a shot: a jolt as it leaves, gone a fifth of a second later.
+      const sinceShot = gun ? shotMs - PRIMARIES[state.primary].impactMs : -1;
+      const kick = sinceShot >= 0 && sinceShot < 200 ? (1 - sinceShot / 200) ** 2 : 0;
+      const k = gun ? SHOT_KICK[gun] : null;
+      const pivot = gun ? this.weapons[gun].pivot : this.blasterPivot;
+      this.armR.rotation.x += (AIM_ARM + shake - (k ? k.arm * kick : 0) - this.armR.rotation.x) * a;
+      const splay = gun ? SHOT_SPLAY : AIM_SPLAY;
+      this.armR.rotation.z += (splay - this.armR.rotation.z) * a;
+      pivot.rotation.x = BLASTER_REST + (AIM_PITCH - AIM_ARM - BLASTER_REST + (k ? (k.arm + k.tip) * kick : 0)) * a;
+      pivot.rotation.y = AIM_YAW * a;
+      pivot.rotation.z = 0.42 + (-splay - 0.42) * a;
+      this.bodyPivot.rotation.x -= 0.06 * a - (k ? k.lean * kick : 0);
       this.bodyPivot.position.y += Math.abs(shake) * 0.12 * a;
     }
 

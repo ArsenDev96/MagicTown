@@ -89,6 +89,22 @@ export function lineClear(ax: number, az: number, bx: number, bz: number): boole
   return true;
 }
 
+/**
+ * The longest stretch (m) of the straight line from (ax, az) to (bx, bz) that is not walkable (Phase 3.21.8, the Survival weapons' lines of
+ * fire). 0: nothing solid can be on it (the walkable area keeps NAV_GRID.radius from every solid, so even a thin wall is a stretch of
+ * more than half a metre). Small props make short stretches, buildings long ones.
+ */
+export function blockedStretch(ax: number, az: number, bx: number, bz: number): number {
+  const len = Math.hypot(bx - ax, bz - az);
+  const steps = Math.max(1, Math.ceil(len / (CELL * 0.5)));
+  let run = 0, most = 0;
+  for (let s = 0; s <= steps; s++) {
+    if (walkable(ax + ((bx - ax) * s) / steps, az + ((bz - az) * s) / steps)) run = 0;
+    else if (++run > most) most = run;
+  }
+  return (most * len) / steps;
+}
+
 /** The centre of the nearest walkable cell within `maxRadius` metres of (x, z), written to `out`; false if there is none. */
 export function nearestWalkable(x: number, z: number, maxRadius: number, out: { x: number; z: number }): boolean {
   const i0 = cellX(x), j0 = cellZ(z);

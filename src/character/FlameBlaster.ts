@@ -48,7 +48,7 @@ export const NOZZLE_TIP = { y: 0.072, z: 0.19 };
 let shared: { body: BufferGeometry; glow: BufferGeometry; bodyMat: MeshStandardMaterial; glowMat: MeshBasicMaterial } | null = null;
 
 /** Non-indexed copy of `g` with one vertex colour and only position/normal/color (ready to merge). */
-function painted(g: BufferGeometry, color: string): BufferGeometry {
+export function painted(g: BufferGeometry, color: string): BufferGeometry {
   const out = g.index ? g.toNonIndexed() : g;
   if (out !== g) g.dispose();
   for (const name of Object.keys(out.attributes)) if (name !== 'position' && name !== 'normal') out.deleteAttribute(name);
@@ -60,9 +60,9 @@ function painted(g: BufferGeometry, color: string): BufferGeometry {
   return out;
 }
 
-function merge(parts: BufferGeometry[], what: string): BufferGeometry {
+export function mergePainted(parts: BufferGeometry[], what: string): BufferGeometry {
   const merged = mergeGeometries(parts, false);
-  if (!merged) throw new Error(`flame blaster: ${what} merge failed`);
+  if (!merged) throw new Error(`blaster: ${what} merge failed`);
   for (const p of parts) p.dispose();
   merged.computeBoundingSphere();
   return merged;
@@ -172,7 +172,7 @@ function build() {
     glow.push(painted(dot, GLOW_ORANGE));
   }
 
-  return { body: merge(body, 'body'), glow: merge(glow, 'glow') };
+  return { body: mergePainted(body, 'flame body'), glow: mergePainted(glow, 'flame glow') };
 }
 
 function resources() {

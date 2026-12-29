@@ -1,5 +1,6 @@
 import type { Socket } from 'socket.io-client';
 import type { ClientToServerEvents, ServerToClientEvents } from '../../shared/protocol';
+import type { WeaponId } from '../../shared/weapons.ts';
 import { roomErrorMessage, type HostChange, type RoomError, type RoomMemberView, type RoomReply, type RoomSettings, type RoomView, type TeamChoice } from '../../shared/rooms.ts';
 
 /** A room request gets no answer within this long: reported as a timeout (ms). */
@@ -74,6 +75,11 @@ export class RoomClient {
   /** Team modes (Phase 3.16): join a team, or 'auto' (the smaller one). Waiting lobby only. */
   setTeam(choice: TeamChoice): Promise<RoomReply> {
     return this.request((ack) => this.socket.emit('room:team', choice, ack));
+  }
+
+  /** Survival rooms (Phase 3.21.8): our weapon for the next match. Refused while one is being played. */
+  setWeapon(weapon: WeaponId): Promise<RoomReply> {
+    return this.request((ack) => this.socket.emit('room:weapon', weapon, ack));
   }
 
   /** Host, team modes: even out the teams. */

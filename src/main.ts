@@ -7,6 +7,7 @@ import { bodySwatch } from './character/cosmetics/bodyColors';
 import { buildAllAccessories } from './character/cosmetics/registry';
 import { applyPreset, DEFAULT_LOOKS, PRESETS, sanitizeLook, type Look, type SpeciesId } from '../shared/cosmetics.ts';
 import { COMBAT } from '../shared/combat.ts';
+import { attackDistance, DEFAULT_WEAPON, isWeaponId, weaponOf, WEAPON_IDS, WEAPONS, type AttackShape, type WeaponDef } from '../shared/weapons.ts';
 import { moveSpeedFactor, primaryRange, PRIMARIES, PULSE_WALL_SLACK, SPECIALS, STOMP, TEAM_SPECIES, TELEPORT, type SpecialId } from '../shared/abilities.ts';
 import type { UsedMessage } from '../shared/protocol';
 import { DEFAULT_TUNING, PlayerController } from './character/PlayerController';
@@ -41,7 +42,9 @@ import { createFlameBlaster, flameBlasterGlow } from './character/FlameBlaster';
 import { POWERUP_NAMES } from './fx/powerupArt';
 import { StarBursts } from './fx/StarBursts';
 import { PULSE_HEIGHT, SpeciesFx } from './fx/SpeciesFx';
-import { createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
+import { WeaponFx } from './fx/WeaponFx';
+import { createBlaster } from './character/SurvivalWeapons';
+import { FX_COLORS, createEnergyOrb, createTeamMarker, energyOrbHalo } from './fx/speciesArt';
 import { Multiplayer } from './net/Multiplayer';
 import { BotCrowd } from './net/BotCrowd';
 import { playedClock, SurvivalHud } from './ui/SurvivalHud';
@@ -629,6 +632,7 @@ async function start(): Promise<void> {
   const stars = new StarBursts(scene);
   // Species abilities (Phase 3.16): pooled rings and sparkles, and effects that wait for an impact.
   const speciesFx = new SpeciesFx(scene);
+  const weaponFx = new WeaponFx(scene, speciesFx); // Survival's plasma bolts and lightning (Phase 3.21.8)
   const pendingFx: { at: number; run: () => void }[] = [];
   const later = (seconds: number, run: () => void) => pendingFx.push({ at: performance.now() / 1000 + seconds, run });
   /** The primary's effect at the moment of impact, from where the player is then. */
@@ -642,6 +646,26 @@ async function start(): Promise<void> {
     const range = upgradedRange(primaryRange('energy-pulse', team), mods);
     if (range === PRIMARIES['energy-pulse'].range || !town) return range;
     return Math.min(range, town.collision.raycastSolid(x, y + PULSE_HEIGHT, z, Math.sin(yaw), Math.cos(yaw), range));
+  };
+  /** Survival's Plasma and Arc Blasters (Phase 3.21.8): the weapon in hand, or null (the Energy Pulse and everything else work as before). */
+  const shotWeapon = (primary: string): WeaponDef | null => (primary === DEFAULT_WEAPON ? null : weaponOf(primary));
+  /** How far a shot from feet (x, y, z) towards `yaw` gets: `range`, cut at the first solid at the height attacks travel. The click sends it. */
+  const shotReach = (x: number, y: number, z: number, yaw: number, range: number): number =>
+    town ? Math.min(range, town.collision.raycastSolid(x, y + PULSE_HEIGHT, z, Math.sin(yaw), Math.cos(yaw), range)) : range;
+  const muzzle = new Vector3();
+  /** The middle of a zombie's body (bigger ones higher up), as shown now; null once it is gone. */
+  const bodyOf = (id: number): { x: number; y: number; z: number } | null => {
+    const h = bots.headOf(id);
+    return h ? { x: h.x, y: h.y - 0.95 * h.scale, z: h.z } : null;
+  };
+  /** Our own weapon's muzzle, or the same spot beside the body if it is not in hand yet. */
+  const muzzleFrom = (s: { position: { x: number; y: number; z: number } }, yaw: number, known: boolean): { x: number; y: number; z: number } =>
+    known ? { x: muzzle.x, y: muzzle.y, z: muzzle.z } : { x: s.position.x + Math.sin(yaw) * 0.5, y: s.position.y + PULSE_HEIGHT, z: s.position.z + Math.cos(yaw) * 0.5 };
+  /** Draws a plasma bolt: to the zombie it will hit (it follows it), else to the wall or the end of the range. */
+  const plasmaFx = (from: { x: number; y: number; z: number }, feet: { x: number; y: number; z: number }, yaw: number, reach: number, wall: boolean, target: number): void => {
+    const body = target >= 0 ? bodyOf(target) : null;
+    const end = body ?? { x: feet.x + Math.sin(yaw) * reach, y: feet.y + PULSE_HEIGHT, z: feet.z + Math.cos(yaw) * reach };
+    weaponFx.bolt(from, end, WEAPONS['plasma-blaster'].projectileSpeed, !!body || wall, body ? () => bodyOf(target) : null);
   };
   const primaryFx = (primary: string, s: { position: { x: number; y: number; z: number }; yaw: number; down: boolean } | null, team: TeamId | null, mods: UpgradeMods = NO_MODS) => {
     if (!s || s.down) return;
@@ -825,6 +849,33 @@ async function start(): Promise<void> {
       const primary = kit?.primary ?? 'energy-pulse';
       audio.remoteSwing(() => remotes.positionOf(id), blaster, primary);
       if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, remotes.stateOf(id), kit?.team ?? null));
+    },
+    // Survival's Plasma and Arc Blasters (Phase 3.21.8): the shot as the server decided it. Our own bolt already flies (drawn when we shot);
+    // the lightning, ours too, waits for this message, so it only ever jumps between zombies that were really hit.
+    onShot: ([by, index, yaw, reach, targets], mine) => {
+      const w = WEAPONS[WEAPON_IDS[index]];
+      const s = mine ? state : remotes.stateOf(by);
+      if (!w || !s || s.down) return;
+      const from = muzzleFrom(s, yaw, mine ? character.muzzleOrigin(muzzle) : remotes.muzzleOf(by, muzzle));
+      if (w.id === 'plasma-blaster') {
+        if (!mine) plasmaFx(from, s.position, yaw, reach, reach < w.range - 0.01, targets[0] ?? -1);
+      } else if (w.id === 'arc-blaster') {
+        if (!mine) speciesFx.muzzle(from.x, from.y, from.z, Math.sin(yaw), Math.cos(yaw), FX_COLORS.arc, FX_COLORS.arcEdge);
+        let at = from;
+        targets.forEach((id, i) => {
+          const body = bodyOf(id);
+          if (!body) return;
+          const power = 1 - i * 0.3;
+          weaponFx.arc(at, body, power);
+          if (i === 0) weaponFx.arc(at, body, 0.4);
+          speciesFx.arcHit(body.x, body.y, body.z, power);
+          at = body;
+        });
+        if (at === from) { // nothing hit: it fizzles out ahead of the weapon
+          const d = Math.min(3.2, Math.max(0.6, reach));
+          for (const side of [-0.16, 0.16]) weaponFx.arc(from, { x: s.position.x + Math.sin(yaw + side) * d, y: from.y - 0.1, z: s.position.z + Math.cos(yaw + side) * d }, 0.35);
+        }
+      }
     },
     // Zombie bots (Phase 3.18.3A): the world:init list replaces what is shown; later snapshots update it.
     onBots: (msg, init) => {
@@ -1157,6 +1208,17 @@ async function start(): Promise<void> {
     syncSavedLooks();
     lobby.setProfile(nickname, look);
   };
+  /** Where this browser remembers the Survival weapon (Phase 3.21.8). */
+  const WEAPON_KEY = 'avz.weapon.v1';
+  try {
+    const kept = localStorage.getItem(WEAPON_KEY);
+    if (isWeaponId(kept)) net.savedWeapon = kept;
+  } catch { /* the default */ }
+  // Survival (Phase 3.21.8): the weapon picked in a room's lobby is remembered for the next room and the next visit.
+  lobby.onWeapon = (weapon) => {
+    net.savedWeapon = weapon;
+    try { localStorage.setItem(WEAPON_KEY, weapon); } catch { /* not remembered */ }
+  };
   lobby.onSettings = openSettings;
   lobby.onRetry = () => {
     syncSavedLooks();
@@ -1429,6 +1491,20 @@ async function start(): Promise<void> {
       // server's cone (from our reported yaw, which eases to the aim before impact) agrees (Phase 3.21.6).
       const pulse = !blaster && primary === 'energy-pulse' && primaryRange(primary, team) !== PRIMARIES[primary].range;
       const mods = net.mods;
+      const shot = blaster ? null : shotWeapon(primary);
+      if (shot) { // Survival's Plasma and Arc Blasters (Phase 3.21.8)
+        const range = upgradedRange(shot.range, mods, shot.maxRange);
+        net.sendSwing(shotReach(state.position.x, state.position.y, state.position.z, aimYaw, range), aimYaw);
+        audio.swing(false, primary);
+        later(shot.impactMs / 1000, () => {
+          if (state.down) return;
+          const from = muzzleFrom(state, aimYaw, character.muzzleOrigin(muzzle));
+          if (shot.id === 'arc-blaster') return speciesFx.muzzle(from.x, from.y, from.z, Math.sin(aimYaw), Math.cos(aimYaw), FX_COLORS.arc, FX_COLORS.arcEdge); // the lightning: onShot
+          const reach = shotReach(state.position.x, state.position.y, state.position.z, aimYaw, range);
+          plasmaFx(from, state.position, aimYaw, reach, reach < range - 0.01, aimTarget(performance.now() / 1000, aimYaw));
+        });
+        return;
+      }
       net.sendSwing(blaster ? flameReach(aimYaw) : pulse ? pulseReach(state.position.x, state.position.y, state.position.z, aimYaw, team, mods) : undefined);
       audio.swing(blaster, primary);
       if (!blaster && primary !== 'axe') later(PRIMARIES[primary].impactMs / 1000, () => primaryFx(primary, state, team, mods));
@@ -1465,6 +1541,10 @@ async function start(): Promise<void> {
     const warm = collectibles.warmup();
     const warmFx = new AbilityEffects();
     warm.add(createFlameBlaster().object);
+    warm.add(createBlaster('plasma').object, createBlaster('arc').object); // Survival's weapons and their shots (Phase 3.21.8)
+    weaponFx.bolt({ x: 0, y: -60, z: 0 }, { x: 0, y: -60, z: 5 }, 60, false);
+    weaponFx.arc({ x: 0, y: -60, z: 0 }, { x: 0, y: -60, z: 5 });
+    weaponFx.update(0, { x: 0, y: -50, z: 0 });
     // Species abilities (Phase 3.16): the orb, a team marker and the effect rings and sparkles.
     warm.add(createEnergyOrb(), Object.assign(createTeamMarker(), { visible: true }));
     speciesFx.pulse(0, -60, 0, 0);
@@ -1526,6 +1606,7 @@ async function start(): Promise<void> {
     christmas.setEvening(env.evening);
     scene.remove(warm, warmFx.object);
     speciesFx.resetCounts();
+    weaponFx.resetCounts();
     snowballs.clear();
     supplies.setWinter(environment === 'christmas');
     supplies.highlight(-1, 0);
@@ -1615,24 +1696,31 @@ async function start(): Promise<void> {
   const primaryAim = () => {
     const primary = state.primary;
     const team = teamNow();
-    return { def: PRIMARIES[primary], range: net.survival ? upgradedRange(primaryRange(primary, team), net.mods) : primaryRange(primary, team) };
+    const weapon = shotWeapon(primary);
+    const def = PRIMARIES[primary];
+    // The attack's real shape (Phase 3.21.8): a weapon's own (the plasma's is a straight line), else the primary's cone.
+    const shape: AttackShape = weapon?.shape ?? { kind: 'cone', halfAngle: def.halfAngle };
+    return { def, shape, measured: !!weapon, range: net.survival ? upgradedRange(primaryRange(primary, team), net.mods, weapon?.maxRange) : primaryRange(primary, team) };
   };
   /** Every foe the crosshair may light up: the Survival crowd, or the opposing players (with the id their health bar is kept under). Never ourselves. */
   const eachFoe = (now: number, visit: (x: number, y: number, z: number, id: number) => void): void => {
     if (net.survival) bots.forEachTarget(visit);
     else remotes.forEachFoe(now, (t) => visit(t.x, t.y, t.z, t.id));
   };
-  /** Could a primary strike from the character reach a foe at (x, y, z)? Range and rise always; the cone and the walls only when asked. */
-  const canStrike = (def: { halfAngle: number; maxRise: number }, range: number, fx: number, fz: number, cone: boolean, walls: boolean, x: number, y: number, z: number): boolean => {
+  /**
+   * How far away a foe at (x, y, z) counts as being for a primary strike towards (fx, fz), or -1 if it can't be reached: range, rise, the
+   * attack's shape (the same test as the server's: shared/weapons.ts) and the walls. The Zombie King's big body is reached sooner.
+   */
+  const strikeDistance = (shape: AttackShape, maxRise: number, range: number, fx: number, fz: number, x: number, y: number, z: number, id: number): number => {
     const o = state.position;
     const dx = x - o.x, dz = z - o.z;
+    if (Math.abs(y - o.y) > maxRise) return -1;
+    const pad = net.survival && id === bossHud.id ? SURVIVAL.boss.king.hitRadius : 0;
+    const reach = attackDistance(shape, range, dx, dz, fx, fz, pad);
+    if (reach < 0) return -1;
     const d = Math.hypot(dx, dz);
-    if (d > range || Math.abs(y - o.y) > def.maxRise) return false;
-    if (d > 0.3) {
-      if (cone && (dx * fx + dz * fz) / d < Math.cos(def.halfAngle)) return false; // outside the cone the attack sweeps
-      if (walls && town.collision.raycastSolid(o.x, o.y + PULSE_HEIGHT, o.z, dx / d, dz / d, d) < d - PULSE_WALL_SLACK) return false; // a wall stands between us
-    }
-    return true;
+    if (d > 0.3 && town.collision.raycastSolid(o.x, o.y + PULSE_HEIGHT, o.z, dx / d, dz / d, d) < d - pad - PULSE_WALL_SLACK) return -1; // a wall stands between us
+    return reach;
   };
   /** The facing of an attack, throw or teleport: exactly where the crosshair points (the camera is centred behind us, so its yaw). No snapping toward foes. */
   const aimYawNow = (): number => {
@@ -1643,14 +1731,15 @@ async function start(): Promise<void> {
   /** The nearest foe inside the primary's real hit area (cone, range, rise, no wall) when facing `yaw`: its id, or -1 (Phase 3.21.7: its health bar shows while it is targeted). */
   const aimTarget = (now: number, yaw: number): number => {
     if (!town) return -1;
-    const { def, range } = primaryAim();
+    const { def, shape, range: full, measured } = primaryAim();
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     let found = -1, foundD = Infinity;
     const o = state.position;
+    // A Plasma or Arc Blaster's shot is cut at the first wall along the aim, whoever stands beside it (Phase 3.21.8, as the server does).
+    const range = measured ? Math.min(full, shotReach(o.x, o.y, o.z, yaw, full) + PULSE_WALL_SLACK) : full;
     eachFoe(now, (x, y, z, id) => {
-      if (!canStrike(def, range, fx, fz, true, true, x, y, z)) return;
-      const d = Math.hypot(x - o.x, z - o.z);
-      if (d < foundD) { foundD = d; found = id; }
+      const d = strikeDistance(shape, def.maxRise, range, fx, fz, x, y, z, id);
+      if (d >= 0 && d < foundD) { foundD = d; found = id; }
     });
     return found;
   };
@@ -1658,6 +1747,7 @@ async function start(): Promise<void> {
     const show = playing && worldReady && !welcome.visible && !welcome.editing && !roundUi.resultsShown && controller.enabled && (input.touchUi || mouse.locked);
     crosshair.setVisible(show);
     if (!show) return;
+    crosshair.setAim(state.primary === 'plasma-blaster' ? 'line' : state.primary === 'arc-blaster' ? 'chain' : 'cone');
     const blaster = abilityLeft[3] > 0;
     const snowy = !net.survival && snowNow() > 0 && !blaster;
     const cdLeft = snowy ? throwReadyAt - now : Math.max(0, controller.tuning.swingCooldown - state.swingTime);
@@ -1786,6 +1876,7 @@ async function start(): Promise<void> {
       f.run();
     }
     speciesFx.update(dt);
+    weaponFx.update(dt, camera.position);
     energyOrbHalo()?.color.setScalar(0.8 + 0.2 * Math.sin(now * 7));
     follow.update(dt, cameraFollow(), walkCollision, walkGround);
     updateCrosshair(now); // the aiming reticle, after the camera has its fresh aim (Phase 3.21.6)
@@ -2172,6 +2263,12 @@ async function start(): Promise<void> {
     net: () => ({ status: net.status, count: net.count, you: net.you, stats: { ...net.stats }, remotes: remotes.describe() }),
     netDrop: () => net.simulateDrop(),
     swing: () => controller.requestSwing(),
+    /** Tests (Phase 3.21.8): our weapon, its reach and pace now, what is in hand, the shots drawn. */
+    weapon: () => ({
+      primary: state.primary, held: character.accessory, range: primaryAim().range, cooldown: controller.tuning.swingCooldown, saved: net.savedWeapon,
+      target: crosshairTarget, crosshair: crosshair.root.className, fx: weaponFx.describe(), sparks: speciesFx.describe().played,
+      others: remotes.describe().map((r) => ({ id: r.id, primary: r.primary, held: r.accessory })),
+    }),
     /** Tests (Phase 3.21.7): the aim as solved now: the facing, the camera's own facing, whether a foe is in the primary's real hit area, the aim ray. */
     aim: () => {
       const now = performance.now() / 1000;

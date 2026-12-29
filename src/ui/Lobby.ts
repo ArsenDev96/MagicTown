@@ -14,8 +14,9 @@ import {
 import { ROUND_DURATIONS, ROUND_TEST_DURATIONS, roundLabel, UNLIMITED } from '../../shared/rounds.ts';
 import { TEAM_IDS, TEAM_SPECIES } from '../../shared/abilities.ts';
 import type { TeamId } from '../../shared/modes.ts';
+import { DEFAULT_WEAPON, isWeaponId, WEAPON_IDS, WEAPONS, type WeaponId } from '../../shared/weapons.ts';
 import { bodySwatch } from '../character/cosmetics/bodyColors';
-import { TEAM_ICON, TEAM_NAME } from './teamIcons';
+import { ABILITY_ICON, TEAM_ICON, TEAM_NAME } from './teamIcons';
 import type { RoomClient } from '../net/RoomClient';
 import { avatarKey, avatarSpec, type Figure, type PortraitStudio } from './Portraits';
 import { CharacterPreview } from './CharacterPreview';
@@ -286,6 +287,8 @@ export class Lobby {
   onCustomize: (() => void) | null = null;
   /** Free-for-All (Phase 3.16.1): the player picked a species in the room's character panel. */
   onSpecies: ((species: SpeciesId) => void) | null = null;
+  /** Survival (Phase 3.21.8): the server took our weapon choice (main.ts remembers it). */
+  onWeapon: ((weapon: WeaponId) => void) | null = null;
   /** The Settings button in the top bar. */
   onSettings: (() => void) | null = null;
   /** The character preview in the room's lobby (Phase 3.16.1). */
@@ -375,6 +378,32 @@ export class Lobby {
         if (b.getAttribute('aria-checked') !== 'true') this.onSpecies?.(s.id);
       });
       $('lb-me-species').append(b);
+    }
+    // Survival's weapons (Phase 3.21.8), made once: picture, name, damage and range; the line under them says how the picked one fights.
+    for (const id of WEAPON_IDS) {
+      const w = WEAPONS[id];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lb-wp-btn';
+      b.dataset.weapon = id;
+      b.title = w.blurb;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-label', `${w.name}: ${w.damage.join(', ')} damage, ${w.range} metres. ${w.blurb}`);
+      b.innerHTML = `${ABILITY_ICON[id]}<b>${w.name}</b><span class="lb-wp-stats"><span>${w.damage.join('·')} dmg</span><span>${w.range} m</span></span>`;
+      b.addEventListener('click', () => {
+        if (b.getAttribute('aria-checked') !== 'true') void this.chooseWeapon(id);
+      });
+      // The arrow keys move between the choices, as in any radio group.
+      b.addEventListener('keydown', (e) => {
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        const next = WEAPON_IDS[(WEAPON_IDS.indexOf(id) + step + WEAPON_IDS.length) % WEAPON_IDS.length];
+        const button = $('lb-weapons').querySelector<HTMLButtonElement>(`[data-weapon="${next}"]`)!;
+        button.focus();
+        button.click();
+      });
+      $('lb-weapons').append(b);
     }
     this.preview.clipTo = $('lb-room');
     $('lb-ready').addEventListener('click', () => void this.toggleReady());
@@ -673,6 +702,23 @@ export class Lobby {
     }
     $('lb-me-species').hidden = policy !== 'choose';
     $('lb-me-note').textContent = policyText(policy);
+    // Survival (Phase 3.21.8): the weapon, as the room has it. Its line takes the place of the note about the species.
+    const armed = MODES[room.mode].rules.teams === 'survival';
+    const weapon = armed ? (isWeaponId(me?.weapon) ? me.weapon : DEFAULT_WEAPON) : null;
+    box.dataset.weapon = weapon ?? '';
+    $('lb-room').classList.toggle('armed', armed);
+    $('lb-weapons').hidden = $('lb-weapon-note').hidden = !armed;
+    $('lb-me-note').hidden = armed;
+    if (weapon) {
+      for (const b of $('lb-weapons').querySelectorAll<HTMLButtonElement>('.lb-wp-btn')) {
+        const on = b.dataset.weapon === weapon;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+        b.disabled = !waiting;
+      }
+      $('lb-weapon-note').textContent = WEAPONS[weapon].blurb;
+    }
+    this.preview.setWeapon(weapon);
     // The preview: the look the room shows for us (the team species' saved look in team modes).
     const look = me ? sanitizeLook(me.look) : this.profile.look;
     if (!this.preview.isOpen && this.visible) this.preview.open($('lb-me-stage'), look);
@@ -711,6 +757,15 @@ export class Lobby {
     const sub = document.createElement('span');
     sub.className = 'lb-member-sp';
     sub.textContent = speciesLabel(x.species) + (x.id === room.you ? ' · you' : '');
+    if (isWeaponId(x.weapon)) { // Survival (Phase 3.21.8): what everyone brings
+      const w = document.createElement('span');
+      w.className = 'lb-member-wp';
+      w.dataset.weapon = x.weapon;
+      const [first, ...rest] = WEAPONS[x.weapon].name.split(' ');
+      w.innerHTML = `${ABILITY_ICON[x.weapon]}<span>${first}<span class="lb-member-wp-rest"> ${rest.join(' ')}</span></span>`; // phones: "Plasma"
+      w.title = WEAPONS[x.weapon].name;
+      sub.replaceChildren(w); // our own row is framed
+    }
     main.append(name, sub);
     const tags = document.createElement('div');
     tags.className = 'lb-member-tags';
@@ -789,6 +844,12 @@ export class Lobby {
   private async chooseTeam(choice: TeamId | 'auto'): Promise<void> {
     const reply = await this.rooms.setTeam(choice);
     if (!reply.ok) this.toast(reply.message);
+  }
+
+  private async chooseWeapon(weapon: WeaponId): Promise<void> {
+    const reply = await this.rooms.setWeapon(weapon);
+    if (reply.ok) this.onWeapon?.(weapon);
+    else this.toast(reply.message);
   }
 
   private async balanceTeams(): Promise<void> {
@@ -972,6 +1033,7 @@ export class Lobby {
     solo: boolean;
     portraits: number;
     me: { policy: string; species: string; label: string; note: string; speciesButtons: { species: string; checked: boolean; enabled: boolean }[]; customize: string[]; preview: boolean };
+    weapons: { shown: boolean; note: string; buttons: { id: string; text: string; checked: boolean; enabled: boolean }[]; members: string[]; held: string };
     teams: { shown: boolean; columns: { team: string; count: number; names: string[]; join: string; joinEnabled: boolean; mine: boolean }[]; hint: string; balance: { shown: boolean; enabled: boolean }; auto: boolean } ;
   } {
     const msg = (id: string) => ($(id).hidden ? '' : $(id).textContent ?? '');
@@ -997,6 +1059,13 @@ export class Lobby {
         speciesButtons: $('lb-me-species').hidden ? [] : [...$('lb-me-species').querySelectorAll<HTMLButtonElement>('.lb-sp-btn')].map((b) => ({ species: b.dataset.species ?? '', checked: b.getAttribute('aria-checked') === 'true', enabled: !b.disabled })),
         customize: [...$('lb-me-actions').querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.hidden).map((b) => b.textContent?.trim() ?? ''),
         preview: this.preview.isOpen,
+      },
+      weapons: {
+        shown: !$('lb-weapons').hidden,
+        note: $('lb-weapon-note').textContent ?? '',
+        buttons: [...$('lb-weapons').querySelectorAll<HTMLButtonElement>('.lb-wp-btn')].map((b) => ({ id: b.dataset.weapon ?? '', text: b.innerText.replace(/\s+/g, ' ').trim(), checked: b.getAttribute('aria-checked') === 'true', enabled: !b.disabled })),
+        members: [...$('lb-members').querySelectorAll<HTMLElement>('.lb-member-wp')].map((e) => e.dataset.weapon ?? ''),
+        held: this.preview.shown?.accessory ?? '',
       },
       teams: {
         shown: !$('lb-teams').hidden,

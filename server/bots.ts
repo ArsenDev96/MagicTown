@@ -31,7 +31,7 @@ import { BOT_ID_BASE, BOT_TUNING as T, BotState, type BotStateId, type BotsMessa
 import { SWING_IMPACT_MS, wrapAngle } from '../shared/protocol.ts';
 import { RESPAWN_POINTS } from '../shared/respawn-points.ts';
 import { knockProgress } from '../shared/combat.ts';
-import { NAV, centreX, centreZ, findPath, lineClear, nearestWalkable, pathOut, room, walkable } from './navigation.ts';
+import { NAV, blockedStretch, centreX, centreZ, findPath, lineClear, nearestWalkable, pathOut, room, walkable } from './navigation.ts';
 
 /** The part of a player the bots read (the world's PlayerRecord satisfies it). */
 export interface BotTarget {
@@ -550,6 +550,17 @@ export class BotManager {
   /** Every bot in play (the world's hit checks). */
   forEachActive(visit: (b: BotView) => void): void {
     for (const b of this.bots) if (b.state !== BotState.Inactive && (b.hp > 0 || b.maxHp === 0)) visit(b);
+  }
+
+  /** Is this still the same bot, in play (its slot was not given to a new one meanwhile)? For attacks that take time to land (Phase 3.21.8). */
+  same(b: BotView): boolean {
+    const now = this.bots[b.id - BOT_ID_BASE];
+    return now === b && now.state !== BotState.Inactive;
+  }
+
+  /** Is the line between two spots free of anything solid, or blocked for at most `slack` metres in a row (Phase 3.21.8)? */
+  sightClear(ax: number, az: number, bx: number, bz: number, slack = 0): boolean {
+    return blockedStretch(ax, az, bx, bz) <= slack;
   }
 
   get size(): number {

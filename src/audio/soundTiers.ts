@@ -8,7 +8,7 @@ import type { SoundId } from './sounds';
  *
  *  0  needed right now (a play() found no buffer): promoted to the front, whatever its planned tier
  *  1  essential: footsteps of both species on every surface, jump and landing, the axe swing, the countdown, the core
- *     species abilities (Energy Pulse, Zombie Swipe, Teleport, Stomp), the special-ready chime and the zombie-conversion sound (kept, unused by the current modes).
+ *     species abilities (Energy Pulse and Survival's other weapons, Zombie Swipe, Teleport, Stomp), the special-ready chime and the zombie-conversion sound (kept, unused by the current modes).
  *     Prepared as soon as the welcome screen is usable; the round start waits for them (briefly) so the countdown is heard.
  *  2  common gameplay: snowballs, snow supplies, knockouts, power-ups, flames, snowmen, the ambient one-shots. Prepared
  *     once the town is ready.
@@ -19,7 +19,7 @@ export type SoundTier = 0 | 1 | 2 | 3;
 
 const ESSENTIAL = new Set<string>([
   'jump', 'land', 'land-snow', 'swing', 'round-tick', 'round-go', 'round-warning',
-  'pulse', 'swipe', 'teleport-out', 'teleport-in', 'stomp', 'special-ready', 'convert',
+  'pulse', 'plasma', 'arc', 'swipe', 'teleport-out', 'teleport-in', 'stomp', 'special-ready', 'convert',
 ]);
 
 const RARE = new Set<string>([

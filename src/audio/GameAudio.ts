@@ -15,7 +15,7 @@ import { SOUNDS, type SoundId, type StepSurface } from './sounds';
 import type { SpeciesId } from '../../shared/cosmetics.ts';
 
 /** The sound of each primary ability (Phase 3.16). */
-const PRIMARY_SOUND: Record<PrimaryId, SoundId> = { axe: 'swing', 'energy-pulse': 'pulse', 'zombie-swipe': 'swipe' };
+const PRIMARY_SOUND: Record<PrimaryId, SoundId> = { axe: 'swing', 'energy-pulse': 'pulse', 'zombie-swipe': 'swipe', 'plasma-blaster': 'plasma', 'arc-blaster': 'arc' };
 
 /**
  * The game's sounds (Phase 3.11): turns game events into calls on the audio engine. Owns the

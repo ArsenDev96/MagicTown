@@ -31,8 +31,10 @@
 
 import type { SpeciesId } from './cosmetics.ts';
 import type { ModeDefinition, TeamId } from './modes.ts';
+import { WEAPONS, type WeaponId } from './weapons.ts';
 
-export type PrimaryId = 'axe' | 'energy-pulse' | 'zombie-swipe';
+/** `plasma-blaster` and `arc-blaster` (Phase 3.21.8) are Survival's other weapons (shared/weapons.ts), never a species' own ability. */
+export type PrimaryId = 'axe' | 'zombie-swipe' | WeaponId;
 export type SpecialId = 'teleport' | 'zombie-stomp';
 
 export interface PrimaryDef {
@@ -71,7 +73,15 @@ export const PRIMARIES: Readonly<Record<PrimaryId, PrimaryDef>> = {
   'energy-pulse': { id: 'energy-pulse', name: 'Energy Pulse', range: 2.6, halfAngle: (38 * Math.PI) / 180, maxRise: 1.3, impactMs: 260, durationMs: 520, cooldownMs: 650, minIntervalMs: 320 },
   // Shorter, very wide and quick: a big cartoon sweep of the arm.
   'zombie-swipe': { id: 'zombie-swipe', name: 'Zombie Swipe', range: 2.0, halfAngle: (100 * Math.PI) / 180, maxRise: 1.2, impactMs: 220, durationMs: 480, cooldownMs: 480, minIntervalMs: 240 },
+  'plasma-blaster': weaponPrimary('plasma-blaster'),
+  'arc-blaster': weaponPrimary('arc-blaster'),
 };
+
+/** A Survival weapon as a primary ability (Phase 3.21.8); a beam's cone is only nominal (its real shape: WeaponDef.shape). */
+function weaponPrimary(id: WeaponId): PrimaryDef {
+  const { name, shape, range, maxRise, impactMs, durationMs, cooldownMs, minIntervalMs } = WEAPONS[id];
+  return { id, name, range, halfAngle: shape.kind === 'cone' ? shape.halfAngle : Math.atan(shape.halfWidth / range), maxRise, impactMs, durationMs, cooldownMs, minIntervalMs };
+}
 
 /**
  * Character strengths (Phase 3.20), in the team modes only (Aliens vs. Zombies and Survival; Free-for-All plays the base values):

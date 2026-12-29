@@ -1,0 +1,218 @@
+[
+  {
+    "weapon": "energy-pulse",
+    "attack": false,
+    "zombies": 24,
+    "swings": 0,
+    "shots": {
+      "bolts": 0,
+      "arcs": 0,
+      "lastBolt": 0,
+      "lastArc": 0
+    },
+    "quality": "high",
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17.1,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 394.26,
+      "max": 488
+    },
+    "heapMB": 87.06,
+    "server": {
+      "seconds": 11,
+      "cpuPctOfOneCore": {
+        "mean": 0.84,
+        "p95": 3.07,
+        "max": 3.07
+      },
+      "eventLoopUtilization": {
+        "mean": 0.01,
+        "max": 0.01
+      },
+      "eventLoopDelayMs": {
+        "p50": 15.55,
+        "p95": 16.43,
+        "p99": 16.59,
+        "worstSampleP99": 16.59,
+        "max": 16.92
+      },
+      "rssMB": {
+        "start": 74.5,
+        "end": 74.43,
+        "max": 74.52
+      },
+      "heapUsedMB": {
+        "start": 15.57,
+        "end": 15.48,
+        "max": 15.77
+      }
+    }
+  },
+  {
+    "weapon": "energy-pulse",
+    "attack": true,
+    "zombies": 24,
+    "swings": 19,
+    "shots": {
+      "bolts": 0,
+      "arcs": 0,
+      "lastBolt": 0,
+      "lastArc": 0
+    },
+    "quality": "high",
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17,
+      "max": 17
+    },
+    "drawCalls": {
+      "mean": 340.83,
+      "max": 439
+    },
+    "heapMB": 77.7,
+    "server": {
+      "seconds": 12,
+      "cpuPctOfOneCore": {
+        "mean": 0.78,
+        "p95": 3.08,
+        "max": 3.08
+      },
+      "eventLoopUtilization": {
+        "mean": 0.01,
+        "max": 0.01
+      },
+      "eventLoopDelayMs": {
+        "p50": 15.53,
+        "p95": 17.09,
+        "p99": 19.23,
+        "worstSampleP99": 19.23,
+        "max": 20.84
+      },
+      "rssMB": {
+        "start": 74.38,
+        "end": 75.27,
+        "max": 75.42
+      },
+      "heapUsedMB": {
+        "start": 16.21,
+        "end": 16.18,
+        "max": 16.75
+      }
+    }
+  },
+  {
+    "weapon": "plasma-blaster",
+    "attack": true,
+    "zombies": 24,
+    "swings": 14,
+    "shots": {
+      "bolts": 14,
+      "arcs": 0,
+      "lastBolt": 1.1074453793655479,
+      "lastArc": 0
+    },
+    "quality": "high",
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 355.86,
+      "max": 432
+    },
+    "heapMB": 80.08,
+    "server": {
+      "seconds": 12,
+      "cpuPctOfOneCore": {
+        "mean": 0.9,
+        "p95": 7.7,
+        "max": 7.7
+      },
+      "eventLoopUtilization": {
+        "mean": 0.01,
+        "max": 0.01
+      },
+      "eventLoopDelayMs": {
+        "p50": 15.52,
+        "p95": 16.36,
+        "p99": 16.94,
+        "worstSampleP99": 16.94,
+        "max": 20.73
+      },
+      "rssMB": {
+        "start": 75.44,
+        "end": 76.54,
+        "max": 76.54
+      },
+      "heapUsedMB": {
+        "start": 17.01,
+        "end": 17.19,
+        "max": 17.67
+      }
+    }
+  },
+  {
+    "weapon": "arc-blaster",
+    "attack": true,
+    "zombies": 24,
+    "swings": 9,
+    "shots": {
+      "bolts": 0,
+      "arcs": 32,
+      "lastBolt": 0,
+      "lastArc": 1.6086329600005052
+    },
+    "quality": "high",
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17.1,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 353.22,
+      "max": 438
+    },
+    "heapMB": 82.95,
+    "server": {
+      "seconds": 12,
+      "cpuPctOfOneCore": {
+        "mean": 0.78,
+        "p95": 4.65,
+        "max": 4.65
+      },
+      "eventLoopUtilization": {
+        "mean": 0.01,
+        "max": 0.01
+      },
+      "eventLoopDelayMs": {
+        "p50": 15.53,
+        "p95": 16.14,
+        "p99": 16.57,
+        "worstSampleP99": 16.57,
+        "max": 18.78
+      },
+      "rssMB": {
+        "start": 76.07,
+        "end": 75.98,
+        "max": 76.07
+      },
+      "heapUsedMB": {
+        "start": 17.01,
+        "end": 17.19,
+        "max": 17.34
+      }
+    }
+  }
+]

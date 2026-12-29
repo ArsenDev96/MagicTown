@@ -43,6 +43,7 @@ import { BOT_ID_BASE, BOT_TUNING } from '../shared/bots.ts';
 import { oneHitCombat, type CombatOverrides } from '../shared/combat.ts';
 import { BOSS_GROUPS, SURVIVAL, ZOMBIE_KINDS, type BossGroup, type SurvivalOverrides } from '../shared/survival.ts';
 import type { PickReply } from '../shared/upgrades.ts';
+import { DEFAULT_WEAPON, isWeaponId } from '../shared/weapons.ts';
 import { Lobby, type Conn } from './rooms.ts';
 import type { GameWorld, PlayerRecord, WorldConfig } from './world.ts';
 
@@ -363,7 +364,7 @@ io.on('connection', (socket) => {
     });
   }
   const conn: Conn = {
-    socket, session, requested: nick.name, look: sentLook ? lookToWire(sentLook) : null, looks, resume: parseResume(auth.resume),
+    socket, session, requested: nick.name, weapon: isWeaponId(auth.weapon) ? auth.weapon : DEFAULT_WEAPON, look: sentLook ? lookToWire(sentLook) : null, looks, resume: parseResume(auth.resume),
     member: null, tokens: 12, tokensAt: Date.now(),
   };
   conns.set(socket.id, conn);
@@ -391,6 +392,8 @@ io.on('connection', (socket) => {
   // Teams (Phase 3.16).
   socket.on('room:team', (choice, ack) => lobby.team(conn, choice, ack));
   socket.on('room:balance', (ack) => lobby.balance(conn, ack));
+  // Survival weapons (Phase 3.21.8).
+  socket.on('room:weapon', (weapon, ack) => lobby.weapon(conn, weapon, ack));
 
   // Gameplay: only for a player in their own room's running world. Anything else is ignored, so a
   // message can never act on another room.

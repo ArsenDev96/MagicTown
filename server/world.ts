@@ -80,9 +80,10 @@ import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../sha
 import { BOT_TUNING } from '../shared/bots.ts';
 import { BOSS_WIRE, withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import {
-  NO_MODS, damageTaken, levelOf, parsePick, rollOffer, upgradeMods, upgradedDamage, upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
+  NO_MODS, damageTaken, levelOf, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage, upgradedIntervalMs, upgradedMaxHealth, upgradedRange,
   UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradePick, type UpgradeState,
 } from '../shared/upgrades.ts';
+import { attackDistance, cadenceDue, chainTargets, DEFAULT_WEAPON, WEAPON_IDS, weaponOf, type ChainBody, type ShotMessage, type WeaponDef, type WeaponId } from '../shared/weapons.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
@@ -118,6 +119,8 @@ export interface Entrant {
   resume: [number, number, number, number] | null;
   /** Team modes (Phase 3.16): the player's team; null in Free-for-All. */
   team: TeamId | null;
+  /** The weapon chosen in the lobby (Phase 3.21.8); only a Survival world uses it. */
+  weapon?: WeaponId;
 }
 
 export interface PlayerRecord {
@@ -146,6 +149,9 @@ export interface PlayerRecord {
   flameTagged: boolean;
   /** The primary's reach for the swing in progress (m): its range, cut at the wall the page measured (Phase 3.20). */
   swingReach: number;
+  /** Survival's Plasma and Arc Blasters (Phase 3.21.8): when the next attack is due (ms, see cadenceDue), and the aim sent with this one. */
+  swingDue: number;
+  swingYaw: number | null;
   flameTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Appearance changes (Phase 3.8): when the last one was relayed (ms), the newest change waiting
@@ -215,6 +221,15 @@ interface Tally {
 
 const newTally = (): Tally => ({ powerups: 0, teleports: 0, blocked: 0, distance: 0, cells: new Set(), lastAt: 0, budget: DISTANCE_BURST });
 
+/**
+ * A Plasma or Arc Blaster's line of fire on the server's own map (Phase 3.21.8, see resolveShot; measured against the town's collision world):
+ * a target within SHOT_ON_AIM m of the aim line may stand behind at most SHOT_WALL_SLACK m of unwalkable ground (props an attack passes over
+ * or beside; a building is thicker), one further off the line behind at most SHOT_ASIDE_SLACK m.
+ */
+const SHOT_ON_AIM = 0.8;
+const SHOT_WALL_SLACK = 3;
+const SHOT_ASIDE_SLACK = 1;
+
 /** What a page keeps when it drops and reconnects (or refreshes) within the reconnect window. */
 interface Reservation {
   ko: number;
@@ -229,6 +244,8 @@ interface Reservation {
   specialReadyAt: number;
   /** Survival (Phase 3.19.3): health, kept like the scores. */
   hp: number;
+  /** Survival's slower weapons (Phase 3.21.8): when the next attack is due; a reconnect never resets it. */
+  swingDue: number;
   until: number;
 }
 
@@ -727,7 +744,7 @@ export class GameWorld {
 
   /**
    * Survival: the zombie a primary attack reaches, the way it would reach a player (nearest in range, inside the cone in front,
-   * at about the same height: the zombies stand on the town's ground, near 0), or null.
+   * at about the same height: the zombies stand on the town's ground, near 0), or null. (The Energy Pulse; the other weapons: resolveShot.)
    */
   private zombieInReach(rec: PlayerRecord, range: number, halfAngle: number, maxRise: number): number | null {
     if (!this.bots) return null;
@@ -748,6 +765,49 @@ export class GameWorld {
       bestD = d;
     });
     return best;
+  }
+
+  /**
+   * Survival's Plasma and Arc Blasters (Phase 3.21.8), at the moment the attack leaves the weapon: picks who is hit (the weapon's own
+   * geometry, nearest first; the Arc Blaster then jumps on), tells every page what to draw, and deals the damage: at once, or when the bolt gets there. Everyone
+   * is picked before anyone is hurt, so a defeat that brings in new zombies never changes this attack.
+   *
+   * Walls: the reach was already cut where the page measured the first solid along the aim. The server's own map adds two checks: a
+   * first target may not stand behind anything as thick as a building, and one well off the aim line (where the page's
+   * measurement says little) hardly behind anything at all. A jump from zombie to zombie needs a completely clear line.
+   */
+  private resolveShot(rec: PlayerRecord, w: WeaponDef): void {
+    const bots = this.bots;
+    if (!bots || !this.play) return;
+    const a = rec.info;
+    const yaw = rec.swingYaw ?? a.yaw;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const bossPad = this.sv?.boss.king.hitRadius ?? 0;
+    const bodies: (ChainBody & { bot: BotView })[] = [];
+    let first: (ChainBody & { bot: BotView }) | null = null;
+    let firstD = Infinity;
+    if (a.y <= w.maxRise) { // on a roof or high in a jump: nothing below is in reach (as for the Energy Pulse)
+      bots.forEachActive((b) => {
+        const body = { id: b.id, x: b.x, z: b.z, pad: b.kind >= BOSS_WIRE ? bossPad : 0, bot: b };
+        bodies.push(body);
+        const d = attackDistance(w.shape, rec.swingReach, b.x - a.x, b.z - a.z, fx, fz, body.pad);
+        if (d < 0 || d >= firstD) return;
+        const aside = Math.abs((b.x - a.x) * fz - (b.z - a.z) * fx) > SHOT_ON_AIM + body.pad;
+        if (!bots.sightClear(a.x, a.z, b.x, b.z, aside ? SHOT_ASIDE_SLACK : SHOT_WALL_SLACK)) return;
+        first = body;
+        firstD = d;
+      });
+    }
+    const hit = first ? chainTargets<ChainBody & { bot: BotView }>(first, bodies, w.chainRange, w.damage.length, (p, q) => bots.sightClear(p.x, p.z, q.x, q.z)) : [];
+    const msg: ShotMessage = [a.id, WEAPON_IDS.indexOf(w.id), Math.round(yaw * 1000) / 1000, Math.round(rec.swingReach * 100) / 100, hit.map((b) => b.id)];
+    this.emit('weapon:shot', msg);
+    if (!hit.length) return;
+    const land = () => {
+      if (!this.live(rec)) return;
+      hit.forEach((b, i) => { if (bots.same(b.bot)) this.hitZombie(rec, b.id, w.damage[i]); });
+    };
+    if (w.projectileSpeed > 0) this.later((firstD / w.projectileSpeed) * 1000, land); // the world's clock: a pause holds the bolt
+    else land();
   }
 
   /** What the bots need from this world: the aliens to hunt, the tagging rules, and the way to tell the pages. */
@@ -841,16 +901,18 @@ export class GameWorld {
     const kit = abilitiesFor(this.mode, team, parseLook(e.look)?.species ?? 'alien');
     info.special = 0;
     if (this.teamMode) info.team = team;
+    // Survival (Phase 3.21.8): the chosen weapon takes the Energy Pulse's place for this match.
+    if (this.sv) info.weapon = e.weapon ?? DEFAULT_WEAPON;
     const others = [...this.players.values()].map((p) => wire(p, now));
     const rec: PlayerRecord = {
       info, session: e.session, socket: e.socket, tokens: MOVE_BURST, tokensAt: now, dropped: 0, swingAt: 0,
       respawnAt: 0, protectUntil: 0, respawnTimer: undefined,
-      flameFrom: 0, flameUntil: 0, flameReach: 0, flameTagged: false, flameTimer: undefined, swingReach: 0,
+      flameFrom: 0, flameUntil: 0, flameReach: 0, flameTagged: false, flameTimer: undefined, swingReach: 0, swingDue: reserved?.swingDue ?? 0, swingYaw: null,
       lookAt: 0, lookPending: null, lookTimer: undefined,
       throwSeq: -1, throwAt: 0, refillAt: 0,
       // Abilities picked up before a refresh or a dropped connection keep their original end times.
       abilityUntil: reserved ? [...reserved.abilityUntil] : [0, 0, 0, 0],
-      team, primary: kit.primary, special: kit.special,
+      team, primary: info.weapon ?? kit.primary, special: kit.special,
       // A special's cooldown keeps running while away (a reconnect never resets it).
       specialReadyAt: reserved?.specialReadyAt ?? 0, specialSeq: -1, stompTimer: undefined,
       tally: this.tallyFor(e.session ?? `#${e.id}`),
@@ -913,7 +975,7 @@ export class GameWorld {
     if (reserve && rec.session) {
       this.reservations.set(rec.session, {
         ko: info.ko, out: info.out, respawnAt: rec.respawnAt, abilityUntil: [...rec.abilityUntil],
-        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, hp: rec.hp, until: this.now() + this.reservationMs,
+        snow: info.snow ?? 0, specialReadyAt: rec.specialReadyAt, hp: rec.hp, swingDue: rec.swingDue, until: this.now() + this.reservationMs,
       });
     }
     rec.socket.leave(this.channel);
@@ -1047,7 +1109,7 @@ export class GameWorld {
     const info = rec.info;
     const parsed = parseSwing(payload);
     if (parsed === null) return;
-    const [swing, reach] = parsed;
+    const [swing, reach, yaw] = parsed;
     // With the Flame Blaster (Phase 3.6) the same input puffs a magical flame instead of the primary
     // ability; the flame keeps the axe's pace in every mode. Otherwise the primary's own pace
     // (Phase 3.16; the axe: SWING_MIN_INTERVAL_MS, as before).
@@ -1057,6 +1119,15 @@ export class GameWorld {
     // Duplicate/out of date, or faster than the cooldown allows.
     if (swing <= info.swing || now - rec.swingAt < minInterval) return;
     if (rec.respawnAt > 0) return; // knocked out players can't swing
+    // The slower Survival weapons (Phase 3.21.8) also keep their cooldown over several attacks, Quick Pulse included.
+    const shot = this.sv && !flame ? this.shotWeapon(rec) : null;
+    if (shot) {
+      const cooldown = upgradedCooldownMs(shot.cooldownMs, rec.build.mods);
+      const due = cadenceDue(now, rec.swingDue, cooldown, Math.min(cooldown, minInterval));
+      if (due < 0) return;
+      rec.swingDue = due;
+    }
+    rec.swingYaw = yaw;
     info.swing = swing;
     rec.swingAt = now;
     rec.protectUntil = 0; // swinging ends your own spawn protection (clients do the same on player:swung)
@@ -1070,13 +1141,21 @@ export class GameWorld {
     }
   }
 
+  /** Survival (Phase 3.21.8): `rec`'s Plasma or Arc Blaster; null for the Energy Pulse and everything else, which work as they always did. */
+  private shotWeapon(rec: PlayerRecord): WeaponDef | null {
+    return rec.primary === DEFAULT_WEAPON ? null : weaponOf(rec.primary);
+  }
+
   /**
    * The reach of `rec`'s primary for this swing (Phase 3.20). The base reach as before, except the aliens' longer Energy Pulse
    * in a team mode: it is cut where the page measured the first solid in its way (the server can't see the map; the same trust
-   * as the snowballs' and the flame's stop), and a swing sent without that measurement gets only the base reach.
+   * as the snowballs' and the flame's stop), and a swing sent without that measurement gets only the base reach. Survival's Plasma and
+   * Arc Blasters (Phase 3.21.8) always need the measurement: without one they reach only as far as an unmeasured Energy Pulse.
    */
   private swingReach(rec: PlayerRecord, wall: number): number {
     if (rec.primary === 'axe') return TAG_RANGE;
+    const shot = this.shotWeapon(rec);
+    if (shot) return Math.min(upgradedRange(shot.range, rec.build.mods, shot.maxRange), wall < 0 ? PRIMARIES[DEFAULT_WEAPON].range : wall + PULSE_WALL_SLACK);
     const base = PRIMARIES[rec.primary].range;
     let range = primaryRange(rec.primary, this.teamMode ? rec.team : null);
     if (this.sv) range = upgradedRange(range, rec.build.mods); // Long Reach (Phase 3.19.6), on the strength-adjusted reach, once
@@ -1378,6 +1457,8 @@ export class GameWorld {
     const maxRise = axe ? 1.2 : def.maxRise;
     // Survival (Phase 3.19.3): the attack is for the zombies (team mates are never hit).
     if (this.survival) {
+      const shot = this.shotWeapon(rec);
+      if (shot) return this.resolveShot(rec, shot);
       const z = this.zombieInReach(rec, rec.swingReach, axe ? TAG_HALF_ANGLE : def.halfAngle, maxRise);
       if (z !== null) this.hitZombie(rec, z, this.sv!.primaryDamage);
       return;

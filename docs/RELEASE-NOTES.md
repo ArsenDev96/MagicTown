@@ -1,5 +1,11 @@
 # MagicTown release notes
 
+## Next (Phase 3.21.8, not released)
+
+- **Three weapons in Survival.** Pick yours in the room's lobby before the match: the **Energy Pulse** (as before: wide, pushes zombies back), the
+  **Plasma Blaster** (a precise bolt, 40 damage up to 18 m) or the **Arc Blaster** (lightning that jumps to up to three zombies for 30, 20 and 10).
+  Everyone chooses for themselves, upgrades work with all three, and your choice is remembered. Details in [WEAPONS.md](WEAPONS.md).
+
 ## v0.4.2: release checkpoint (not deployed yet)
 
 Replaces v0.3.0, which is live at https://magictown.onrender.com/ (commit `a4ab119`). This version also contains everything below it (the combat, camera, HUD and phone work after v0.4.0). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
