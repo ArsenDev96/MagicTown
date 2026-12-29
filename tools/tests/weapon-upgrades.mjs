@@ -84,7 +84,7 @@ if (want(1)) {
 if (only && !only.some((n) => n > 1)) { console.log(`\n${failed ? `${failed} FAILED, ` : ''}${passed} passed`); process.exit(failed ? 1 : 0); }
 
 const tuning = {
-  intermissionMs: 900, upgradeCards: 18, soloZombies: [8, 8, 8], waveMix: [[8, 0, 0]], zombieClearOfPlayers: 10, zombiesPerExtraPlayer: 0,
+  events: { chance: 0 }, intermissionMs: 900, upgradeCards: 18, soloZombies: [8, 8, 8], waveMix: [[8, 0, 0]], zombieClearOfPlayers: 10, zombiesPerExtraPlayer: 0,
   zombieTypes: { normal: { health: 1000, damage: 1, speed: 0.1 } }, healthPickups: 0, boss: { every: 99 },
 };
 const { worldCfg, page, LOCAL, worldOf, recOf, match, freeze, put, park, id, fire, stage, far, across, close } = await survivalRooms(PORT, tuning);

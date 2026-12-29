@@ -75,13 +75,13 @@ function tuft(root: Vector3, dir: Vector3, bend: Vector3, length: number, r0: nu
 /** Paint for hair: a little lighter on top, where the light catches it. */
 const hairPaint = (baseColor: string, shine: string, top: number) => (_x: number, y: number) => (y > top ? shine : baseColor);
 
-const messy: AccessoryDef = {
+const messyTufts = (dark: string, shine: string): AccessoryDef => ({
   build() {
     // A full base (forehead hairline, round over the ears, low at the back) under a crown of
     // rounded tufts sticking out every which way; the front ones flop forward.
     const edge = (az: number) => 0.8 + 0.5 * ((1 - Math.cos(az)) / 2) ** 1.2 + 0.05 * Math.sin(az * 6);
     const TOP = zombieHeadTop();
-    const parts: BufferGeometry[] = [paint(base(edge, 0.016, 44, 12), hairPaint(DARK, SHINE, TOP - 0.02))];
+    const parts: BufferGeometry[] = [paint(base(edge, 0.016, 44, 12), hairPaint(dark, shine, TOP - 0.02))];
     // Clumps lying on the head in three overlapping rings, swept round to the right and a little
     // forward (a slept-on look), with two flicks standing up on the crown.
     const clump = (pol: number, az: number, len: number, r0: number, sweep: number, lift: number) => {
@@ -90,7 +90,7 @@ const messy: AccessoryDef = {
       // Sweep direction: along the surface, towards -X (the right) and the front.
       const t = new Vector3(-1, 0, 0.12).addScaledVector(n, -new Vector3(-1, 0, 0.12).dot(n)).normalize();
       const dir = t.multiplyScalar(sweep).addScaledVector(n, lift);
-      parts.push(...tuft(root, dir, n.clone().multiplyScalar(-0.1 * sweep), len, r0, 8, 0.5).map((g) => paint(g, hairPaint(DARK, SHINE, root.y + 0.02))));
+      parts.push(...tuft(root, dir, n.clone().multiplyScalar(-0.1 * sweep), len, r0, 8, 0.5).map((g) => paint(g, hairPaint(dark, shine, root.y + 0.02))));
     };
     for (let k = 0; k < 8; k++) {
       const az = -Math.PI + (k + 0.5) * (Math.PI / 4);
@@ -102,7 +102,7 @@ const messy: AccessoryDef = {
     clump(0.14, -2.2, 0.085, 0.042, 0.45, 1);
     return { cloth: merge(parts) };
   },
-};
+});
 
 const mohawk: AccessoryDef = {
   build() {
@@ -186,9 +186,11 @@ const sprout: AccessoryDef = {
 
 export const HAIR = {
   none: null,
-  messy,
+  messy: messyTufts(DARK, SHINE),
   mohawk,
   combover,
   puff,
   sprout,
+  // The Golden Zombie's (Phase 3.21.10): worn only by a computer-controlled zombie, so not in the shared registry and never a player's.
+  'golden-tufts': messyTufts('#e0a01c', '#ffd84f'),
 };

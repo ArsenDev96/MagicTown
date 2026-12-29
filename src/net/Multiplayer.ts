@@ -58,6 +58,8 @@ export interface MultiplayerHooks {
    * `durationMs`. The local or remote player's ability timer is already updated. Survival's Full
    * Health pickup (Phase 3.19.3) is `health` (0 ms; player:health brings the new health).
    */
+  /** These went uncollected (Phase 3.21.10: a Supply Drop's, when its wave ends). */
+  onPowerupsGone?(ids: readonly number[]): void;
   onPowerupTaken(id: number, was: CollectibleKind | null, by: PlayerId, ability: AbilityKind | 'health', durationMs: number): void;
   /**
    * Snowmen (Phase 3.9.5): `list` replaces what we knew (world:init: the snowmen down right now,
@@ -489,6 +491,12 @@ export class Multiplayer {
         this.remotes.setAbility(by, i, t + durationMs / 1000);
       }
       this.hooks.onPowerupTaken(id, was, by, ability, durationMs);
+    });
+    gated('powerup:gone', (ids) => {
+      this.stats.received++;
+      if (!Array.isArray(ids)) return;
+      for (const id of ids) { this.powerups.delete(id); this.asked.delete(id); }
+      this.hooks.onPowerupsGone?.(ids);
     });
     gated('player:look', ([id, wire]) => {
       this.stats.received++;

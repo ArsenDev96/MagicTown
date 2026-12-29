@@ -7,7 +7,7 @@
 //
 // Needs a built page (npm run build) served by a server with long intermissions (time to look at the cards) and one-hit zombies:
 //   PORT=3367 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":6000,"soloZombies":[2,1,1,1,2],"waveMix":[[1,0,0]],"maxActive":2,"zombieTypes":{"normal":{"health":25}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"boss":{"every":99},"intermissionMs":6000,"soloZombies":[2,1,1,1,2],"waveMix":[[1,0,0]],"maxActive":2,"zombieTypes":{"normal":{"health":25}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 //   node server/index.ts
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';

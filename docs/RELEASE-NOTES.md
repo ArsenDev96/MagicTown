@@ -1,7 +1,10 @@
 # MagicTown release notes
 
-## Next (Phases 3.21.8 and 3.21.9, not released)
+## Next (Phases 3.21.8 to 3.21.10, not released)
 
+- **Surprise waves in Survival.** From wave 3 on, a wave sometimes has a twist: **Runner Rush**, **Tank Invasion**, **Mystery Horde** (a random mix),
+  **Supercharged** (weapons fire faster), **Supply Drop** (extra health and shields on the ground) or a **Golden Zombie** that restores your full health when
+  you defeat it. Never on the King's waves and never twice in a row.
 - **Three weapons in Survival.** Pick yours in the room's lobby before the match: the **Energy Pulse** (as before: wide, pushes zombies back), the
   **Plasma Blaster** (a precise bolt, 40 damage up to 18 m) or the **Arc Blaster** (lightning that jumps to up to three zombies for 30, 20 and 10).
   Everyone chooses for themselves, upgrades work with all three, and your choice is remembered. Details in [WEAPONS.md](WEAPONS.md).

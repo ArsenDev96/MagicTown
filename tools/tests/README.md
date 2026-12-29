@@ -698,7 +698,7 @@ The game has exactly three modes (Free-for-All, Aliens vs. Zombies, Survival). I
 
 ```
 PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 node server/index.ts
 node tools/tests/survival.mjs http://localhost:3360/
 node tools/tests/survival-ui.mjs http://localhost:3360/   # after npm run build
@@ -710,7 +710,7 @@ node tools/tests/survival-ui.mjs http://localhost:3360/   # after npm run build
 
 ```
 PORT=3361 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 SOLO_TESTING=1 \
-SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"waveMix":[[1,0,0]],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"waveMix":[[1,0,0]],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 node server/index.ts
 node tools/tests/survival-pause.mjs http://localhost:3361/                 # the pause over the wire (solo, multiplayer, Free-for-All)
 node tools/tests/zombie-lod.mjs http://localhost:3361/ [--shots DIR]       # after npm run build: a zombie at 8, 18 and 45 m, Auto/Low/Medium/High
@@ -732,10 +732,10 @@ node tools/tests/strengths-ui.mjs http://localhost:3312/                        
 
 ```
 PORT=3362 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"boss":{"king":{"health":300}},"upgradeCards":12}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"boss":{"king":{"health":300}},"upgradeCards":12}' \
 node server/index.ts
 PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
 node server/index.ts
 node tools/tests/upgrades.mjs http://localhost:3362/ [--part solo]    # (parts: rules, solo, coop; they can run side by side) rules, every upgrade's effect, picks, revival, reconnect, pause, rematch
 node tools/tests/upgrades.mjs http://localhost:3363/ --cards 3        # the real three random cards and the automatic pick
@@ -750,7 +750,7 @@ expects each zombie hit to deal the zombie damage reduced by the player's curren
 ```
 node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs --no-server    # rules and headless simulations only
 PORT=3364 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":12}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":12}' \
 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/zombie-types.mjs http://localhost:3364/      # plus over the wire
 PORT=3365 SOLO_TESTING=1 node server/index.ts
@@ -767,11 +767,11 @@ with the commands in their headers. The page test turns the falling snow off whi
 ```
 node --disable-warning=ExperimentalWarning tools/tests/endless.mjs --no-server    # rules and headless simulations only
 PORT=3366 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":30,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":10,"maxActive":2,"endless":{"after":2,"zombiesPerWave":0.5,"healthPerWave":0.5,"damagePerWave":0.5,"speedPerWave":0.05,"maxHealthFactor":2,"maxDamageFactor":3,"maxSpeedFactor":1.1},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"playerHealth":30,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":10,"maxActive":2,"endless":{"after":2,"zombiesPerWave":0.5,"healthPerWave":0.5,"damagePerWave":0.5,"speedPerWave":0.05,"maxHealthFactor":2,"maxDamageFactor":3,"maxSpeedFactor":1.1},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/endless.mjs http://localhost:3366/      # plus over the wire (about 3 min)
 PORT=3367 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":6000,"soloZombies":[2,1,1,1,2],"waveMix":[[1,0,0]],"maxActive":2,"zombieTypes":{"normal":{"health":25}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"boss":{"every":99},"intermissionMs":6000,"soloZombies":[2,1,1,1,2],"waveMix":[[1,0,0]],"maxActive":2,"zombieTypes":{"normal":{"health":25}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 node server/index.ts
 node tools/tests/endless-ui.mjs http://localhost:3367/ [--shots DIR]                             # after npm run build
 ```
@@ -793,11 +793,11 @@ Survival has no victory any more: `survival.mjs`, `upgrades.mjs`, `zombie-types.
 ```
 node --disable-warning=ExperimentalWarning tools/tests/boss.mjs --no-server    # rules and headless simulations only (about 1 min)
 PORT=3368 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":2,"king":{"health":300,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":3500,"cooldownMs":4000,"count":2,"maxAlive":3,"maxPerBoss":5}},"upgradeCards":9}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":2,"king":{"health":300,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":3500,"cooldownMs":4000,"count":2,"maxAlive":3,"maxPerBoss":5}},"upgradeCards":9}' \
 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/boss.mjs http://localhost:3368/      # plus over the wire
 PORT=3369 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":2}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":4,"introMs":1500},"slam":{"firstMs":3000,"cooldownMs":5000,"windupMs":1800,"damage":4},"summon":{"firstMs":4000,"cooldownMs":6000,"count":1,"maxAlive":2,"maxPerBoss":3}}}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":4000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":2}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":4,"introMs":1500},"slam":{"firstMs":3000,"cooldownMs":5000,"windupMs":1800,"damage":4},"summon":{"firstMs":4000,"cooldownMs":6000,"count":1,"maxAlive":2,"maxPerBoss":3}}}' \
 node server/index.ts
 node tools/tests/boss-ui.mjs http://localhost:3369/ [--shots DIR] [--qualities auto,low] [--looks-only | --phone-only | --skip-looks]   # after npm run build
 ```
@@ -826,13 +826,13 @@ node tools/tests/release-page.mjs 3400
 
 # The two mobile layout fixes (after npm run build)
 PORT=3370 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":3000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":2,"introMs":1500},"slam":{"firstMs":8000,"damage":2},"summon":{"firstMs":60000}}}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":3000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":2,"introMs":1500},"slam":{"firstMs":8000,"damage":2},"summon":{"firstMs":60000}}}' \
 node server/index.ts
 node tools/tests/release-layout.mjs http://localhost:3370/ [--shots DIR]
 
 # The Protection Shield against the Ground Slam
 PORT=3371 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 POWERUP_KINDS=shield MAX_POWERUPS=40 \
-SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":5000,"damage":3,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":60000}},"upgradeCards":9}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":5000,"damage":3,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":60000}},"upgradeCards":9}' \
 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/boss-shield.mjs http://localhost:3371/
 ```
@@ -877,7 +877,7 @@ numbers the ones that expect a single hit to knock someone out fail at exactly t
 ```
 npm run build
 PORT=3370 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":7000,"playerHealth":60,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":6}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":6,"introMs":1500},"slam":{"firstMs":5000,"cooldownMs":6000,"windupMs":1800,"damage":2},"summon":{"firstMs":60000}}}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":7000,"playerHealth":60,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":6}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":6,"introMs":1500},"slam":{"firstMs":5000,"cooldownMs":6000,"windupMs":1800,"damage":2},"summon":{"firstMs":60000}}}' \
 node server/index.ts
 node tools/tests/mobile-review.mjs http://localhost:3370/ [--shots DIR] [--only 844x390,390x844]
 ```
@@ -912,7 +912,7 @@ pass's fixes it fails 36 checks.
 ```
 npm run build
 PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 node server/index.ts
 node --disable-warning=ExperimentalWarning tools/tests/survival-no-snowballs.mjs http://localhost:3360/ [--shots DIR]
 ```
@@ -928,10 +928,10 @@ node --disable-warning=ExperimentalWarning tools/tests/survival-no-snowballs.mjs
 ```
 npm run build
 PORT=3371 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":1000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":4000,"speed":0.03,"damage":1}},"zombieClearOfPlayers":12,"maxActive":1}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":600000,"playerHealth":1000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":4000,"speed":0.03,"damage":1}},"zombieClearOfPlayers":12,"maxActive":1}' \
 node server/index.ts
 PORT=3372 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":100000,"soloZombies":[4,4,4,4,4],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.3,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":600000,"playerHealth":100000,"soloZombies":[4,4,4,4,4],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.3,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4}' \
 node server/index.ts
 node tools/tests/aim.mjs [http://localhost:3371/] [--surround http://localhost:3372/] [--shots DIR]
 node tools/tests/aim.mjs --no-server        # only the aim geometry (src/combat/aim.ts)
@@ -955,7 +955,7 @@ npm run build
 # crowd server (six zombies that do not die, a player that cannot be defeated) for Survival and the touch checks; Free-for-All and
 # Aliens vs. Zombies use raw Socket.IO opponents on the same server
 PORT=3380 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":100000,"soloZombies":[6,6,6,6,6],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.0,"damage":1}},"zombieClearOfPlayers":12,"maxActive":6}' \
+SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":600000,"playerHealth":100000,"soloZombies":[6,6,6,6,6],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.0,"damage":1}},"zombieClearOfPlayers":12,"maxActive":6}' \
 node server/index.ts
 node tools/tests/mobile-combat.mjs http://localhost:3380/ [--shots DIR] [--only 667x320,844x340n] [--modes ffa,avz,survival,touch] [--json FILE]
 # the boss, upgrade cards, Ground Slam and results: the v0.4.0 mobile review's server (above) and
@@ -1010,6 +1010,27 @@ overlapping), a click, a key, real taps, the HUD's share afterwards; the echo, t
 chain and the sparks in play.
 
 `survival.mjs` now knows that wave 5 is the Zombie King's (his escorts and those he summons), and `upgrades.mjs` gives him little health.
+
+## Phase 3.21.10: random wave events
+
+```
+# rules and server (rooms inside the test's own process); the sections can share the work on different ports
+node --disable-warning=ExperimentalWarning tools/tests/events.mjs 3150 [--only=2,3]
+# real Chrome, after npm run build: two servers, commands in the file header; the sizes can share the work
+node --disable-warning=ExperimentalWarning tools/tests/events-ui.mjs http://localhost:3389/ --only 667x320,844x340n [--shots DIR]
+node --disable-warning=ExperimentalWarning tools/tests/events-ui.mjs http://localhost:3390/ --part golden [--shots DIR]
+# cost with 24 zombies, an ordinary wave against each event, nothing else running
+node --disable-warning=ExperimentalWarning tools/performance/events.mjs --part server
+node --disable-warning=ExperimentalWarning tools/performance/events.mjs --part client
+```
+
+`events.mjs`: how often events come and when never; each event's mix; the director over whole matches; the three weapons' measured paces with Supercharged
+and Quick Pulse; the supplies' places, single collection and removal; the Golden Zombie's numbers and single reward; two players, pause, reconnect, defeat
+and rematch. `events-ui.mjs`: the announcement and the chip for all six events on a desktop and the eight landscape phone sizes (on screen, nothing cut off
+or overlapping, the HUD's share of the screen, the middle clear afterwards); how golden the Golden Zombie is at 7, 18, 40 and 80 m on Low and High.
+
+**Events are random:** a suite that plays past wave 2 switches them off with `"events":{"chance":0}` in its `SURVIVAL_TUNING`, or names them with
+`"events":{"firstWave":1,"plan":{"1":"supply-drop"}}`.
 
 ## v0.4.2 release checks
 

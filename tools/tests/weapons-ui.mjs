@@ -5,7 +5,7 @@
 //
 // Server (production build first): zombies that walk up slowly, do not die and hardly hurt, so every shot can be set up:
 //   PORT=3385 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":100000,"soloZombies":[6,6,6,6,6],"zombiesPerExtraPlayer":0,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.4,"damage":1}},"zombieClearOfPlayers":12,"maxActive":6}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":600000,"playerHealth":100000,"soloZombies":[6,6,6,6,6],"zombiesPerExtraPlayer":0,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.4,"damage":1}},"zombieClearOfPlayers":12,"maxActive":6}' \
 //   node server/index.ts
 // Look at the screenshots: boxes cannot say whether a weapon is readable.
 import { mkdirSync } from 'node:fs';

@@ -16,7 +16,7 @@ import { launchChrome, startServer, sleep, save, opts, pct, r2, mean, summarizeP
 import { SURVIVAL } from '../../shared/survival.ts';
 
 const o = opts({ out: 'phase-3.19.1/survival.json', port: 3370, seconds: 40, only: '' });
-const TUNING = JSON.stringify({ intermissionMs: 1200, soloZombies: [24, 24, 24, 24, 24], zombiesPerExtraPlayer: 0 });
+const TUNING = JSON.stringify({ events: { chance: 0 }, intermissionMs: 1200, soloZombies: [24, 24, 24, 24, 24], zombiesPerExtraPlayer: 0 });
 
 const INSTALL = () => {
   window.__ws = { bytes: 0, msgs: 0, botBytes: 0, survBytes: 0 };
@@ -180,7 +180,7 @@ async function horde() {
 }
 
 async function repeat() {
-  const server = await startServer(o.port, { MAX_POWERUPS: '0', ROOM_CLEANUP_MS: '1500', SURVIVAL_TUNING: JSON.stringify({ intermissionMs: 400, soloZombies: [2, 2, 2, 2, 2], zombieTypes: { normal: { health: 25 }, runner: { health: 25 }, tank: { health: 25 } } }) });
+  const server = await startServer(o.port, { MAX_POWERUPS: '0', ROOM_CLEANUP_MS: '1500', SURVIVAL_TUNING: JSON.stringify({ events: { chance: 0 }, intermissionMs: 400, soloZombies: [2, 2, 2, 2, 2], zombieTypes: { normal: { health: 25 }, runner: { health: 25 }, tank: { health: 25 } } }) });
   const t0 = Date.now();
   const matches = [];
   try {

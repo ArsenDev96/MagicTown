@@ -14,7 +14,7 @@
 //
 // Needs a built page (npm run build) served by (short waves, a boss every third wave, low health so the match ends soon):
 //   PORT=3370 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":7000,"playerHealth":60,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":6}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":6,"introMs":1500},"slam":{"firstMs":5000,"cooldownMs":6000,"windupMs":1800,"damage":2},"summon":{"firstMs":60000}}}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":7000,"playerHealth":60,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":6}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":6,"introMs":1500},"slam":{"firstMs":5000,"cooldownMs":6000,"windupMs":1800,"damage":2},"summon":{"firstMs":60000}}}' \
 //   node server/index.ts
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';

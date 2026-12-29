@@ -78,13 +78,14 @@ import { SNOWBALL_POINTS } from '../shared/snowball-points.ts';
 import { SNOWBALLS, SNOWBALL_MAX_FLIGHT_S, parseSupplyId, parseThrow, snowballHeight, snowballSweep } from '../shared/snowballs.ts';
 import { SNOWMAN, SNOWMAN_CYCLE_MS, SNOWMAN_SPOTS, parseSnowmanId } from '../shared/snowmen.ts';
 import { BOT_TUNING } from '../shared/bots.ts';
-import { BOSS_WIRE, HIT_CRIT, HIT_FROST, HIT_SHOCK, withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
+import { BOSS_WIRE, HIT_CRIT, HIT_FROST, HIT_GOLD, HIT_SHOCK, withTuning, type HealthCause, type HealthMessage, type PausedMessage, type PauseReply, type SurvivalOverrides, type SurvivalResult, type SurvivalTuning, type ZombieHitMessage } from '../shared/survival.ts';
 import {
   NO_MODS, chainDamage, damageTaken, fitsWeapon, levelOf, parsePick, rollOffer, upgradeMods, upgradedCooldownMs, upgradedDamage, upgradedHalfAngle, upgradedIntervalMs,
-  upgradedKnockback, upgradedMaxHealth, upgradedRange,
+  upgradedKnockback, upgradedMaxHealth, upgradedRange, withCooldownFactor,
   UPGRADES, UPGRADE_DEFS, UPGRADE_IDS, type PickReply, type UpgradeId, type UpgradeLevels, type UpgradeMods, type UpgradeOffer, type UpgradePick, type UpgradeState, type UpgradeTestTuning,
 } from '../shared/upgrades.ts';
 import { attackDistance, cadenceDue, chainTargets, DEFAULT_WEAPON, SHOT_EXTRA, SHOT_THROUGH, WEAPON_IDS, weaponOf, type ChainBody, type ShotMessage, type WeaponDef, type WeaponId } from '../shared/weapons.ts';
+import { eventCooldownFactor, supplyKinds, WAVE_EVENTS } from '../shared/events.ts';
 import type { SurvivalDirector, SurvivalHost } from './survival.ts'; // the class arrives through WorldConfig.survival, only when Survival is possible
 import type { BotHost, BotManager, BotTarget, BotView } from './bots.ts'; // the class itself arrives through WorldConfig.botManager, only when bots are on
 
@@ -269,6 +270,8 @@ interface Collectible {
   kind: CollectibleKind;
   /** Index into POWERUP_POINTS. */
   spot: number;
+  /** A Supply Drop's (Phase 3.21.10): apart from the usual pickups' numbers, never replaced, gone when its wave ends. */
+  supply?: true;
 }
 
 /** A snowball in flight. Its path: from the thrower's feet (ox, oy, oz) offset to the throwing hand, along (dx, dz). */
@@ -511,6 +514,8 @@ export class GameWorld {
       send: (state) => { if (!this.disposed) this.emit('survival:state', state); },
       end: (result) => { if (!this.disposed) this.survivalEnd?.(result); },
       slam: (x, z, radius, damage, bossId) => this.bossSlam(x, z, radius, damage, bossId),
+      eventStart: (id) => { this.log(`wave event: ${id}`); if (id === 'supply-drop') this.dropSupplies(); },
+      eventEnd: (id) => { if (id === 'supply-drop') this.clearSupplies(); },
     };
   }
 
@@ -740,17 +745,20 @@ export class GameWorld {
     const effects = (slowed(mods.frostFactor, mods.frostMs, false) ? HIT_FROST : 0)
       | (slowed(mods.shockFactor, mods.shockMs, true) ? HIT_SHOCK : 0) // Paralysis (Phase 3.21.9), by the same rules
       | (crit ? HIT_CRIT : 0);
+    const golden = r.defeated && this.director.takeGolden(id); // the Golden Zombie (Phase 3.21.10): true for one hit only
     const pushed = r.defeated || !push ? 0 : this.knockZombie(rec, id);
     const msg: ZombieHitMessage = [id, r.hp, r.max, rec.info.id, rec.info.ko, r.defeated ? 1 : 0];
-    if (effects || pushed > 0) msg.push(effects);
+    if (effects || pushed > 0 || golden) msg.push(effects | (golden ? HIT_GOLD : 0));
     if (pushed > 0) msg.push(pushed);
     this.emit('zombie:hit', msg);
     if (!r.defeated) return;
     this.bots.deactivate(id);
     // Recovery (Phase 3.19.6): health back for every zombie defeated, if in play and not full.
     const max = this.maxHp(rec.build);
-    if (mods.healPerDefeat > 0 && this.live(rec) && rec.respawnAt === 0 && rec.hp > 0 && rec.hp < max) {
-      this.setHealth(rec, Math.min(max, rec.hp + mods.healPerDefeat), 'regen', 0);
+    // The golden one: all of it (a player who went down in the meantime stays down, as with Recovery).
+    if ((golden || mods.healPerDefeat > 0) && this.live(rec) && rec.respawnAt === 0 && rec.hp > 0 && rec.hp < max) {
+      if (golden) this.setHealth(rec, max, 'pickup', 0);
+      else this.setHealth(rec, Math.min(max, rec.hp + mods.healPerDefeat), 'regen', 0);
     }
     this.director.zombieDefeated(id);
   }
@@ -1194,14 +1202,15 @@ export class GameWorld {
     // (Phase 3.16; the axe: SWING_MIN_INTERVAL_MS, as before).
     const flame = rec.abilityUntil[FLAME] > now;
     let minInterval = flame || rec.primary === 'axe' ? SWING_MIN_INTERVAL_MS : PRIMARIES[rec.primary].minIntervalMs;
-    if (this.sv && !flame && rec.primary !== 'axe') minInterval = upgradedIntervalMs(minInterval, rec.build.mods); // Quick Pulse (Phase 3.19.6)
+    const pace = this.sv ? withCooldownFactor(rec.build.mods, eventCooldownFactor(this.director?.event)) : NO_MODS; // Quick Pulse (Phase 3.19.6), Supercharged (Phase 3.21.10)
+    if (this.sv && !flame && rec.primary !== 'axe') minInterval = upgradedIntervalMs(minInterval, pace);
     // Duplicate/out of date, or faster than the cooldown allows.
     if (swing <= info.swing || now - rec.swingAt < minInterval) return;
     if (rec.respawnAt > 0) return; // knocked out players can't swing
     // The slower Survival weapons (Phase 3.21.8) also keep their cooldown over several attacks, Quick Pulse included.
     const shot = this.sv && !flame ? this.shotWeapon(rec) : null;
     if (shot) {
-      const cooldown = upgradedCooldownMs(shot.cooldownMs, rec.build.mods);
+      const cooldown = upgradedCooldownMs(shot.cooldownMs, pace);
       const due = cadenceDue(now, rec.swingDue, cooldown, Math.min(cooldown, minInterval));
       if (due < 0) return;
       rec.swingDue = due;
@@ -1320,7 +1329,7 @@ export class GameWorld {
     rec.tally.powerups++;
     const msg: TakenMessage = [cid, info.id, ability, durationMs];
     this.emit('powerup:taken', msg);
-    this.scheduleCollectible(c.spot);
+    if (!c.supply) this.scheduleCollectible(c.spot);
     this.log(`${info.name} collected ${c.kind}${c.kind === 'mystery' ? ' → ' + ability : ''}`);
   }
 
@@ -1331,13 +1340,13 @@ export class GameWorld {
    */
   private collectHealth(rec: PlayerRecord, c: Collectible, cid: number): void {
     const max = this.maxHealth(rec); // Survival: the upgraded maximum (Vitality, Phase 3.19.6)
-    if (this.healthMax <= 0 || rec.hp <= 0 || rec.hp >= max) return;
+    if ((this.healthMax <= 0 && !c.supply) || rec.hp <= 0 || rec.hp >= max) return;
     this.collectibles.delete(cid); // synchronous: a second request for it finds nothing
     rec.tally.powerups++;
     const msg: TakenMessage = [cid, rec.info.id, 'health', 0];
     this.emit('powerup:taken', msg);
     this.setHealth(rec, max, 'pickup', 0);
-    this.scheduleHealth(c.spot);
+    if (!c.supply) this.scheduleHealth(c.spot);
     this.log(`${rec.info.name} collected Full Health`);
   }
 
@@ -1815,10 +1824,10 @@ export class GameWorld {
     return null;
   }
 
-  /** Collectibles of the random kinds lying in the town (Survival's Full Health pickups are counted apart). */
+  /** Collectibles of the random kinds lying in the town (Survival's Full Health pickups are counted apart; a Supply Drop's never count). */
   private countOf(health: boolean): number {
     let n = 0;
-    for (const c of this.collectibles.values()) if ((c.kind === 'health') === health) n++;
+    for (const c of this.collectibles.values()) if (!c.supply && (c.kind === 'health') === health) n++;
     return n;
   }
 
@@ -1839,6 +1848,30 @@ export class GameWorld {
     const c: Collectible = { id: this.nextCollectibleId++, kind: 'health', spot };
     this.collectibles.set(c.id, c);
     this.emit('powerup:spawned', collectibleMessage(c));
+  }
+
+  /**
+   * The Supply Drop event (Phase 3.21.10): its pickups appear on free spots of reachable ground, near the players when there are enough such
+   * spots. They are on top of the usual ones and never replaced.
+   */
+  private dropSupplies(): void {
+    const { count, nearPlayers } = WAVE_EVENTS.supplyDrop;
+    const near = this.healthSpots.filter((i) => [...this.players.values()].some((p) => Math.hypot(p.info.x - POWERUP_POINTS[i].x, p.info.z - POWERUP_POINTS[i].z) <= nearPlayers));
+    for (const kind of supplyKinds(Math.random)) {
+      const spot = this.pickSpot(-1, near.length >= count * 2 ? near : this.healthSpots);
+      if (spot === null) return;
+      const c: Collectible = { id: this.nextCollectibleId++, kind, spot, supply: true };
+      this.collectibles.set(c.id, c);
+      this.emit('powerup:spawned', collectibleMessage(c));
+    }
+  }
+
+  /** Its wave is over: what nobody took goes. */
+  private clearSupplies(): void {
+    const ids: number[] = [];
+    for (const c of this.collectibles.values()) if (c.supply) ids.push(c.id);
+    for (const id of ids) this.collectibles.delete(id);
+    if (ids.length && !this.disposed) this.emit('powerup:gone', ids);
   }
 
   /** A taken Full Health pickup is replaced after a random delay (healthRespawnMinMs–healthRespawnMaxMs). */

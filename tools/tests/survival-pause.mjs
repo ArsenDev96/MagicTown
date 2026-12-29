@@ -5,7 +5,7 @@
 // Start the server first with this tuning (short intermissions, zombies that appear 10 m away so they reach us quickly, quick
 // Full Health respawns); damage, health, immunity and cooldowns stay as shared/survival.ts says:
 //   PORT=3361 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 SOLO_TESTING=1 \
-//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"waveMix":[[1,0,0]],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":4000,"soloZombies":[2,2,2,2,2],"waveMix":[[1,0,0]],"zombieClearOfPlayers":10,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 //   node server/index.ts
 //
 // Covers: pausing and resuming a solo match (the server's answer, world:paused, the paused survival state); zombies standing
@@ -19,7 +19,7 @@ import { ABILITY_KINDS } from '../../shared/powerups.ts';
 
 const args = process.argv.slice(2);
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3361/').replace(/\/?$/, '/');
-const TUNING = { intermissionMs: 4000, soloZombies: [2, 2, 2, 2, 2], waveMix: [[1, 0, 0]], zombieClearOfPlayers: 10, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
+const TUNING = { events: { chance: 0 }, intermissionMs: 4000, soloZombies: [2, 2, 2, 2, 2], waveMix: [[1, 0, 0]], zombieClearOfPlayers: 10, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
 const T = withTuning(TUNING); // all Normal zombies here: zombie-types.mjs covers the other kinds (Phase 3.19.7)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);

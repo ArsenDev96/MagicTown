@@ -14,7 +14,7 @@
 //
 // Server for part 3 (one-hit zombies that grow fast: endless from wave 3, every factor capped low so the caps are reached):
 //   PORT=3366 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":30,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":10,"maxActive":2,"endless":{"after":2,"zombiesPerWave":0.5,"healthPerWave":0.5,"damagePerWave":0.5,"speedPerWave":0.05,"maxHealthFactor":2,"maxDamageFactor":3,"maxSpeedFactor":1.1},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"playerHealth":30,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":10,"maxActive":2,"endless":{"after":2,"zombiesPerWave":0.5,"healthPerWave":0.5,"damagePerWave":0.5,"speedPerWave":0.05,"maxHealthFactor":2,"maxDamageFactor":3,"maxSpeedFactor":1.1},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 //   node server/index.ts
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -186,7 +186,7 @@ function director(players, tuning = {}, seed = 5) {
   const ps = Array.from({ length: players }, (_, i) => ({ id: i + 1, x: SPAWN_POINTS[i % SPAWN_POINTS.length].x, y: 0.1, z: SPAWN_POINTS[i % SPAWN_POINTS.length].z, alive: true }));
   const sent = [], ends = [];
   const host = { eachPlayer: (fn) => ps.forEach(fn), intermission() {}, send: (s) => sent.push(s), end: (r) => ends.push(r) };
-  const d = new SurvivalDirector(host, m, seed * 31, tuning);
+  const d = new SurvivalDirector(host, m, seed * 31, { events: { chance: 0 }, ...tuning });
   const spawned = [];
   const activate = m.activate.bind(m);
   m.activate = (n, avoid, clear, specs, ids) => {
@@ -350,7 +350,7 @@ function directorRuns() {
 
 // --- 3. Over the wire -------------------------------------------------------------------------------------------------------
 const TUNING = {
-  intermissionMs: 1500, playerHealth: 30, soloZombies: [1, 1, 1, 1, 1], waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 10, damage: 1 } },
+  events: { chance: 0 }, intermissionMs: 1500, playerHealth: 30, soloZombies: [1, 1, 1, 1, 1], waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 10, damage: 1 } },
   zombieClearOfPlayers: 10, maxActive: 2,
   endless: { after: 2, zombiesPerWave: 0.5, healthPerWave: 0.5, damagePerWave: 0.5, speedPerWave: 0.05, maxHealthFactor: 2, maxDamageFactor: 3, maxSpeedFactor: 1.1 },
   healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000,

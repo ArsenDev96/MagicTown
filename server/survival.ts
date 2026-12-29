@@ -11,6 +11,9 @@
  *   every 10th wave (Phase 3.19.9): the Zombie King first, then fewer ordinary zombies (bossEscorts); his fight (server/boss.ts)
  *           runs his abilities, and the zombies he summons join the wave (its goal grows), so it ends when he and all of them are down
  *
+ *   from wave 3 (Phase 3.21.10): a wave between the bosses may have a random event (shared/events.ts), picked here when it begins and
+ *           over when it is cleared or lost; the world carries out what concerns the players (faster weapons, extra pickups, the reward)
+ *
  * Balancing numbers: shared/survival.ts. Zombie movement and swipes: server/bots.ts. The world (server/world.ts) decides hits
  * and health, tells the director who stands where and who is in play, and reports every zombie it defeats (zombieDefeated).
  */
@@ -20,6 +23,7 @@ import {
   type BossKind, type BossRecord, type SurvivalOverrides, type SurvivalPhase, type SurvivalResult, type SurvivalState, type SurvivalTuning,
   type WavePower, type ZombieKind,
 } from '../shared/survival.ts';
+import { eventMix, rollWaveEvent, type PastEvent, type WaveEventId } from '../shared/events.ts';
 import { BossFight } from './boss.ts';
 import { POWERUP_POINTS } from '../shared/powerup-points.ts';
 import type { BotManager, BotSpec } from './bots.ts';
@@ -45,6 +49,9 @@ export interface SurvivalHost {
   /** Every director step while the match runs (never while paused or over): health regeneration (Phase 3.19.6). */
   tick?(): void;
   send(state: SurvivalState): void;
+  /** A wave event begins with its wave, and ends with it (Phase 3.21.10): cleared, lost or stopped; exactly one end for every start. */
+  eventStart?(id: WaveEventId): void;
+  eventEnd?(id: WaveEventId): void;
   /** The match is over (every player down); the room ends the round. */
   end(result: SurvivalResult): void;
   /**
@@ -74,6 +81,18 @@ export const HEALTH_SPOTS: readonly number[] = POWERUP_POINTS
   .map((p, i) => ({ p, i }))
   .filter(({ p }) => p.y <= 0.5 && walkable(p.x, p.z) && room(p.x, p.z) >= 2)
   .map(({ i }) => i);
+
+/** mulberry32: a small seeded random number generator. */
+function dice(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 export class SurvivalDirector {
   /** The Full Health pickups' spots (the world reads them through the class it was given). */
@@ -117,6 +136,13 @@ export class SurvivalDirector {
   private activeBank = 0;
   private activeSince = 0;
   private readonly rng: () => number;
+  /** Wave events (Phase 3.21.10): this wave's, the match's last one, and their own dice (so the waves' shuffles are what they always were). */
+  private current: WaveEventId | null = null;
+  private lastEvent: PastEvent | null = null;
+  private readonly eventRng: () => number;
+  /** Golden Zombie: its place in the queue (-1: none to come) and its bot id while it is in play (0: not). */
+  private goldenAt = -1;
+  private golden = 0;
   private lastSentAt = 0;
   private alive = 0;
   private total = 0;
@@ -129,14 +155,8 @@ export class SurvivalDirector {
     this.host = host;
     this.bots = bots;
     this.tuning = withTuning(tuning);
-    let a = (seed ^ 0x5bd1e995) >>> 0; // mulberry32: the waves' shuffles, reproducible per room and round
-    this.rng = () => {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+    this.rng = dice(seed ^ 0x5bd1e995); // the waves' shuffles, reproducible per room and round
+    this.eventRng = dice(seed ^ 0x2c1b3c6d);
   }
 
   /** What a zombie of `kind` is like in this match, for the current wave's players (Phase 3.19.7; a boss: Phase 3.19.9). */
@@ -180,6 +200,18 @@ export class SurvivalDirector {
     return this.bossRecord;
   }
 
+  /** The running wave's event (Phase 3.21.10), or null: an ordinary wave, or none is running. */
+  get event(): WaveEventId | null {
+    return this.current;
+  }
+
+  /** Zombie `id` was defeated: was it the golden one? True once only, so its reward can never be given twice. */
+  takeGolden(id: number): boolean {
+    if (this.golden === 0 || id !== this.golden) return false;
+    this.golden = 0;
+    return true;
+  }
+
   /** The clock of time in play: runs while the director runs. */
   private clockOn(): void {
     if (this.activeSince === 0) this.activeSince = Date.now();
@@ -219,6 +251,7 @@ export class SurvivalDirector {
       ...(p.health !== 1 || p.damage !== 1 || p.speed !== 1 ? { power: [p.health, p.damage, p.speed] } : {}),
       ...(this.paused ? { paused: true } : {}),
       ...(this.fight && this.phase === 'wave' ? { boss: this.fight.state(this.bots.now()) } : {}),
+      ...(this.current ? { event: { id: this.current, ...(this.golden ? { golden: this.golden } : {}) } } : {}),
     };
   }
 
@@ -238,6 +271,7 @@ export class SurvivalDirector {
     this.timer = undefined;
     this.paused = false;
     this.clockOff();
+    this.endEvent();
   }
 
   get isPaused(): boolean {
@@ -289,6 +323,7 @@ export class SurvivalDirector {
   /** The world defeated one of this wave's zombies, `id` (once per zombie: the world takes it out of play first). */
   zombieDefeated(id = 0): void {
     if (this.disposed || this.finished || this.phase !== 'wave') return;
+    this.takeGolden(id); // its id may come back as an ordinary zombie at once
     this.defeated++;
     this.stats.defeated++;
     const f = this.fight;
@@ -324,6 +359,7 @@ export class SurvivalDirector {
     const players = Math.max(1, this.total);
     const boss = isBossWave(wave, this.tuning); // Phase 3.19.9: the King and a smaller horde
     this.endFight();
+    this.endEvent();
     this.wave = wave;
     this.phase = 'wave';
     this.goal = boss ? bossEscorts(wave, players, this.tuning) + 1 : zombiesForWave(wave, players, this.tuning);
@@ -335,7 +371,10 @@ export class SurvivalDirector {
     this.power = wavePower(wave, this.tuning);
     this.bots.health = zombieHealthFor(players, this.tuning, 'normal', this.power.health);
     // The wave's kinds, shuffled (Fisher–Yates), so Runners and Tanks turn up throughout the wave rather than in a block.
-    this.mix = waveKinds(wave, boss ? this.goal - 1 : this.goal, this.tuning);
+    // An event (Phase 3.21.10) may bring its own proportions; the number of zombies and their strength stay the wave's.
+    const event = rollWaveEvent(wave, boss, this.lastEvent, this.eventRng, this.tuning.events);
+    const mix = eventMix(event, this.eventRng);
+    this.mix = waveKinds(wave, boss ? this.goal - 1 : this.goal, mix ? { waveMix: [mix] } : this.tuning);
     const queue: (ZombieKind | BossKind)[] = [];
     ZOMBIE_KINDS.forEach((k, i) => { for (let n = 0; n < this.mix[i]; n++) queue.push(k); });
     for (let i = queue.length - 1; i > 0; i--) {
@@ -344,9 +383,39 @@ export class SurvivalDirector {
     }
     if (boss) queue.unshift('king'); // he comes first, while every slot is free
     this.queue = queue;
+    if (event) this.startEvent(event);
     this.bots.setPopulation(0, [], 0);
     this.topUp();
     this.send();
+  }
+
+  // --- Wave events (Phase 3.21.10) --------------------------------------------------------------------------------
+
+  private startEvent(id: WaveEventId): void {
+    this.current = id;
+    this.lastEvent = { wave: this.wave, id };
+    if (id === 'golden-zombie') {
+      // One of the wave's first zombies: a Normal one, or (a wave without any) another in whose place a Normal one comes.
+      const first = this.queue.slice(0, Math.max(1, this.tuning.maxActive));
+      const normal = first.flatMap((k, i) => (k === 'normal' ? [i] : []));
+      const from = normal.length ? normal : first.map((_, i) => i);
+      this.goldenAt = from[Math.min(from.length - 1, Math.floor(this.eventRng() * from.length))];
+      if (!normal.length) {
+        this.mix[kindIndex(this.queue[this.goldenAt] as ZombieKind)]--;
+        this.mix[0]++;
+        this.queue[this.goldenAt] = 'normal';
+      }
+    }
+    this.host.eventStart?.(id);
+  }
+
+  /** The wave is over, however it ended: so is its event. */
+  private endEvent(): void {
+    const id = this.current;
+    this.current = null;
+    this.goldenAt = -1;
+    this.golden = 0;
+    if (id) this.host.eventEnd?.(id);
   }
 
   /** Brings zombies into play until the wave's are all out or `maxActive` are in play (replacements appear away from the players). */
@@ -356,6 +425,8 @@ export class SurvivalDirector {
     const kinds = this.queue.slice(this.queued, this.queued + room);
     const ids: number[] = [];
     const added = this.bots.activate(room, this.positions(false), this.tuning.zombieClearOfPlayers, kinds.map((k) => this.spec(k)), ids);
+    const g = this.goldenAt - this.queued;
+    if (this.goldenAt >= 0 && g >= 0 && g < added) this.golden = ids[g];
     this.queued += added;
     this.spawned += added;
     this.stats.spawned += added;
@@ -440,6 +511,7 @@ export class SurvivalDirector {
   /** Every zombie of the wave defeated: an intermission, then the next wave (Survival is endless: Phase 3.19.8). */
   private waveDone(): void {
     this.endFight();
+    this.endEvent();
     this.bots.setPopulation(0, [], 0);
     this.clearedWaves++;
     this.phase = 'intermission';
@@ -455,6 +527,7 @@ export class SurvivalDirector {
     this.phase = 'defeat';
     this.finished = true;
     this.endFight();
+    this.endEvent();
     this.bots.setPopulation(0, [], 0);
     this.send();
     this.stop();
@@ -465,7 +538,7 @@ export class SurvivalDirector {
   // --- Sending ----------------------------------------------------------------------------------------------------
 
   private signature(): string {
-    return `${this.paused ? 'paused:' : ''}${this.phase}|${this.wave}|${this.goal}|${this.defeated}|${this.bots.active}|${this.alive}|${this.total}|${this.fight?.signature() ?? ''}`;
+    return `${this.paused ? 'paused:' : ''}${this.phase}|${this.wave}|${this.goal}|${this.defeated}|${this.bots.active}|${this.alive}|${this.total}|${this.fight?.signature() ?? ''}|${this.current ?? ''}|${this.golden}`;
   }
 
   /** Sends the state if anything a page shows has changed (or every `refreshMs`, for a page that lost the thread). */

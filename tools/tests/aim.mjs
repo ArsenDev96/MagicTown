@@ -6,9 +6,9 @@
 // Part 1 (always, no server): the aim geometry (src/combat/aim.ts).
 // Part 2 (needs a built page and two servers with Survival and tough, harmless zombies):
 //   PORT=3371 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":1000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":4000,"speed":0.03,"damage":1}},"zombieClearOfPlayers":12,"maxActive":1}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":600000,"playerHealth":1000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":4000,"speed":0.03,"damage":1}},"zombieClearOfPlayers":12,"maxActive":1}' \
 //   node server/index.ts
-//   PORT=3372 (same, but) SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":100000,"soloZombies":[4,4,4,4,4],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.3,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4}'
+//   PORT=3372 (same, but) SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":600000,"playerHealth":100000,"soloZombies":[4,4,4,4,4],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":40000,"speed":1.3,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4}'
 //  - composition, on a desktop and on a phone held sideways, at the default, the minimum and the maximum zoom: the character is
 //    horizontally centred and below the middle, the crosshair is clear of its head (and was on it with no lift);
 //  - the camera turns freely while the character stands still, and the attack goes exactly where the crosshair points (no snapping);

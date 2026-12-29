@@ -102,6 +102,8 @@ export class BotCrowd {
    */
   liftOf: ((id: number, now: number) => number) | null = null;
   private readonly distances: number[] = [];
+  /** The Golden Zombie's id (Phase 3.21.10; 0: none in play). */
+  private golden = 0;
   /** Counters for the benchmark: bots animated and bots skipped (outside the view) in the latest update. */
   readonly stats = { animated: 0, culled: 0, snapshots: 0, ignored: 0 };
 
@@ -127,6 +129,16 @@ export class BotCrowd {
     this.lastN = -1;
   }
 
+  /** Which zombie is the golden one now (0: none): it is dressed at once, whichever message came first. */
+  setGolden(id: number): void {
+    if (id === this.golden) return;
+    const was = this.bots.get(this.golden);
+    this.golden = id;
+    if (was?.kind === 'golden') was.setKind('normal');
+    const now = this.bots.get(id);
+    if (now?.kind === 'normal') now.setKind('golden');
+  }
+
   /**
    * Survival (Phase 3.19.3): a player's attack hit zombie `id` (the server decided): it flinches with a squash-and-pop; a defeated
    * one pops and goes (the server's Inactive that follows finds it gone). Returns where it stood, or null for a zombie not shown.
@@ -138,6 +150,7 @@ export class BotCrowd {
     const p = bot.state.position;
     const at = { x: p.x, y: p.y, z: p.z };
     if (defeated) {
+      if (id === this.golden) this.golden = 0; // it falls golden; whoever gets its id next is not
       this.bots.delete(id);
       this.dying.push({ bot, until: now + DEFEAT_SHOW });
     }
@@ -231,7 +244,8 @@ export class BotCrowd {
       bot.swingAt = -NO_SWING;
       bot.shown = false;
     }
-    bot.setKind(bossAt(w[7]) ?? kindAt(w[7])); // a slot reused for another type (Survival replacements) is dressed anew; the same type: nothing to do
+    const kind = bossAt(w[7]) ?? kindAt(w[7]);
+    bot.setKind(kind === 'normal' && id === this.golden ? 'golden' : kind); // a slot reused for another type (Survival replacements) is dressed anew; the same type: nothing to do
     bot.tx = x;
     bot.tz = z;
     bot.tyaw = yaw;

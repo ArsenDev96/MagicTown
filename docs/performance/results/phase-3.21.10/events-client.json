@@ -1,0 +1,182 @@
+[
+  {
+    "event": "none",
+    "state": null,
+    "zombies": 24,
+    "kinds": {
+      "normal": 12,
+      "runner": 7,
+      "tank": 5
+    },
+    "swings": 12,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 16.9,
+      "p99": 17,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 395.8,
+      "max": 525
+    },
+    "heapMB": 104.27,
+    "errors": []
+  },
+  {
+    "event": "runner-rush",
+    "state": {
+      "id": "runner-rush"
+    },
+    "zombies": 24,
+    "kinds": {
+      "normal": 6,
+      "runner": 18
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 16.9,
+      "p99": 17,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 366.56,
+      "max": 441
+    },
+    "heapMB": 104.38,
+    "errors": []
+  },
+  {
+    "event": "tank-invasion",
+    "state": {
+      "id": "tank-invasion"
+    },
+    "zombies": 24,
+    "kinds": {
+      "normal": 10,
+      "tank": 14
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17.1,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 256.85,
+      "max": 285
+    },
+    "heapMB": 80.94,
+    "errors": []
+  },
+  {
+    "event": "mystery-horde",
+    "state": {
+      "id": "mystery-horde"
+    },
+    "zombies": 24,
+    "kinds": {
+      "normal": 10,
+      "runner": 7,
+      "tank": 7
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 16.9,
+      "p99": 17,
+      "max": 17
+    },
+    "drawCalls": {
+      "mean": 351.96,
+      "max": 413
+    },
+    "heapMB": 101.15,
+    "errors": []
+  },
+  {
+    "event": "supercharged",
+    "state": {
+      "id": "supercharged"
+    },
+    "zombies": 24,
+    "kinds": {
+      "normal": 12,
+      "runner": 7,
+      "tank": 5
+    },
+    "swings": 16,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 350.19,
+      "max": 415
+    },
+    "heapMB": 95.79,
+    "errors": []
+  },
+  {
+    "event": "supply-drop",
+    "state": {
+      "id": "supply-drop"
+    },
+    "zombies": 24,
+    "kinds": {
+      "normal": 12,
+      "runner": 7,
+      "tank": 5
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 269.52,
+      "max": 372
+    },
+    "heapMB": 89.23,
+    "errors": []
+  },
+  {
+    "event": "golden-zombie",
+    "state": {
+      "id": "golden-zombie",
+      "golden": 1000014
+    },
+    "zombies": 24,
+    "kinds": {
+      "golden": 1,
+      "normal": 11,
+      "runner": 7,
+      "tank": 5
+    },
+    "swings": 13,
+    "fps": 60,
+    "frameMs": {
+      "p50": 16.7,
+      "p95": 17,
+      "p99": 17.1,
+      "max": 17.1
+    },
+    "drawCalls": {
+      "mean": 358.97,
+      "max": 452
+    },
+    "heapMB": 104.37,
+    "errors": []
+  }
+]

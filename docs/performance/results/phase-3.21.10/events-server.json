@@ -1,0 +1,790 @@
+[
+  {
+    "event": "none",
+    "state": null,
+    "survival": {
+      "n": 6,
+      "phase": "wave",
+      "wave": 1,
+      "goal": 24,
+      "defeated": 0,
+      "zombies": 24,
+      "mix": [
+        12,
+        7,
+        5
+      ],
+      "alive": 4,
+      "total": 4,
+      "leftMs": 0
+    },
+    "server": {
+      "seconds": 20,
+      "cpuPctOfOneCore": {
+        "mean": 3.04,
+        "p95": 4.7,
+        "max": 6.3
+      },
+      "eventLoopUtilization": {
+        "mean": 0.02,
+        "max": 0.03
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.15,
+        "p95": 19.12,
+        "p99": 20.66,
+        "worstSampleP99": 20.66,
+        "max": 22.2
+      },
+      "rssMB": {
+        "start": 73.74,
+        "end": 73.56,
+        "max": 74.29
+      },
+      "heapUsedMB": {
+        "start": 15.31,
+        "end": 16.31,
+        "max": 16.66
+      }
+    },
+    "net": {
+      "clients": 4,
+      "seconds": 20.013,
+      "receivedPerClient": {
+        "msgsPerSec": 61.46,
+        "kbPerSec": 11.89,
+        "byEvent": {
+          "player:swung": {
+            "perClientPerSec": 8.54,
+            "kbPerClientPerSec": 0.07,
+            "avgBytes": 8
+          },
+          "player:moved": {
+            "perClientPerSec": 42.57,
+            "kbPerClientPerSec": 3.13,
+            "avgBytes": 75.18
+          },
+          "bots:state": {
+            "perClientPerSec": 9.49,
+            "kbPerClientPerSec": 8.65,
+            "avgBytes": 933.11
+          },
+          "player:health": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 34
+          },
+          "survival:state": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.02,
+            "avgBytes": 115
+          },
+          "zombie:hit": {
+            "perClientPerSec": 0.45,
+            "kbPerClientPerSec": 0.02,
+            "avgBytes": 37.44
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 17.04,
+        "kbPerSec": 0.94,
+        "byEvent": {
+          "player:swing": {
+            "perClientPerSec": 2.85,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 4
+          },
+          "player:move": {
+            "perClientPerSec": 14.19,
+            "kbPerClientPerSec": 0.93,
+            "avgBytes": 67.16
+          }
+        }
+      },
+      "serverOutTotalKBps": 47.56,
+      "serverInTotalKBps": 3.77,
+      "serverOutMsgsPerSec": 245.84
+    }
+  },
+  {
+    "event": "runner-rush",
+    "state": {
+      "id": "runner-rush"
+    },
+    "survival": {
+      "n": 6,
+      "phase": "wave",
+      "wave": 1,
+      "goal": 24,
+      "defeated": 0,
+      "zombies": 24,
+      "mix": [
+        6,
+        18,
+        0
+      ],
+      "alive": 4,
+      "total": 4,
+      "leftMs": 0,
+      "event": {
+        "id": "runner-rush"
+      }
+    },
+    "server": {
+      "seconds": 20,
+      "cpuPctOfOneCore": {
+        "mean": 3.03,
+        "p95": 6.2,
+        "max": 7.78
+      },
+      "eventLoopUtilization": {
+        "mean": 0.02,
+        "max": 0.03
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.15,
+        "p95": 19.33,
+        "p99": 20.33,
+        "worstSampleP99": 20.33,
+        "max": 22.2
+      },
+      "rssMB": {
+        "start": 72.92,
+        "end": 74.29,
+        "max": 74.29
+      },
+      "heapUsedMB": {
+        "start": 15.45,
+        "end": 15.93,
+        "max": 16.56
+      }
+    },
+    "net": {
+      "clients": 4,
+      "seconds": 20.012,
+      "receivedPerClient": {
+        "msgsPerSec": 61.46,
+        "kbPerSec": 11.97,
+        "byEvent": {
+          "bots:state": {
+            "perClientPerSec": 9.54,
+            "kbPerClientPerSec": 8.73,
+            "avgBytes": 937.17
+          },
+          "player:swung": {
+            "perClientPerSec": 8.54,
+            "kbPerClientPerSec": 0.07,
+            "avgBytes": 8
+          },
+          "player:moved": {
+            "perClientPerSec": 42.57,
+            "kbPerClientPerSec": 3.12,
+            "avgBytes": 75.13
+          },
+          "survival:state": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.03,
+            "avgBytes": 144
+          },
+          "zombie:hit": {
+            "perClientPerSec": 0.35,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 37
+          },
+          "player:health": {
+            "perClientPerSec": 0.25,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 34
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 17.04,
+        "kbPerSec": 0.94,
+        "byEvent": {
+          "player:swing": {
+            "perClientPerSec": 2.85,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 4
+          },
+          "player:move": {
+            "perClientPerSec": 14.19,
+            "kbPerClientPerSec": 0.93,
+            "avgBytes": 67.13
+          }
+        }
+      },
+      "serverOutTotalKBps": 47.9,
+      "serverInTotalKBps": 3.77,
+      "serverOutMsgsPerSec": 245.85
+    }
+  },
+  {
+    "event": "tank-invasion",
+    "state": {
+      "id": "tank-invasion"
+    },
+    "survival": {
+      "n": 6,
+      "phase": "wave",
+      "wave": 1,
+      "goal": 24,
+      "defeated": 0,
+      "zombies": 24,
+      "mix": [
+        10,
+        0,
+        14
+      ],
+      "alive": 4,
+      "total": 4,
+      "leftMs": 0,
+      "event": {
+        "id": "tank-invasion"
+      }
+    },
+    "server": {
+      "seconds": 20,
+      "cpuPctOfOneCore": {
+        "mean": 2.96,
+        "p95": 10.89,
+        "max": 12.51
+      },
+      "eventLoopUtilization": {
+        "mean": 0.02,
+        "max": 0.03
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.13,
+        "p95": 19.32,
+        "p99": 20.53,
+        "worstSampleP99": 20.53,
+        "max": 22.2
+      },
+      "rssMB": {
+        "start": 74.16,
+        "end": 74.73,
+        "max": 74.73
+      },
+      "heapUsedMB": {
+        "start": 15.76,
+        "end": 15.94,
+        "max": 16.6
+      }
+    },
+    "net": {
+      "clients": 4,
+      "seconds": 20.014,
+      "receivedPerClient": {
+        "msgsPerSec": 60.96,
+        "kbPerSec": 11.91,
+        "byEvent": {
+          "bots:state": {
+            "perClientPerSec": 9.54,
+            "kbPerClientPerSec": 8.69,
+            "avgBytes": 932.87
+          },
+          "player:swung": {
+            "perClientPerSec": 8.54,
+            "kbPerClientPerSec": 0.07,
+            "avgBytes": 8
+          },
+          "player:moved": {
+            "perClientPerSec": 42.42,
+            "kbPerClientPerSec": 3.11,
+            "avgBytes": 75.13
+          },
+          "zombie:hit": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 39
+          },
+          "survival:state": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.03,
+            "avgBytes": 147
+          },
+          "player:health": {
+            "perClientPerSec": 0.05,
+            "kbPerClientPerSec": 0,
+            "avgBytes": 34
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 16.99,
+        "kbPerSec": 0.94,
+        "byEvent": {
+          "player:swing": {
+            "perClientPerSec": 2.85,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 4
+          },
+          "player:move": {
+            "perClientPerSec": 14.14,
+            "kbPerClientPerSec": 0.93,
+            "avgBytes": 67.18
+          }
+        }
+      },
+      "serverOutTotalKBps": 47.64,
+      "serverInTotalKBps": 3.76,
+      "serverOutMsgsPerSec": 243.83
+    }
+  },
+  {
+    "event": "mystery-horde",
+    "state": {
+      "id": "mystery-horde"
+    },
+    "survival": {
+      "n": 6,
+      "phase": "wave",
+      "wave": 1,
+      "goal": 24,
+      "defeated": 0,
+      "zombies": 24,
+      "mix": [
+        16,
+        5,
+        3
+      ],
+      "alive": 4,
+      "total": 4,
+      "leftMs": 0,
+      "event": {
+        "id": "mystery-horde"
+      }
+    },
+    "server": {
+      "seconds": 20,
+      "cpuPctOfOneCore": {
+        "mean": 3.11,
+        "p95": 6.11,
+        "max": 10.8
+      },
+      "eventLoopUtilization": {
+        "mean": 0.02,
+        "max": 0.04
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.13,
+        "p95": 19.2,
+        "p99": 20.37,
+        "worstSampleP99": 20.37,
+        "max": 22.2
+      },
+      "rssMB": {
+        "start": 73.27,
+        "end": 74.43,
+        "max": 74.45
+      },
+      "heapUsedMB": {
+        "start": 15.37,
+        "end": 16.18,
+        "max": 16.62
+      }
+    },
+    "net": {
+      "clients": 4,
+      "seconds": 20.01,
+      "receivedPerClient": {
+        "msgsPerSec": 61.12,
+        "kbPerSec": 11.93,
+        "byEvent": {
+          "player:moved": {
+            "perClientPerSec": 42.73,
+            "kbPerClientPerSec": 3.14,
+            "avgBytes": 75.18
+          },
+          "player:swung": {
+            "perClientPerSec": 8.4,
+            "kbPerClientPerSec": 0.07,
+            "avgBytes": 8
+          },
+          "bots:state": {
+            "perClientPerSec": 9.5,
+            "kbPerClientPerSec": 8.69,
+            "avgBytes": 937.42
+          },
+          "survival:state": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.03,
+            "avgBytes": 146
+          },
+          "player:health": {
+            "perClientPerSec": 0.15,
+            "kbPerClientPerSec": 0,
+            "avgBytes": 34
+          },
+          "zombie:hit": {
+            "perClientPerSec": 0.15,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 37.67
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 16.99,
+        "kbPerSec": 0.94,
+        "byEvent": {
+          "player:swing": {
+            "perClientPerSec": 2.8,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 4
+          },
+          "player:move": {
+            "perClientPerSec": 14.19,
+            "kbPerClientPerSec": 0.93,
+            "avgBytes": 67.16
+          }
+        }
+      },
+      "serverOutTotalKBps": 47.74,
+      "serverInTotalKBps": 3.77,
+      "serverOutMsgsPerSec": 244.48
+    }
+  },
+  {
+    "event": "supercharged",
+    "state": {
+      "id": "supercharged"
+    },
+    "survival": {
+      "n": 6,
+      "phase": "wave",
+      "wave": 1,
+      "goal": 24,
+      "defeated": 0,
+      "zombies": 24,
+      "mix": [
+        12,
+        7,
+        5
+      ],
+      "alive": 4,
+      "total": 4,
+      "leftMs": 0,
+      "event": {
+        "id": "supercharged"
+      }
+    },
+    "server": {
+      "seconds": 20,
+      "cpuPctOfOneCore": {
+        "mean": 3.57,
+        "p95": 6.09,
+        "max": 10.8
+      },
+      "eventLoopUtilization": {
+        "mean": 0.02,
+        "max": 0.03
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.14,
+        "p95": 19.05,
+        "p99": 20.64,
+        "worstSampleP99": 20.64,
+        "max": 22.2
+      },
+      "rssMB": {
+        "start": 73.6,
+        "end": 74.19,
+        "max": 74.37
+      },
+      "heapUsedMB": {
+        "start": 15.48,
+        "end": 16.11,
+        "max": 16.44
+      }
+    },
+    "net": {
+      "clients": 4,
+      "seconds": 20.011,
+      "receivedPerClient": {
+        "msgsPerSec": 61.27,
+        "kbPerSec": 11.98,
+        "byEvent": {
+          "player:moved": {
+            "perClientPerSec": 42.73,
+            "kbPerClientPerSec": 3.14,
+            "avgBytes": 75.2
+          },
+          "player:swung": {
+            "perClientPerSec": 8.4,
+            "kbPerClientPerSec": 0.07,
+            "avgBytes": 8
+          },
+          "bots:state": {
+            "perClientPerSec": 9.49,
+            "kbPerClientPerSec": 8.73,
+            "avgBytes": 941.71
+          },
+          "zombie:hit": {
+            "perClientPerSec": 0.35,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 37.86
+          },
+          "survival:state": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.03,
+            "avgBytes": 145
+          },
+          "player:health": {
+            "perClientPerSec": 0.1,
+            "kbPerClientPerSec": 0,
+            "avgBytes": 34
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 16.99,
+        "kbPerSec": 0.95,
+        "byEvent": {
+          "player:swing": {
+            "perClientPerSec": 2.8,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 4
+          },
+          "player:move": {
+            "perClientPerSec": 14.19,
+            "kbPerClientPerSec": 0.94,
+            "avgBytes": 67.46
+          }
+        }
+      },
+      "serverOutTotalKBps": 47.92,
+      "serverInTotalKBps": 3.78,
+      "serverOutMsgsPerSec": 245.07
+    }
+  },
+  {
+    "event": "supply-drop",
+    "state": {
+      "id": "supply-drop"
+    },
+    "survival": {
+      "n": 6,
+      "phase": "wave",
+      "wave": 1,
+      "goal": 24,
+      "defeated": 0,
+      "zombies": 24,
+      "mix": [
+        12,
+        7,
+        5
+      ],
+      "alive": 4,
+      "total": 4,
+      "leftMs": 0,
+      "event": {
+        "id": "supply-drop"
+      }
+    },
+    "server": {
+      "seconds": 20,
+      "cpuPctOfOneCore": {
+        "mean": 2.89,
+        "p95": 6.28,
+        "max": 7.79
+      },
+      "eventLoopUtilization": {
+        "mean": 0.02,
+        "max": 0.03
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.15,
+        "p95": 19.2,
+        "p99": 20.66,
+        "worstSampleP99": 20.66,
+        "max": 22.22
+      },
+      "rssMB": {
+        "start": 73.67,
+        "end": 73.97,
+        "max": 74.24
+      },
+      "heapUsedMB": {
+        "start": 15.79,
+        "end": 16.2,
+        "max": 16.45
+      }
+    },
+    "net": {
+      "clients": 4,
+      "seconds": 20.009,
+      "receivedPerClient": {
+        "msgsPerSec": 61.57,
+        "kbPerSec": 11.93,
+        "byEvent": {
+          "player:moved": {
+            "perClientPerSec": 42.73,
+            "kbPerClientPerSec": 3.14,
+            "avgBytes": 75.19
+          },
+          "player:swung": {
+            "perClientPerSec": 8.4,
+            "kbPerClientPerSec": 0.07,
+            "avgBytes": 8
+          },
+          "bots:state": {
+            "perClientPerSec": 9.5,
+            "kbPerClientPerSec": 8.67,
+            "avgBytes": 935.4
+          },
+          "player:health": {
+            "perClientPerSec": 0.3,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 34
+          },
+          "zombie:hit": {
+            "perClientPerSec": 0.45,
+            "kbPerClientPerSec": 0.02,
+            "avgBytes": 38.11
+          },
+          "survival:state": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.03,
+            "avgBytes": 144
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 16.99,
+        "kbPerSec": 0.94,
+        "byEvent": {
+          "player:swing": {
+            "perClientPerSec": 2.8,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 4
+          },
+          "player:move": {
+            "perClientPerSec": 14.19,
+            "kbPerClientPerSec": 0.93,
+            "avgBytes": 67.15
+          }
+        }
+      },
+      "serverOutTotalKBps": 47.73,
+      "serverInTotalKBps": 3.77,
+      "serverOutMsgsPerSec": 246.29
+    }
+  },
+  {
+    "event": "golden-zombie",
+    "state": {
+      "id": "golden-zombie",
+      "golden": 1000002
+    },
+    "survival": {
+      "n": 6,
+      "phase": "wave",
+      "wave": 1,
+      "goal": 24,
+      "defeated": 0,
+      "zombies": 24,
+      "mix": [
+        12,
+        7,
+        5
+      ],
+      "alive": 4,
+      "total": 4,
+      "leftMs": 0,
+      "event": {
+        "id": "golden-zombie",
+        "golden": 1000002
+      }
+    },
+    "server": {
+      "seconds": 20,
+      "cpuPctOfOneCore": {
+        "mean": 3.25,
+        "p95": 7.68,
+        "max": 9.28
+      },
+      "eventLoopUtilization": {
+        "mean": 0.02,
+        "max": 0.03
+      },
+      "eventLoopDelayMs": {
+        "p50": 16.13,
+        "p95": 19.02,
+        "p99": 20.71,
+        "worstSampleP99": 20.71,
+        "max": 22.23
+      },
+      "rssMB": {
+        "start": 73.2,
+        "end": 73.74,
+        "max": 74.18
+      },
+      "heapUsedMB": {
+        "start": 15.8,
+        "end": 16.14,
+        "max": 16.5
+      }
+    },
+    "net": {
+      "clients": 4,
+      "seconds": 20.008,
+      "receivedPerClient": {
+        "msgsPerSec": 61.73,
+        "kbPerSec": 11.92,
+        "byEvent": {
+          "player:moved": {
+            "perClientPerSec": 42.73,
+            "kbPerClientPerSec": 3.14,
+            "avgBytes": 75.22
+          },
+          "player:swung": {
+            "perClientPerSec": 8.4,
+            "kbPerClientPerSec": 0.07,
+            "avgBytes": 8
+          },
+          "bots:state": {
+            "perClientPerSec": 9.5,
+            "kbPerClientPerSec": 8.66,
+            "avgBytes": 933.42
+          },
+          "zombie:hit": {
+            "perClientPerSec": 0.4,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 38.25
+          },
+          "player:health": {
+            "perClientPerSec": 0.5,
+            "kbPerClientPerSec": 0.02,
+            "avgBytes": 34
+          },
+          "survival:state": {
+            "perClientPerSec": 0.2,
+            "kbPerClientPerSec": 0.03,
+            "avgBytes": 163
+          }
+        }
+      },
+      "sentPerClient": {
+        "msgsPerSec": 16.99,
+        "kbPerSec": 0.94,
+        "byEvent": {
+          "player:swing": {
+            "perClientPerSec": 2.8,
+            "kbPerClientPerSec": 0.01,
+            "avgBytes": 4
+          },
+          "player:move": {
+            "perClientPerSec": 14.19,
+            "kbPerClientPerSec": 0.93,
+            "avgBytes": 67.27
+          }
+        }
+      },
+      "serverOutTotalKBps": 47.7,
+      "serverInTotalKBps": 3.77,
+      "serverOutMsgsPerSec": 246.9
+    }
+  }
+]

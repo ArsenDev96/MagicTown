@@ -51,8 +51,9 @@ import { playedClock, SurvivalHud } from './ui/SurvivalHud';
 import { BossHud } from './ui/BossHud';
 import { BossFx, type BossEvents } from './fx/BossFx';
 import { UpgradePicker } from './ui/UpgradePicker';
-import { NO_MODS, upgradedCooldownMs, upgradedHalfAngle, upgradedRange, type UpgradeMods } from '../shared/upgrades.ts';
-import { BOSS_NAMES, bossAt, HIT_CRIT, HIT_FROST, HIT_SHOCK, isMilestone, SURVIVAL, type BossState, type SurvivalState } from '../shared/survival.ts';
+import { NO_MODS, upgradedCooldownMs, upgradedHalfAngle, upgradedRange, withCooldownFactor, type UpgradeMods } from '../shared/upgrades.ts';
+import { eventCooldownFactor, WAVE_EVENT_DEFS } from '../shared/events.ts';
+import { BOSS_NAMES, bossAt, HIT_CRIT, HIT_FROST, HIT_GOLD, HIT_SHOCK, isMilestone, SURVIVAL, type BossState, type SurvivalState } from '../shared/survival.ts';
 import { isBotId } from '../shared/bots.ts';
 import { RemotePlayers } from './net/RemotePlayers';
 import { RoomClient } from './net/RoomClient';
@@ -910,6 +911,7 @@ async function start(): Promise<void> {
     onSurvival: (s, prev, init) => {
       const t = performance.now() / 1000;
       survivalHud.set(s, t);
+      bots.setGolden(s?.event?.golden ?? 0); // the Golden Zombie event (Phase 3.21.10)
       // The boss (Phase 3.19.9): his bar, and what he just did (nothing is replayed for a page that arrives mid-fight).
       const boss = s?.phase === 'wave' ? s.boss ?? null : null;
       bossHud.set(boss, !!s?.paused, t);
@@ -973,6 +975,12 @@ async function start(): Promise<void> {
         speciesFx.convert(at.x, at.y, at.z);
         audio.convert(false, { x: at.x, y: at.y + 1, z: at.z });
         if (mine) audio.knockout(null, false, true); // the scoring chime
+        if (effects & HIT_GOLD) { // the Golden Zombie (Phase 3.21.10): the health itself comes with player:health
+          speciesFx.crit(at.x, at.y + 0.9, at.z);
+          audio.respawn(mine ? null : { x: at.x, y: at.y + 1, z: at.z }, mine);
+          const { icon, name } = WAVE_EVENT_DEFS['golden-zombie'];
+          hud.feed(mine ? `${icon} ${name} defeated: full health!` : `${nameOf(by)} defeated the ${name}`, mine);
+        }
       } else {
         audio.puff('hit', at.x, at.y + 1, at.z);
       }
@@ -1024,6 +1032,7 @@ async function start(): Promise<void> {
       collectibles.add(c);
       miniPowerups.set(c[0], { kind: c[1], x: c[2], z: c[4] });
     },
+    onPowerupsGone: (ids) => { for (const id of ids) { collectibles.remove(id); miniPowerups.delete(id); } },
     onPowerupTaken: (id, was, by, ability, durationMs) => {
       // Heard at the pickup spot (the taker's interpolated position can still lag behind).
       const spot = collectibles.list.get(id);
@@ -1836,7 +1845,7 @@ async function start(): Promise<void> {
     const kit = net.kit;
     state.primary = kit.primary;
     // Survival's Quick Pulse (Phase 3.19.6): the primary's own cooldown, shortened by our upgrade (neutral in the other modes).
-    controller.tuning.swingCooldown = abilityLeft[3] > 0 || kit.primary === 'axe' ? AXE_COOLDOWN : upgradedCooldownMs(PRIMARIES[kit.primary].cooldownMs, net.mods) / 1000;
+    controller.tuning.swingCooldown = abilityLeft[3] > 0 || kit.primary === 'axe' ? AXE_COOLDOWN : upgradedCooldownMs(PRIMARIES[kit.primary].cooldownMs, withCooldownFactor(net.mods, eventCooldownFactor(net.survival?.event?.id))) / 1000; // Quick Pulse, and the Supercharged event (Phase 3.21.10)
     state.specialTime = Math.min(state.specialTime + dt, NO_SWING);
     frameNow = now;
     controller.speedMultiplier = abilityLeft[0] > 0 ? POWERUPS.speed.speedMultiplier : 1;

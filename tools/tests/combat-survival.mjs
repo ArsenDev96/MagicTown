@@ -145,7 +145,7 @@ let proc;
 if (own) {
   const port = new URL(serverUrl).port;
   proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.ts', '--dev'], {
-    env: { ...process.env, SOLO_TESTING: '1', MP_PORT: port, SURVIVAL_TUNING: JSON.stringify({ intermissionMs: 1500, soloZombies: [3, 3, 3, 3, 3], waveMix: [[1, 1, 1]], zombieClearOfPlayers: 14, zombieTypes: { normal: { health: 900, damage: 1 }, runner: { health: 900, damage: 1 }, tank: { health: 900, damage: 1 } } }) },
+    env: { ...process.env, SOLO_TESTING: '1', MP_PORT: port, SURVIVAL_TUNING: JSON.stringify({ events: { chance: 0 }, intermissionMs: 1500, soloZombies: [3, 3, 3, 3, 3], waveMix: [[1, 1, 1]], zombieClearOfPlayers: 14, zombieTypes: { normal: { health: 900, damage: 1 }, runner: { health: 900, damage: 1 }, tank: { health: 900, damage: 1 } } }) },
     stdio: 'ignore',
   });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(serverUrl + '/socket.io/?EIO=4&transport=polling')).ok) break; } catch {} await sleep(150); }

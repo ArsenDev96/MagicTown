@@ -7,7 +7,7 @@
 //
 // Needs the production build served by (24 zombies per wave, one-hit zombies so a wave clears fast, a King on every second wave):
 //   PORT=3380 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":100000,"soloZombies":[24,24,24,24,24],"zombiesPerExtraPlayer":0,"maxActive":24,"waveMix":[[0.6,0.25,0.15]],"zombieTypes":{"normal":{"health":10,"damage":1},"runner":{"health":10,"damage":1},"tank":{"health":10,"damage":1}},"boss":{"every":2,"escortShare":0.5,"minEscorts":12,"king":{"health":100000,"damage":1,"introMs":1000},"slam":{"firstMs":4000,"cooldownMs":6000,"damage":1},"summon":{"firstMs":5000,"cooldownMs":8000,"count":3,"maxAlive":6,"maxPerBoss":24}}}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"playerHealth":100000,"soloZombies":[24,24,24,24,24],"zombiesPerExtraPlayer":0,"maxActive":24,"waveMix":[[0.6,0.25,0.15]],"zombieTypes":{"normal":{"health":10,"damage":1},"runner":{"health":10,"damage":1},"tank":{"health":10,"damage":1}},"boss":{"every":2,"escortShare":0.5,"minEscorts":12,"king":{"health":100000,"damage":1,"introMs":1000},"slam":{"firstMs":4000,"cooldownMs":6000,"damage":1},"summon":{"firstMs":5000,"cooldownMs":8000,"count":3,"maxAlive":6,"maxPerBoss":24}}}' \
 //   node server/index.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';

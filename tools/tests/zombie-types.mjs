@@ -10,7 +10,7 @@
 //
 // Server for part 3 (short waves of one zombie of each type, every upgrade offered so the test can pick what it checks):
 //   PORT=3364 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":12}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":4000,"soloZombies":[3,3,3,3],"waveMix":[[1,1,1]],"zombieClearOfPlayers":14,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"upgradeCards":12}' \
 //   node server/index.ts
 // The zombie types' own numbers (health, speed, damage, cooldown, size) are the real ones.
 import { io } from 'socket.io-client';
@@ -145,7 +145,7 @@ function directorRuns() {
     const m = new BotManager(w.host, SURVIVAL.maxActive, 17 + players, SPAWN_POINTS, true);
     const ps = SPAWN_POINTS.slice(0, players).map((s, i) => ({ id: i + 1, x: s.x, y: 0.1, z: s.z, alive: true }));
     const host = { eachPlayer: (fn) => ps.forEach(fn), intermission() {}, send() {}, end() {} };
-    const d = new SurvivalDirector(host, m, 99 + players, {});
+    const d = new SurvivalDirector(host, m, 99 + players, { events: { chance: 0 } });
     const spawned = [];
     const activate = m.activate.bind(m);
     m.activate = (n, avoid, clear, specs) => {
@@ -192,7 +192,7 @@ function directorRuns() {
   let early = 0, runs = 0;
   for (let s = 1; s <= 40; s++) {
     const m = new BotManager(botHost(null).host, SURVIVAL.maxActive, s, SPAWN_POINTS, true);
-    const d = new SurvivalDirector({ eachPlayer: (fn) => fn({ id: 1, x: 0, y: 0, z: 0, alive: true }), intermission() {}, send() {}, end() {} }, m, s * 7919, {});
+    const d = new SurvivalDirector({ eachPlayer: (fn) => fn({ id: 1, x: 0, y: 0, z: 0, alive: true }), intermission() {}, send() {}, end() {} }, m, s * 7919, { events: { chance: 0 } });
     d.start(); d.stop();
     d.beginWave(5);
     const firstHalf = d.order.slice(0, 9);

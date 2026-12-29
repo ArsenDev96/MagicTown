@@ -8,7 +8,7 @@
 //
 // Needs a built page (npm run build) served by:
 //   PORT=3370 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":3000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":2,"introMs":1500},"slam":{"firstMs":8000,"damage":2},"summon":{"firstMs":60000}}}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":3000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":3,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":2,"introMs":1500},"slam":{"firstMs":8000,"damage":2},"summon":{"firstMs":60000}}}' \
 //   node server/index.ts
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';

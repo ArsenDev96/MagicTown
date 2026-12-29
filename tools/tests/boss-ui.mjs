@@ -10,7 +10,7 @@
 //
 // Needs a built page (npm run build) served by a server with quick play (the looks) and a quick boss (the fight):
 //   PORT=3369 SOLO_TESTING=1 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":4000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":2}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":4,"introMs":1500},"slam":{"firstMs":3000,"cooldownMs":5000,"windupMs":1800,"damage":4},"summon":{"firstMs":4000,"cooldownMs":6000,"count":1,"maxAlive":2,"maxPerBoss":3}}}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":4000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":2}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":250,"damage":4,"introMs":1500},"slam":{"firstMs":3000,"cooldownMs":5000,"windupMs":1800,"damage":4},"summon":{"firstMs":4000,"cooldownMs":6000,"count":1,"maxAlive":2,"maxPerBoss":3}}}' \
 //   node server/index.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

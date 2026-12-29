@@ -2,8 +2,8 @@ import { DEFAULT_LOOKS, type Look } from '../../shared/cosmetics.ts';
 import { SURVIVAL, type BossKind, type ZombieKind } from '../../shared/survival.ts';
 import type { Gait } from './PlayerCharacter';
 
-/** What the crowd can show: a zombie type, or a boss (Phase 3.19.9). */
-export type CrowdKind = ZombieKind | BossKind;
+/** What the crowd can show: a zombie type, a boss (Phase 3.19.9), or the Golden Zombie of a wave event (Phase 3.21.10). */
+export type CrowdKind = ZombieKind | BossKind | 'golden';
 
 /**
  * How Survival's zombie types look and move (Phase 3.19.7). The same zombie model, rig, materials and animations as every
@@ -15,6 +15,7 @@ export type CrowdKind = ZombieKind | BossKind;
  *   Runner: smaller, a bright orange hoodie (its hood bunched behind the neck) and a mohawk; leans in, quick short steps,
  *           arms pumping, hardly any wobble.
  *   Tank:   much bigger, bald, a closed quilted dark-red coat; slow heavy strides, a deep bob and side roll, arms hanging.
+ *   Golden: a Normal zombie in every way but its colours (Phase 3.21.10): golden skin and hair, and a shiny golden jacket.
  *   King:   Survival's boss (Phase 3.19.9), twice the size: dark purple plate armour with glowing green seams, a dark gold crown with
  *           green stones, a purple cape edged in green; a slow, swaggering stride, a big roll and swinging arms.
  */
@@ -28,10 +29,11 @@ export interface ZombieLook {
 
 const base = DEFAULT_LOOKS.zombie;
 /** A jacket made for a zombie type (src/character/cosmetics/jackets.ts): a model with no player item, shown with setAppearance(look, true). */
-const crowdJacket = (id: 'runner-hoodie' | 'tank-coat') => id as string as Look['jacket'];
+const crowdJacket = (id: 'runner-hoodie' | 'tank-coat' | 'golden-jacket') => id as string as Look['jacket'];
 
 export const ZOMBIE_LOOKS: Record<CrowdKind, ZombieLook> = {
   normal: { look: { ...base }, scale: SURVIVAL.zombieTypes.normal.scale, gait: null, walkSpeedRef: 4.2 },
+  golden: { look: { ...base, body: 'golden', jacket: crowdJacket('golden-jacket'), hair: 'golden-tufts' as string as Look['hair'] }, scale: SURVIVAL.zombieTypes.normal.scale, gait: null, walkSpeedRef: 4.2 },
   runner: {
     look: { ...base, jacket: crowdJacket('runner-hoodie'), hair: 'mohawk' },
     scale: SURVIVAL.zombieTypes.runner.scale,

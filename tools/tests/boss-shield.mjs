@@ -6,7 +6,7 @@
 //
 // Server (a boss every 2nd wave, a King too tough to fall during the test whose swipe does 3 and whose slam does 20, only shields):
 //   PORT=3371 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 POWERUP_KINDS=shield MAX_POWERUPS=40 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":5000,"damage":3,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":60000}},"upgradeCards":9}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"playerHealth":400,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":12,"maxActive":4,"boss":{"every":2,"escortShare":0,"minEscorts":1,"king":{"health":5000,"damage":3,"introMs":1000},"slam":{"firstMs":2500,"cooldownMs":4500,"windupMs":1500,"damage":20},"summon":{"firstMs":60000}},"upgradeCards":9}' \
 //   node server/index.ts
 import { io } from 'socket.io-client';
 import { BOSS_WIRE } from '../../shared/survival.ts';

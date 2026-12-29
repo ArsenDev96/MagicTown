@@ -6,11 +6,11 @@
 // Two servers (production build first), one per part; each weapon can run by itself (--weapons), so several runs can share the work.
 // `cards`: one weak zombie per wave, and every general upgrade already at its maximum, so the three cards are the weapon's own three:
 //   PORT=3387 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":12000,"playerHealth":100000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":10,"startUpgrades":{"vitality":3,"quick-pulse":3,"power-surge":3,"long-reach":2,"fast-feet":3,"resistance":3,"regeneration":2,"frost-touch":2,"recovery":2}}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":12000,"playerHealth":100000,"soloZombies":[1,1,1,1,1],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":10,"damage":1}},"zombieClearOfPlayers":10,"startUpgrades":{"vitality":3,"quick-pulse":3,"power-surge":3,"long-reach":2,"fast-feet":3,"resistance":3,"regeneration":2,"frost-touch":2,"recovery":2}}' \
 //   node server/index.ts
 // `effects`: zombies that walk up slowly, do not die and hardly hurt, and every weapon upgrade at its maximum:
 //   PORT=3386 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":600000,"playerHealth":100000,"soloZombies":[7,7,7,7,7],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":400000,"speed":1.4,"damage":1}},"zombieClearOfPlayers":12,"maxActive":7,"startUpgrades":{"force-wave":3,"wide-pulse":2,"echo-pulse":1,"piercing-shot":2,"twin-shot":1,"critical-charge":2,"extended-chain":2,"overload":3,"paralysis":2}}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":600000,"playerHealth":100000,"soloZombies":[7,7,7,7,7],"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":400000,"speed":1.4,"damage":1}},"zombieClearOfPlayers":12,"maxActive":7,"startUpgrades":{"force-wave":3,"wide-pulse":2,"echo-pulse":1,"piercing-shot":2,"twin-shot":1,"critical-charge":2,"extended-chain":2,"overload":3,"paralysis":2}}' \
 //   node server/index.ts                 then: node tools/tests/weapon-upgrades-ui.mjs http://localhost:3386/ --part effects
 // Look at the screenshots: boxes cannot say whether a card is readable.
 import { mkdirSync } from 'node:fs';

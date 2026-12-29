@@ -5,10 +5,10 @@
 // Two server set-ups, both with short waves. The main run offers every upgrade still open (upgradeCards 12: nine general, three of the weapon, a development-only
 // override) so the test can pick exactly what it checks; the second run (`--cards 3`) uses the real three random cards:
 //   PORT=3362 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"boss":{"king":{"health":300}},"upgradeCards":12}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12,"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000,"boss":{"king":{"health":300}},"upgradeCards":12}' \
 //   node server/index.ts
 //   PORT=3363 ROOM_CLEANUP_MS=3000 RESERVATION_MS=8000 \
-//   SURVIVAL_TUNING='{"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":5000,"soloZombies":[2,2,2,2,2],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"zombieClearOfPlayers":12}' \
 //   node server/index.ts                       then: node tools/tests/upgrades.mjs http://localhost:3363/ --cards 3
 // Everything else (damage, health, immunity, cooldowns, the upgrades' own numbers) is as shared/survival.ts and
 // shared/upgrades.ts say.
@@ -38,7 +38,7 @@ const CARDS = cardsArg >= 0 ? Number(args[cardsArg + 1]) : 12;
 const OURS = [...GENERAL_UPGRADE_IDS, ...WEAPON_UPGRADE_IDS[DEFAULT_WEAPON]];
 /** A spot on open ground (the first respawn point), where zombies can reach a player standing still. */
 const BAIT = { x: RESPAWN_POINTS[0].x, z: RESPAWN_POINTS[0].z };
-const TUNING = { intermissionMs: 5000, soloZombies: [2, 2, 2, 2, 2], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, zombieClearOfPlayers: 12, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000, boss: { king: { health: 300 } } };
+const TUNING = { events: { chance: 0 }, intermissionMs: 5000, soloZombies: [2, 2, 2, 2, 2], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, zombieClearOfPlayers: 12, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000, boss: { king: { health: 300 } } };
 const T = withTuning(TUNING); // all Normal zombies here: zombie-types.mjs covers the other kinds (Phase 3.19.7)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);

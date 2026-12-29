@@ -318,6 +318,14 @@ export function upgradedMaxHealth(base: number, m: UpgradeMods): number {
   return Math.max(1, Math.round(base + m.healthBonus));
 }
 
+/**
+ * The modifiers with another factor on the cooldown (Phase 3.21.10: the Supercharged wave event), on top of Quick Pulse. The two together stay
+ * within the same limits as Quick Pulse alone. The player's own modifiers are not changed.
+ */
+export function withCooldownFactor(m: UpgradeMods, factor: number): UpgradeMods {
+  return factor === 1 ? m : { ...m, cooldownFactor: clamp(m.cooldownFactor * factor, U.limits.minCooldownFactor, 1) };
+}
+
 /** The page's cooldown between two primary uses (ms), from the primary's base cooldown. */
 export function upgradedCooldownMs(baseMs: number, m: UpgradeMods): number {
   if (m.cooldownFactor >= 1) return baseMs;

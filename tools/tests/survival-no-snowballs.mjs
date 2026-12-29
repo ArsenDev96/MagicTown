@@ -4,7 +4,7 @@
 //
 // Needs a built page (npm run build) served by a server started with survival-ui.mjs's tuning (short waves, 50 HP zombies):
 //   PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 //   node server/index.ts
 // 1 the protocol (raw clients): in a Survival room every refill and throw is refused (snowball:count 0, nothing refilled or
 //   thrown, no flights in world:init); in Free-for-All and Aliens vs. Zombies the same requests still refill and throw.

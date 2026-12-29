@@ -57,3 +57,9 @@ a far player behind the buildings, a roof and stepping down, a bench, a solo pau
 clock), CPU, A* searches and failures, stuck episodes, traffic, swipes and tags, target switches, heading reversals, crowding,
 the horde's share per player and the behaviour modes. Results: `docs/performance/results/phase-3.21.2/` (`zombie-ai-before.json`,
 `zombie-ai-after.json`: timings the median of three runs; `survival-horde-before.json` / `-after.json` from `survival.mjs --only horde`).
+
+## Survival wave events (Phase 3.21.10)
+
+`node --disable-warning=ExperimentalWarning tools/performance/events.mjs --part server|client` (needs dist/): an ordinary wave of 24 zombies against a wave of
+each event. `server`: CPU, memory and traffic with four light clients, one server per case side by side; `client`: a real page in the middle of the horde, one
+case after another, with nothing else running. Results: `docs/performance/results/phase-3.21.10/`.

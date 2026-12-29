@@ -1,5 +1,5 @@
 // Real Survival rooms on a real Socket.IO server inside the test's own process (Phase 3.21.8; its own file since 3.21.9), so zombies can be put exactly
-// where a check needs them and the world can be looked into. Used by weapons.mjs and weapon-upgrades.mjs.
+// where a check needs them and the world can be looked into. Used by weapons.mjs, weapon-upgrades.mjs and events.mjs.
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { io } from 'socket.io-client';
@@ -19,7 +19,7 @@ export async function survivalRooms(PORT, tuning) {
   const server = new Server(http);
   let nextId = 1;
   const worldCfg = { maxPowerups: 0, onlyKinds: [], flameRange: 4, bots: 0, botManager: BotManager, combat: {}, survival: { director: SurvivalDirector, tuning } };
-  const lobby = new Lobby(server, { maxRooms: 8, cleanupMs: 60_000, reservationMs: 20_000, soloTesting: true, world: worldCfg, loadSurvival: async () => true, nextPlayerId: () => nextId++ });
+  const lobby = new Lobby(server, { maxRooms: 24, cleanupMs: 60_000, reservationMs: 20_000, soloTesting: true, world: worldCfg, loadSurvival: async () => true, nextPlayerId: () => nextId++ });
   server.on('connection', (socket) => {
     const a = socket.handshake.auth;
     const conn = { socket, session: a.session, requested: a.name, look: null, looks: {}, weapon: isWeaponId(a.weapon) ? a.weapon : DEFAULT_WEAPON, resume: a.resume ?? null, member: null, tokens: 99, tokensAt: Date.now() };
@@ -30,7 +30,7 @@ export async function survivalRooms(PORT, tuning) {
     socket.on('round:rematch', (ack) => lobby.rematch(conn, ack));
     socket.on('room:end', (ack) => lobby.end(conn, ack));
     socket.on('game:pause', (p, ack) => lobby.pause(conn, p, ack));
-    for (const [ev, fn] of [['player:move', 'move'], ['player:swing', 'swing']]) socket.on(ev, (p) => { const m = conn.member; if (m?.room.world && m.player) m.room.world[fn](m.player, p); });
+    for (const [ev, fn] of [['player:move', 'move'], ['player:swing', 'swing'], ['powerup:collect', 'collect']]) socket.on(ev, (p) => { const m = conn.member; if (m?.room.world && m.player) m.room.world[fn](m.player, p); });
     socket.on('upgrade:pick', (p, ack) => ack(conn.member.room.world.pickUpgrade(conn.member.player, p)));
     socket.on('disconnect', (r) => lobby.detach(conn, r));
   });
@@ -38,7 +38,7 @@ export async function survivalRooms(PORT, tuning) {
 
   async function page(url, name, { session = name + '-session-' + Math.random().toString(36).slice(2), weapon, resume } = {}) {
     const s = io(url, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { name, session, ...(weapon ? { weapon } : {}), ...(resume ? { resume } : {}) } });
-    const c = { s, name, session, room: null, init: null, hits: [], shots: [], swung: [], joined: [], health: [], up: null, sv: null, seq: 0, sw: 0 };
+    const c = { s, name, session, room: null, init: null, hits: [], shots: [], swung: [], joined: [], health: [], pickups: [], up: null, sv: null, seq: 0, sw: 0 };
     s.on('room:state', (r) => { c.room = r; });
     s.on('world:init', (m) => { c.init = m; c.up = m.upgrades ?? null; c.sv = m.survival ?? null; if (c.room?.round) s.emit('round:loaded', c.room.round.id); });
     s.on('zombie:hit', (m) => c.hits.push({ m, t: performance.now() }));
@@ -46,6 +46,7 @@ export async function survivalRooms(PORT, tuning) {
     s.on('player:swung', (m) => c.swung.push(m));
     s.on('player:joined', (m) => c.joined.push(m));
     s.on('player:health', (m) => c.health.push(m));
+    for (const e of ['spawned', 'taken', 'gone']) s.on(`powerup:${e}`, (m) => c.pickups.push([e, m]));
     s.on('upgrade:state', (m) => { c.up = m; });
     s.on('survival:state', (m) => { c.sv = m; });
     c.ask = (ev, ...a) => s.timeout(5000).emitWithAck(ev, ...a);

@@ -1839,3 +1839,12 @@ Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base
 - **Page:** the same three cards; a weapon's own has a rim and a tag with its picture and name. No new panel in the HUD.
 - **Tests:** tools/tests/weapon-upgrades.mjs, weapon-upgrades-ui.mjs, survival-rooms.mjs (rooms inside the test's process, shared with weapons.mjs); survival.mjs knows the King's wave 5. Development-only tuning `startUpgrades`. Performance with 24 zombies: docs/performance/results/phase-3.21.9/. Screenshots: docs/screenshots/phase3/weapon-upgrades/.
 - **Not deployed, not merged into main.**
+
+## 19r. Phase 3.21.10 (random wave events, branch feature/aliens-vs-zombies, from 1522afb)
+
+- **Six events**, Survival only: Runner Rush, Tank Invasion, Mystery Horde, Supercharged, Supply Drop, Golden Zombie. From wave 3, 30% per eligible wave, never on a boss wave, never two waves running, never the same one twice in a row. All numbers and texts in shared/events.ts; rules in docs/SURVIVAL.md (Wave events), the weapons' paces in docs/WEAPONS.md.
+- **Server:** server/survival.ts rolls when a wave begins, with dice of its own (ordinary waves shuffle as before), and ends the event with the wave, on defeat and on disposal; server/world.ts applies the cooldown factor (`withCooldownFactor`, under the existing limits), drops and clears the supplies, and gives the golden reward once.
+- **Protocol:** `SurvivalState.event` (`{id, golden?}`, only while the wave runs), `powerup:gone` (`[ids]`), flag 8 in `zombie:hit` (the Golden Zombie fell). The Golden Zombie is an ordinary Normal one on the wire.
+- **Page:** the wave banner carries the event; a chip next to "Wave N" while it lasts. The golden look is a crowd-only jacket and hair ('golden-jacket', 'golden-tufts'), no extra draw calls.
+- **Tests:** tools/tests/events.mjs, events-ui.mjs; tools/performance/events.mjs (results in docs/performance/results/phase-3.21.10/). Development-only tuning `events` (`firstWave`, `chance`, `plan`); every suite that plays past wave 2 switches events off with `"events":{"chance":0}`. Screenshots: docs/screenshots/phase3/wave-events/.
+- **Not deployed, not merged into main.**

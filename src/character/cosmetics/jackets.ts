@@ -196,6 +196,7 @@ const STYLES: Record<string, JacketStyle> = {
   // Survival's zombie types (Phase 3.19.7), worn only by computer-controlled zombies: not in the shared cosmetics registry, so
   // never offered to (or accepted from) a player. A Runner's bright orange hoodie; a Tank's closed, quilted dark-red coat.
   'runner-hoodie': { body: '#f27a12', trim: '#c65a08', sleeve: '#f27a12', cuff: '#c65a08', open: [0, 0], metal: '#fff1dc', hood: true, pockets: 'kangaroo' },
+  'golden-jacket': { body: '#ffc629', trim: '#d98a12', sleeve: '#ffc629', cuff: '#d98a12', open: [0.12, 0.42], metal: '#fff6cf', pockets: 'patch', shiny: true }, // the Golden Zombie (Phase 3.21.10)
   'tank-coat': {
     body: '#7c1420', trim: '#4a0a12', sleeve: '#7c1420', cuff: '#4a0a12', open: [0, 0], metal: '#4a0a12', pockets: 'patch',
     pattern: stitched('#561019', 0.055),
@@ -222,5 +223,6 @@ export const JACKETS = {
   'leather-jacket': jacket('leather-jacket'),
   'runner-hoodie': jacket('runner-hoodie'),
   'tank-coat': jacket('tank-coat'),
+  'golden-jacket': jacket('golden-jacket'),
   'king-armor': jacket('king-armor'),
 };

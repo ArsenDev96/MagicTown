@@ -14,6 +14,7 @@
  *                    world:count    number             connected players (including you)
  *                    powerup:spawned CollectibleMessage a power-up appeared (Phase 3.5, to everyone)
  *                    powerup:taken  TakenMessage       someone collected one (Phase 3.5, to everyone)
+ *                    powerup:gone   number[]           these went uncollected (Phase 3.21.10: a Supply Drop's, when its wave ends)
  *                    player:look    LookMessage        another player changed their appearance (Phase 3.8)
  *                    snowman:state  SnowmanMessage     a snowman was knocked over (Phase 3.9.5, to everyone)
  *                    snowball:refilled RefilledMessage someone refilled at a supply point (Phase 3.10, to everyone)
@@ -350,6 +351,7 @@ export interface ServerToClientEvents {
   'world:count': (count: number) => void;
   'powerup:spawned': (msg: CollectibleMessage) => void;
   'powerup:taken': (msg: TakenMessage) => void;
+  'powerup:gone': (ids: number[]) => void;
   'player:look': (msg: LookMessage) => void;
   'snowman:state': (msg: SnowmanMessage) => void;
   'snowball:refilled': (msg: RefilledMessage) => void;

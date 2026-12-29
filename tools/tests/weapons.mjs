@@ -80,7 +80,7 @@ if (want(3)) {
 
 // --- 2. real rooms, in this process (survival-rooms.mjs) ----------------------------------------------------------------------
 const tuning = {
-  intermissionMs: 700, upgradeCards: 12, soloZombies: [8, 8, 8], waveMix: [[8, 0, 0]], zombieClearOfPlayers: 10, zombiesPerExtraPlayer: 0,
+  events: { chance: 0 }, intermissionMs: 700, upgradeCards: 12, soloZombies: [8, 8, 8], waveMix: [[8, 0, 0]], zombieClearOfPlayers: 10, zombiesPerExtraPlayer: 0,
   zombieTypes: { normal: { health: 1000, damage: 1, speed: 0.1 } }, healthPickups: 0, boss: { every: 99 },
 };
 const { worldCfg, page, LOCAL, worldOf, recOf, match, freeze, put, park, id, fire, stage, far, across, close } = await survivalRooms(PORT, tuning);

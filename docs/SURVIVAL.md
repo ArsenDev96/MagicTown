@@ -87,6 +87,36 @@ Waves 1–5 are exactly as before (the scripted `waveMix`). From wave 6 on, with
   match beat is marked "New best!". A match is counted once (a reload into its results adds nothing). No account, server or
   leaderboard; blocked storage only means no bests are kept.
 
+## Wave events (Phase 3.21.10)
+
+From wave 3 on, a wave has a 30% chance of a random twist, the same for everyone in the room. Never on a boss wave (5, 10, 15, …), never on two waves in a
+row, and never the same event twice running. The wave's size and its zombies' strength stay as they are.
+
+| Event | What it does |
+|---|---|
+| 🏃 Runner Rush | 75% Runners, 25% Normal |
+| 💪 Tank Invasion | 60% Tanks, 40% Normal |
+| 🎲 Mystery Horde | a random mix: Runners 10–50%, Tanks 10–40%, the rest Normal |
+| ⚡ Supercharged | every weapon's cooldown is 25% shorter while the wave lasts |
+| 📦 Supply Drop | three extra pickups: a Full Health, a Shield and one of the two; what is left goes when the wave ends |
+| 🌟 Golden Zombie | one Normal zombie is golden; whoever defeats it is back at full health |
+
+- **When.** The server rolls as a wave begins (`server/survival.ts`), with dice of its own, so ordinary waves are shuffled as before. The event ends with the
+  wave, on defeat and when the round is disposed; a rematch starts with no memory of the last match's events.
+- **Supercharged** multiplies the cooldown after Quick Pulse and stays within the same limits: never under half of the weapon's own cooldown, never under
+  300 ms. With Quick Pulse 3 the two together therefore stop at half (Energy Pulse 325 ms, Plasma Blaster 450 ms, Arc Blaster 700 ms).
+- **Supply Drop** uses the Full Health pickups' ground spots, near the players when there are enough free ones (45 m). Its pickups do not count towards the
+  usual number of pickups and are not replaced; each is collected once, by one player.
+- **Golden Zombie** is one of the wave's own zombies, with a Normal one's health, speed, damage and behaviour, and counts like any other. When a wave has no
+  Normal zombie, one of another type gives way to it. The reward is given once, up to the player's own maximum (Vitality included). A player who is down stays
+  down.
+- **On screen.** The wave's usual banner carries the event's icon, name and one line of text; while it lasts, a small chip with its icon (and its name on wide
+  screens) stands next to "Wave N" in the panel.
+- **Numbers and texts** are in one file, [`shared/events.ts`](../shared/events.ts). The state is `SurvivalState.event` (`{id, golden?}`), so a page that
+  comes back has it at once. `powerup:gone` (`[ids]`) takes away what is left of a Supply Drop; flag 8 in `zombie:hit` marks the golden one's defeat.
+- **For tests** (never in production): `SURVIVAL_TUNING='{"events":{"firstWave":1,"plan":{"1":"supply-drop"}}}'` chooses the event of a wave instead of the
+  dice (the other rules still hold); `{"events":{"chance":0}}` switches events off.
+
 ## Boss waves (Phase 3.19.9)
 
 Every tenth wave (10, 20, 30 …) is a boss wave; waves 1–9 and the endless growth are unchanged. The **Zombie King** rises from the
@@ -254,6 +284,7 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | `boss` | every 10; 40% escorts (at least 4); King 1000 HP, 3.0 m/s, swipe 35, ×2; slam 6 m, 30 HP, 1.8 s warning, every 9 s; summon 3 every 15 s (6 alive, 24 per King); rage below 30% | Phase 3.19.9: groups `king`, `scaling`, `slam`, `summon`, `rage` (see Boss waves) |
 | `milestoneEvery` | 5 | a milestone banner after every this many waves cleared |
 | `maxActive` / `targetVisible` | 24 / 16 | zombies in play at once / drawn per page |
+| `events` | from wave 3, chance 0.3 | random wave events; everything else about them in `shared/events.ts` |
 | `intermissionMs` | 10 000 | pause between waves |
 | `zombieClearOfPlayers` | 24 m | spawn distance from every player |
 | `playerHealth` | 100 | |
@@ -274,6 +305,7 @@ given without `soloZombies` sets the wave sizes too (`"waveMix":[[1,0,0]]`: ever
 ```
 shared/survival.ts      balancing, zombie types, SurvivalState, HealthMessage, ZombieHitMessage, zombiesForWave / waveKinds / zombieHealthFor
 server/survival.ts      SurvivalDirector: endless waves, goals, queue and replacements, defeat, time in play, intermission hook, one timer per match
+shared/events.ts        random wave events: when they come, what they do, names and texts (Phase 3.21.10)
 server/boss.ts          BossFight: the King's Ground Slam, Zombie Summon and Rage, on the bots' clock (frozen by the solo pause)
 server/bots.ts          BotManager: per-zombie health, damage(), activate() for replacements, Survival hunt mode
 server/world.ts         players' health, hurt / immunity / elimination / revive, hitting zombies (the primary attack), Full Health
@@ -293,7 +325,7 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 
 - **Server-authoritative.** The server decides hits on zombies (reach and facing check against its own positions), zombie damage
   to players, health, elimination, revival, pickups, wave goals and the result. New events: `player:health` (`[id, hp, max, cause,
-  by]`, cause `hit` | `heal` | `pickup` | `revive` | `regen` | `upgrade`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated, effects?, knock?]`; effects: 1 frozen, 2 paralysed, 4 critical); the Full Health
+  by]`, cause `hit` | `heal` | `pickup` | `revive` | `regen` | `upgrade`) and `zombie:hit` (`[id, hp, max, by, byDefeats, defeated, effects?, knock?]`; effects: 1 frozen, 2 paralysed, 4 critical, 8 the Golden Zombie); the Full Health
   pickup reuses `powerup:spawn` / `powerup:taken` with ability `health`. `world:init` carries each player's `hp`.
 - **No duplicate defeats.** `damage()` ignores a zombie already at 0 HP or inactive; the defeat is counted, scored and deactivated
   in the same step, so a second hit (two players' attacks in one tick) does nothing.
@@ -310,6 +342,7 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 | `tools/tests/survival-pause.mjs` | over the wire: solo pause and resume, zombies still and harmless while paused, no damage right after resuming, health and state kept, frozen ability, cooldown, intermission and Full Health timers, repeated and malformed requests, refusals (countdown, results, two players, Free-for-All), a dropped page and the round's end ending a pause. Server command in the file header. |
 | `tools/tests/upgrades.mjs` | over the wire: upgrade rules and caps, random offers (3 distinct cards, no maxed ones), valid, invalid, duplicate, stale and unoffered picks, auto pick, Vitality/Full Health, Power Surge, Quick Pulse, Long Reach, Resistance, Frost, Regeneration, Recovery, revival and reconnect keeping the build, solo pause freezing the selection, rematch reset, Free-for-All refusal. Server commands in the file header. |
 | `tools/tests/weapon-upgrades.mjs`, `weapon-upgrades-ui.mjs` | the weapons' own upgrades: every level, limit and combination, walls, the King, shields, offers, two players, pause, revival, reconnect, rematch; real Chrome: the cards on a desktop and eight landscape phones, and what each upgrade shows in play |
+| `tools/tests/events.mjs`, `events-ui.mjs` | wave events: 20,000 matches' worth of dice, the restrictions, all six events, the three weapons' measured paces, two players, pause, reconnect, defeat, rematch; real Chrome: the banner and the chip on a desktop and eight landscape phones, the Golden Zombie near and far. `tools/performance/events.mjs` measures an ordinary wave against each event with 24 zombies |
 | `tools/tests/zombie-types.mjs` | the types' numbers, wave composition (solo and multiplayer), health scaling, overrides, hit areas, Resistance / Power Surge per type, the page's looks; headless: the director's typed waves under the cap, each type's speed, Frost, cooldown and damage, navigation through the town (Tanks 48/48 like Normal), a mixed horde's spacing; over the wire: kinds on the wire, speeds, health, damage, Power Surge, Frost, Recovery, Resistance, the solo pause, two players' shared view. Server command in the file header. |
 | `tools/tests/zombie-types-ui.mjs` | real Chrome, every preset: each type's clothes colour at 8, 18 and 45 m, no change of clothes at the near/far switch, sizes on screen, gaits (steps per second), line-up screenshots. |
 | `tools/tests/upgrades-ui.mjs` | real Chrome, desktop and phone: the cards, timer, mouse/tap/key picks, feedback, modifiers applied, auto-pick note, phone fit, pause freezing the timer. |
@@ -327,7 +360,9 @@ src/fx/Collectibles.ts  the Full Health cross (powerup art: src/fx/powerupArt.ts
 ## Known limitations
 
 - Positions are client-reported (existing trust model); the server checks reach and facing against them.
-- No player-vs-zombie body collision; no random events yet. One boss type (the Zombie King).
+- No player-vs-zombie body collision. One boss type (the Zombie King).
+- A page draws the 16 nearest zombies: a Golden Zombie further away shows once it comes closer, like any other.
+- A Supply Drop has no marker of its own on the mini-map or at the screen's edge; the pickups glow like the usual ones.
 - Endless difficulty stops growing at its caps (wave 45 at the latest); after that a long match is held back only by the players.
 - Personal bests live in one browser on one device; clearing site data clears them.
 - Full Health pickups stay visible on the results screen until the round's world is disposed (no new ones spawn after the end).

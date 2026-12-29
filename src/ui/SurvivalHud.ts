@@ -1,7 +1,8 @@
+import { WAVE_EVENT_DEFS } from '../../shared/events.ts';
 import { BOSS_NAMES, isMilestone, SURVIVAL, type SurvivalResult, type SurvivalState } from '../../shared/survival.ts';
 
-/** A banner's look: plain, the golden milestone (Phase 3.19.8), or the boss's (Phase 3.19.9: his wave, his rage, his fall). */
-export type BannerStyle = '' | 'milestone' | 'boss' | 'rage';
+/** A banner's look: plain, the golden milestone (Phase 3.19.8), or the boss's (Phase 3.19.9: his wave, his rage, his fall), or a wave event's (Phase 3.21.10). */
+export type BannerStyle = '' | 'milestone' | 'boss' | 'rage' | 'event';
 
 /** "+15% health · +9% damage · +5% speed" for an endless wave's zombie factors (Phase 3.19.8); '' when they are all 1. */
 export function powerText(power: readonly number[] | undefined): string {
@@ -27,6 +28,10 @@ export function playedClock(ms: number): string {
 export class SurvivalHud {
   private readonly panel: HTMLElement;
   private readonly wave: HTMLElement;
+  /** The running wave's event, beside the wave number: its icon, and its name where there is room (Phase 3.21.10). */
+  private readonly event: HTMLElement;
+  private readonly eventIcon: HTMLElement;
+  private readonly eventName: HTMLElement;
   private readonly left: HTMLElement;
   private readonly alive: HTMLElement;
   private readonly mine: HTMLElement;
@@ -61,6 +66,12 @@ export class SurvivalHud {
     this.panel.hidden = true;
     this.panel.setAttribute('aria-label', 'Survival status');
     this.wave = el('div', 'sv-wave');
+    this.event = el('div', 'sv-event');
+    this.event.hidden = true;
+    this.event.setAttribute('role', 'img');
+    this.eventIcon = el('span', 'sv-event-ico');
+    this.eventName = el('span', 'sv-event-name');
+    this.event.append(this.eventIcon, this.eventName);
     const stats = el('div', 'sv-stats');
     const stat = (icon: string, title: string, cls = ''): HTMLElement => {
       const s = el('span', `sv-stat ${cls}`.trim());
@@ -75,7 +86,7 @@ export class SurvivalHud {
     this.mine = stat('★', 'Score: zombies you defeated', 'sv-score');
     this.bar = el('div', 'sv-bar');
     this.bar.append(el('i', ''));
-    this.panel.append(this.wave, stats, this.bar);
+    this.panel.append(this.wave, this.event, stats, this.bar);
 
     this.banner = el('div', 'sv-banner');
     this.banner.hidden = true;
@@ -134,6 +145,10 @@ export class SurvivalHud {
         const escorts = Math.max(0, s.goal - 1);
         this.say(`👑 Boss wave ${s.wave}`, `The ${name} ${s.boss.appearance > 1 ? 'returns, stronger' : 'rises'}! · ${escorts} zombie${escorts === 1 ? '' : 's'} with him`, now + 4.5,
           'Ground Slam: leave the red ring, or jump as it lands', 'boss');
+      } else if (s.event && WAVE_EVENT_DEFS[s.event.id]) {
+        // A wave event (Phase 3.21.10): what is different about this wave is the news.
+        const ev = WAVE_EVENT_DEFS[s.event.id];
+        this.say(`${ev.icon} ${ev.name}`, ev.blurb, now + 4.5, `Wave ${s.wave} · ${s.goal} zombie${s.goal === 1 ? '' : 's'}${power ? ' · stronger horde' : ''}`, 'event');
       } else this.say(`Wave ${s.wave}`, `Defeat ${s.goal} zombie${s.goal === 1 ? '' : 's'}!${extra.length ? ' · ' + extra.join(' · ') : ''}`, now + 3.2, power ? `Stronger horde: ${power}` : '');
     } else if (s.phase === 'intermission' && this.lastPhase !== 'intermission') {
       // A milestone every five waves cleared (Phase 3.19.8): a golden banner.
@@ -181,7 +196,7 @@ export class SurvivalHud {
     this.bannerSub.textContent = sub;
     this.bannerNote.textContent = note;
     this.bannerNote.hidden = !note;
-    for (const c of ['milestone', 'boss', 'rage'] as const) this.banner.classList.toggle(c, style === c);
+    for (const c of ['milestone', 'boss', 'rage', 'event'] as const) this.banner.classList.toggle(c, style === c);
     this.bannerUntil = until;
     this.bannerKey = '';
     this.banner.classList.remove('pop');
@@ -212,12 +227,20 @@ export class SurvivalHud {
     // A paused match (Phase 3.20.1) shows its intermission's time left without counting down.
     const left = s.phase !== 'intermission' ? 0 : Math.max(0, Math.ceil((s.leftMs - (s.paused ? 0 : (now - this.receivedAt) * 1000)) / 1000));
     const remaining = Math.max(0, s.goal - s.defeated);
-    const key = `${s.phase}|${s.wave}|${remaining}|${s.goal}|${s.zombies}|${s.alive}|${s.total}|${defeats}|${left}`;
+    const key = `${s.phase}|${s.wave}|${remaining}|${s.goal}|${s.zombies}|${s.alive}|${s.total}|${defeats}|${left}|${s.event?.id ?? ''}`;
     if (key !== this.shown) {
       this.shown = key;
       this.panel.hidden = false;
       // Endless (Phase 3.19.8): "Wave 7", never "of N". Zombies left counts those still to come (a wave bigger than the 24 in play).
       this.wave.textContent = s.phase === 'intermission' ? `Wave ${s.wave} · next in ${left}s` : `Wave ${s.wave}`;
+      const ev = s.event ? WAVE_EVENT_DEFS[s.event.id] : undefined;
+      this.event.hidden = !ev;
+      if (ev) {
+        this.eventIcon.textContent = ev.icon;
+        this.eventName.textContent = ev.name;
+        this.event.title = `${ev.name}: ${ev.blurb}`;
+        this.event.setAttribute('aria-label', this.event.title);
+      }
       this.left.parentElement!.title = s.phase === 'wave' ? `${remaining} zombies left in this wave: ${s.zombies} in play, ${Math.max(0, remaining - s.zombies)} still to come` : 'Zombies left in this wave';
       this.left.textContent = s.phase === 'wave' ? String(remaining) : '0';
       this.alive.textContent = `${s.alive}/${s.total}`;

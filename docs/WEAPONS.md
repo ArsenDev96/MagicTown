@@ -36,6 +36,17 @@ All nine cards work with every weapon, from the weapon's own base values:
 
 The Flame Blaster and the other power-ups work as before, whatever the weapon.
 
+**Supercharged** (a random wave event, Phase 3.21.10; see [SURVIVAL.md](SURVIVAL.md)) shortens all three weapons' cooldowns by 25% while its wave lasts, on top of
+Quick Pulse and under the same limits:
+
+| | normal | Supercharged | Quick Pulse 3 | both |
+|---|---|---|---|---|
+| Energy Pulse | 650 ms | 488 ms | 358 ms | 325 ms (limit) |
+| Plasma Blaster | 900 ms | 675 ms | 495 ms | 450 ms (limit) |
+| Arc Blaster | 1400 ms | 1050 ms | 770 ms | 700 ms (limit) |
+
+Damage, reach, chain and knockback do not change.
+
 ## Each weapon's own upgrades (Phase 3.21.9)
 
 | Weapon | Upgrade | Per level | Max level |

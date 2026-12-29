@@ -5,7 +5,7 @@
 // Start the server first with the test tuning below (short waves, at most two zombies in play so replacements happen, quick
 // Full Health respawns); everything else (damage, health, immunity, cooldowns) stays as shared/survival.ts says:
 //   PORT=3360 ROOM_CLEANUP_MS=3000 RESERVATION_MS=3000 \
-//   SURVIVAL_TUNING='{"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
+//   SURVIVAL_TUNING='{"events":{"chance":0},"intermissionMs":1500,"soloZombies":[3,2,2,2,3],"maxActive":2,"waveMix":[[1,0,0]],"zombieTypes":{"normal":{"health":50}},"healthRespawnMinMs":1500,"healthRespawnMaxMs":2000}' \
 //   node server/index.ts
 // With --production the server was started as in production (NODE_ENV=production, default tuning, no SOLO_TESTING, no DEV_BOTS):
 // only the checks that need no tuning run.
@@ -26,7 +26,7 @@ const args = process.argv.slice(2);
 const production = args.includes('--production');
 const server = (args.find((a) => a.startsWith('http')) ?? 'http://localhost:3360/').replace(/\/?$/, '/');
 /** Must match the server's SURVIVAL_TUNING (see above). */
-const TUNING = production ? {} : { intermissionMs: 1500, soloZombies: [3, 2, 2, 2, 3], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
+const TUNING = production ? {} : { events: { chance: 0 }, intermissionMs: 1500, soloZombies: [3, 2, 2, 2, 3], maxActive: 2, waveMix: [[1, 0, 0]], zombieTypes: { normal: { health: 50 } }, healthRespawnMinMs: 1500, healthRespawnMaxMs: 2000 };
 const T = withTuning(TUNING); // all Normal zombies here: zombie-types.mjs covers the other kinds (Phase 3.19.7)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = () => Math.random().toString(36).slice(2, 10);
