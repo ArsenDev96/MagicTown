@@ -3,7 +3,7 @@
 **Checkpoint date:** 2026-12-09. **Branch:** `feature/aliens-vs-zombies` (experimental, **not
 merged into `main`**), remote `https://github.com/ArsenDev96/MagicTown.git` (repository name
 unchanged). `main` stays at commit `d1c562d` (Phase 3.11, Koreez Town). **App version:**
-`aliens-vs-zombies` 0.4.0 since the v0.4.0 release preparation (section 19n; 0.3.0 before, `koreez-town` 0.2.0 before that).
+`aliens-vs-zombies` 0.5.0 since the v0.5.0 release preparation (section 19t; 0.4.2 before, section 19o; 0.4.0, section 19n; 0.3.0 before, `koreez-town` 0.2.0 before that).
 
 This document is the handover for continuing development on another computer. It sums up
 what's built, how it fits together, how to set up a machine, how to test, and what's left.
@@ -1819,7 +1819,7 @@ Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base
 - **Contents beyond v0.4.0:** health-based fights in Free-for-All and Aliens vs. Zombies (25 per hit; 100 health, zombies 150), Energy Pulse knockback, health bars, smarter zombies, no snowballs in Survival, the Zombie King on waves 5, 10, 15, … (v0.4.1), the centred third-person camera with a compact Survival HUD, and the landscape-phone combat review (Phase 3.21.7A: information HUD at most 10.7%, see docs/MOBILE-COMBAT-REVIEW.md).
 - **Fix:** late-join zombie health. BotWire gains a 9th entry (health left in percent, 1–99) on hurt zombies in the full lists only; the page seeds the target bar from it (src/main.ts onBots). Unhurt zombies and every normal update are unchanged (7 or 8 entries).
 - **Tests:** release-smoke now covers health-based Free-for-All under production rules (hit 75/100, Full Health pickup, four hits to a knockout, respawn at 100/100) and the late-join zombie health. Outdated expectations fixed: endless.mjs and zombie-types.mjs (wave 5 is a King wave), minimap.mjs (one tag no longer knocks out). No game defects were found in the Survival regressions.
-- **Version** 0.4.2 (package.json, package-lock.json). Not deployed, not merged into main.
+- **Version** 0.4.2 (package.json, package-lock.json). Deployed to Render later (commit `f553713`, live on 2026-12-29); not merged into main.
 
 ## 19p. Phase 3.21.8 (selectable Survival weapons, branch feature/aliens-vs-zombies, from f553713)
 
@@ -1858,3 +1858,12 @@ Team modes only (AvZ, Survival): alien Energy Pulse reach 2.6 → 7.8 m (3x base
 - **Upright phones** (style.css, end of the phone section): in Survival the wave panel sits beside the scoreboard button, boosts are compact chips, the health strip is on the joystick's side.
 - **Tests:** tools/tests/crates.mjs, crates-ui.mjs; tools/performance/crates.mjs (results in docs/performance/results/phase-3.21.11/). Development-only tuning `crates` (times, `max`, `plan`; `{"max":0}` switches them off). Screenshots: docs/screenshots/phase3/mystery-crates/.
 - **Not deployed, not merged into main.**
+
+## 19t. v0.5.0 release preparation (branch feature/aliens-vs-zombies, from 6d964a0)
+
+- **Contents beyond v0.4.2:** sections 19p–19s (weapons, their upgrades, wave events, mystery crates, the upright phone layout). No game code changed in this step: only tests, documentation and the version.
+- **What is live:** v0.4.2, commit `f553713`. The files served by https://magictown.onrender.com/ were compared with a build of that commit on 2026-12-29 and are identical. The documents still named v0.3.0 (`a4ab119`) as live and as the rollback target; docs/DEPLOYMENT.md, docs/RELEASE-NOTES.md and README.md now say v0.4.2.
+- **Outdated tests:** audio.mjs hits until the other player is out (health rules); team-mode.mjs names the one-hit server setting it needs and stops at once without it; upgrades.mjs accepts the Zombie King's hit in wave 5. docs/SURVIVAL.md had the King's old numbers (every tenth wave, 1000 HP); it now has the real ones.
+- **New test:** tools/tests/release-survival.mjs plays waves 1–5 on a production server with every weapon, upgrades, crates, events and the King (the v0.4.2 checks did not reach wave 5 under production settings). 12 of 12 matches passed.
+- **Known limit:** on low landscape phones the "Knock over snowman" button can lie partly under the boss wave's banner for a few seconds (cosmetic, also in v0.4.2; the button works). mobile-landscape.mjs reports it when its player happens to stand by a snowman.
+- **Version** 0.5.0 (package.json, package-lock.json). Deployment and rollback (to `f553713`): docs/DEPLOYMENT.md. **Not deployed, not merged into main.**

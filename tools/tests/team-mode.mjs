@@ -7,7 +7,14 @@
 // http://localhost:3000/. --shots saves the team-mode screenshots into DIR.
 //
 // Needs a server with SOLO_TESTING=1 (on by default with `npm run dev`): the suite uses the short
-// test round lengths (10 and 40 s) that only such servers accept.
+// test round lengths (10 and 40 s) that only such servers accept. It also needs the one-hit rules it was
+// written for (COMBAT_TUNING, development and test servers only), because it scores with single hits:
+//
+//   PORT=3310 SOLO_TESTING=1 COMBAT_TUNING='{"oneHit":true}' node server/index.ts
+//   node tools/tests/team-mode.mjs http://localhost:3310/
+//
+// On a server with the real health rules it stops at the first hit and says so. Those rules are covered by
+// combat.mjs, combat-ui.mjs and release-smoke.mjs.
 //
 // Part 1 drives the protocol with raw Socket.IO clients (the server decides teams, abilities,
 // cooldowns, scores and outcomes); part 2 drives the real UI in headless Chrome, one browser per
@@ -129,6 +136,10 @@ async function swingAt(a, victim, ms = 1200) {
   const t0 = Date.now();
   a.swing();
   const ok = await waitFor(() => a.since('player:ko', t0).some((e) => e.msg[0] === victim.id()), ms);
+  if (!ok && a.since('player:health', t0).some((e) => e.msg[0] === victim.id() && e.msg[3] === 'hit' && e.msg[1] > 0)) {
+    console.error(`\nThis server uses the health rules: a hit only hurt ${victim.name}. Start it with COMBAT_TUNING='{"oneHit":true}' (see the top of this file).`);
+    process.exit(2);
+  }
   return ok ? a.since('player:ko', t0).find((e) => e.msg[0] === victim.id()).msg : null;
 }
 const teamsOf = (c) => Object.fromEntries((c.room?.members ?? []).map((m) => [m.name, m.team]));

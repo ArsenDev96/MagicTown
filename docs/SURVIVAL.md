@@ -59,7 +59,7 @@ Lobby → Countdown (3 s) → Wave 1 → every zombie defeated → Intermission 
 
 ## Endless waves (Phase 3.19.8)
 
-Waves 1–5 are exactly as before (the scripted `waveMix`). From wave 6 on, with k = wave − 5:
+Waves 1–5 are exactly as before (the scripted `waveMix`), except that every fifth wave is the Zombie King's with fewer ordinary zombies (see Boss waves). From wave 6 on, with k = wave − 5:
 
 | | per wave | limit | reached at |
 |---|---|---|---|
@@ -152,16 +152,16 @@ Interact button on a phone) and stay by it for 0.8 s: it opens and gives **one r
 
 ## Boss waves (Phase 3.19.9)
 
-Every tenth wave (10, 20, 30 …) is a boss wave; waves 1–9 and the endless growth are unchanged. The **Zombie King** rises from the
-ground with fewer ordinary zombies than the wave would have: 40% of its size, at least 4, so 13 alone in wave 10 (33 otherwise) and
-32 for four players. His escorts keep the wave's types and strength. The wave is cleared only when he and every zombie left are
+Every fifth wave (5, 10, 15 …) is a boss wave (every tenth until v0.4.1). The **Zombie King** rises from the
+ground with fewer ordinary zombies than the wave would have: 40% of its size, at least 4, so 7 alone in wave 5 (18 otherwise) and
+18 for four players; 13 and 32 in wave 10. His escorts keep the wave's types and strength. The wave is cleared only when he and every zombie left are
 down. The 24-in-play limit counts him and his summons: he comes first and his escorts queue behind him as usual.
 
-| Zombie King | 1st (wave 10) | 2nd (wave 20) | 3rd (wave 30) | cap (7th on) |
+| Zombie King | 1st (wave 5) | 2nd (wave 10) | 3rd (wave 15) | cap |
 |---|---|---|---|---|
-| health, alone / 2 players / 4 players | 1000 / 1350 / 2000 | 1250 / 1688 / 2500 | 1500 / 2025 / 3000 | 3000 / 4050 / 6000 |
-| swipe (reach 2.3 m, every 2.2 s) / Ground Slam | 35 / 30 | 39 / 33 | 42 / 36 | 70 / 60 |
-| chase speed | 3.0 m/s | 3.09 | 3.18 | 3.45 (×1.15) |
+| health, alone / 2 players / 4 players | 600 / 810 / 1200 | 750 / 1013 / 1500 | 900 / 1215 / 1800 | 1800 / 2430 / 3600 (9th on) |
+| swipe (reach 2.3 m, every 2.2 s) / Ground Slam | 25 / 25 | 28 / 28 | 30 / 30 | 50 / 50 (11th on) |
+| chase speed | 3.0 m/s | 3.09 | 3.18 | 3.45 (×1.15, 6th on) |
 
 Each later King: +25% health (at most ×3), +10% damage (at most ×2), +3% speed (at most ×1.15). Each extra player adds 35% to his
 health, at most ×2 in all (four players and more). He is ×2 a zombie's size and his body is a bigger target (0.75 m more reach for
@@ -169,7 +169,7 @@ your hits).
 
 - **Ground Slam.** First 6 s after he rises, then every 9 s, but only when a player is within 7 m of him. He stops, and a red ring
   of 6 m around him fills for 1.8 s while his chip says *Incoming!* (with a ticking sound). Then he leaps and crashes. Anyone inside
-  with their feet on the ground takes 30 HP, less Resistance, unless shielded. Stepping out of the ring or jumping as it lands
+  with their feet on the ground takes 25 HP (more from later Kings, as above), less Resistance, unless shielded. Stepping out of the ring or jumping as it lands
   avoids it. He stands still for 0.7 s afterwards.
 - **Zombie Summon.** First after 9 s, then every 15 s: 3 Normal zombies (with the wave's strength) climb out 2.5–5.5 m from him,
   never within 4 m of a player. At most 6 of his are alive at once and 24 per King. There is never a summon past the 24-in-play
@@ -178,7 +178,7 @@ your hits).
   *Enraged!*, a red-orange glow rises around him, and a banner says so.
 - **Frost Touch** slows him half as much and for half as long. Power Surge, Recovery (on him and his zombies), Resistance, shields,
   Full Health and all the other upgrades work on him as on any zombie.
-- **Presentation.** The banner "👑 Boss wave 10 · The Zombie King rises! · N zombies with him" with how to dodge the slam. A big
+- **Presentation.** The banner "👑 Boss wave 5 · The Zombie King rises! · N zombies with him" with how to dodge the slam. A big
   bar under the wave panel shows his name ("Zombie King II", "III" … for later ones), health, a mark at 30%, and chips for the slam
   (seconds / *Incoming!*), his summons (alive/max · seconds) and the rage. He rises out of the ground in a green burst with a
   green aura. When he falls, a golden burst and "👑 The Zombie King has fallen! · Defeated in 0:42" mark it, with how many zombies are
@@ -314,7 +314,7 @@ All Survival numbers are in [`shared/survival.ts`](../shared/survival.ts) (`SURV
 | `healthPerExtraPlayer` | 0.1 | each extra player adds 10% zombie health (4 players: 78 HP) |
 | `maxWaveZombies` | 80 | cap on a wave's total |
 | `endless` | after 5; +3 zombies, +0.05 health, +0.03 damage, +0.01 speed per wave; max ×3 / ×2 / ×1.2 | Phase 3.19.8: the waves after `after` (`zombiesPerWave`, `healthPerWave`, `damagePerWave`, `speedPerWave`, `maxHealthFactor`, `maxDamageFactor`, `maxSpeedFactor`) |
-| `boss` | every 10; 40% escorts (at least 4); King 1000 HP, 3.0 m/s, swipe 35, ×2; slam 6 m, 30 HP, 1.8 s warning, every 9 s; summon 3 every 15 s (6 alive, 24 per King); rage below 30% | Phase 3.19.9: groups `king`, `scaling`, `slam`, `summon`, `rage` (see Boss waves) |
+| `boss` | every 5; 40% escorts (at least 4); King 600 HP, 3.0 m/s, swipe 25, ×2; slam 6 m, 25 HP, 1.8 s warning, every 9 s; summon 3 every 15 s (6 alive, 24 per King); rage below 30% | Phase 3.19.9: groups `king`, `scaling`, `slam`, `summon`, `rage` (see Boss waves) |
 | `milestoneEvery` | 5 | a milestone banner after every this many waves cleared |
 | `maxActive` / `targetVisible` | 24 / 16 | zombies in play at once / drawn per page |
 | `events` | from wave 3, chance 0.3 | random wave events; everything else about them in `shared/events.ts` |

@@ -336,12 +336,13 @@ await sleep(300);
 check('a power-up running out plays the end cue', ((await played(A))['powerup-end'] ?? 0) >= 1, JSON.stringify(await A.evaluate(() => window.koreez.powerups().abilities)));
 
 // --- 8. Knockout and respawn --------------------------------------------------------------------------
-// A (with the flame) tags B: a bonk for both, a score chime for A, B's respawn shimmer.
+// A (with the flame) hits B until B is out (health rules, Phase 3.21.7: a flame takes 10 of 100, the Energy Pulse 25 once the
+// flame is over): one bonk for both, a score chime for A, B's respawn shimmer.
 await A.waitForFunction(() => window.koreez.powerups().abilities.flame > 2, null, { timeout: 1000 }).catch(() => {});
 await stand(B, 0, 14, Math.PI);
 await stand(A, 0, 12, 0);
 p0 = await played(A); pb0 = await played(B);
-for (let i = 0; i < 4 && !(await B.evaluate(() => window.koreez.game().down)); i++) {
+for (let i = 0; i < 20 && !(await B.evaluate(() => window.koreez.game().down)); i++) {
   await A.evaluate(() => window.koreez.swing());
   await sleep(700);
 }

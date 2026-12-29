@@ -9,7 +9,7 @@ machine-specific paths) and the harness changes described under "Rooms and quick
 |---|---|---|---|---|
 | `display.mjs` | Phases 3.16.3–3.16.4: the mobile display. Open and play: no install tip, guide or banner, no fullscreen offer, message or button outside Settings; the optional metadata still served (viewport, manifest, icon sizes, iOS tags, no service worker). Automatic fullscreen in the Play tap (once, not for an invalid nickname, never again after leaving it or after a refusal, a reload included; none on iPhone, in Home Screen apps or on desktop); the Settings toggle (room and game kept, touch reset, silent refusal); the canvas filling the viewport with buffer and aspect matching; emulated notch safe areas; the HUD and the scoreboard of 8 at eight sizes from 568×270 to portrait; compact landscape results with a full room; the pause menu not reopening over a rematch | 133 | — (added in Phase 3.16.3; rewritten in 3.16.4, 115 → 133) | **133/133** (RTX 4060 PC: dev server, and production with `--shots`) |
 | `mobile.mjs` | Phases 3.16.1–3.16.2: the mode-first entry flow (entry, modes, create, join by code with the room's mode, the species per mode, team looks, Ready gating, persistence) and mobile play in Chrome's device emulation (device detection, joystick, camera drag, multi-touch, buttons, contextual interact, cancellation, responsive menus, orientation, HUD, audio unlock, phone and desktop in one room, reconnect, frame-rate independence); desktop controls unchanged | 144 | — (added in Phase 3.16.2) | **144/144** (RTX 4060 PC: dev server, and production with `--shots`) |
-| `team-mode.mjs` | Phase 3.16: Aliens vs. Zombies and the species abilities. Mode rules, team selection, auto-assign, balancing, the empty-team start refusal, the species look per team with independent saved looks, primaries (reach, cone, no friendly tag), Teleport and Stomp (limits, cooldowns, refusals), cooldowns over a reconnect, team scoring, round completion, rematch and draw, host transfer, room isolation, refused late joiners, Free-for-All unchanged; protocol (raw clients) and UI (team lobby, ability bar, effects, sounds, scoreboard, equipment priority, team results) | 153 | — (added in Phase 3.16) | **153/153** (Phase 3.16 build: production Low and Medium, dev server Low) |
+| `team-mode.mjs` | Phase 3.16: Aliens vs. Zombies and the species abilities. Mode rules, team selection, auto-assign, balancing, the empty-team start refusal, the species look per team with independent saved looks, primaries (reach, cone, no friendly tag), Teleport and Stomp (limits, cooldowns, refusals), cooldowns over a reconnect, team scoring, round completion, rematch and draw, host transfer, room isolation, refused late joiners, Free-for-All unchanged; protocol (raw clients) and UI (team lobby, ability bar, effects, sounds, scoreboard, equipment priority, team results) | 153 | — (added in Phase 3.16) | **153/153** (v0.5.0 build, with the one-hit rules it needs: see below) |
 | `rounds.mjs` | Phase 3.15: timed Free-for-All rounds. Round lengths, host-only settings, synchronized countdown, no scoring before GO or after the end, server timer accuracy, automatic completion, rankings, shared first place, Unlimited, early ending by the host, rematch reset, return to the lobby, reconnecting during the countdown, the round and the results, host transfer mid-round, independent timers in several rooms, no stale events, slow loaders, timer and resource cleanup (in-process); protocol (raw clients) and UI | 149 | — (added in Phase 3.15) | **149/149** (production build and dev server; Phase 3.16 build: production 149/149) |
 | `lobby.mjs` | Phases 3.13–3.14 (adapted to 3.15 rounds and 3.16 Aliens vs. Zombies, see below): game modes, room creation and validation, unique codes, joining, invalid codes, capacity, ready sync, host-only actions, minimum players, starting Free-for-All, leaving, back to the lobby, host transfer, empty-room cleanup, reconnection, simultaneous rooms, isolation of state and scores, customization persistence; protocol (raw clients) and UI | 182 | — (added in Phase 3.14) | **180/180** at Phase 3.15 (dev server, and production build with solo testing off); Phase 3.16 build: **182/182** (production, solo testing on) |
 | `winter-mode.mjs` | Phase 3.9: Winter Mode UI and persistence, live switching while playing, Classic and Christmas players together | 22 | 22/22 | 22/22 |
@@ -357,7 +357,8 @@ clients.
 npm run dev                                                   # terminal 1
 node tools/tests/team-mode.mjs                                # terminal 2
 
-# production build: needs SOLO_TESTING=1 (the short test round lengths)
+# production build: needs SOLO_TESTING=1 (the short test round lengths) and, on either server, COMBAT_TUNING='{"oneHit":true}'
+# (since Phase 3.21.7: the suite scores with single hits, and stops at the first one with a message if the server has the health rules)
 npm run build
 $env:PORT=3310; $env:SOLO_TESTING=1; npm start                # terminal 1
 node tools/tests/team-mode.mjs http://localhost:3310/ --shots docs/screenshots/phase3/team-mode   # terminal 2
@@ -870,7 +871,8 @@ node tools/tests/combat-ui.mjs http://localhost:3370/ [--phone] [--shots DIR]
 See [docs/COMBAT.md](../../docs/COMBAT.md). The suites written for the one-hit game (`team-mode`, `rounds`, `lobby`, `ffa-species`, `snowballs`,
 `results`, `strengths`…) still describe the older rules: run them against a server started with `COMBAT_TUNING='{"oneHit":true}'` (development
 only) and they pass as before (team-mode 153/153, rounds 149/149, lobby 205, ffa-species 72, snowballs 48/48 when this was checked). On the default
-numbers the ones that expect a single hit to knock someone out fail at exactly those checks.
+numbers the ones that expect a single hit to knock someone out fail at exactly those checks; `team-mode` says so at once and stops. `audio.mjs` needs no such
+setting (since v0.5.0 it hits until the other player is out).
 
 ## v0.4.0 mobile review
 
@@ -1060,3 +1062,22 @@ out stray pixels drifting past behind a zombie when it measures its height.
 ## v0.4.2 release checks
 
 `release-smoke.mjs` (production server, as above) also plays a health-based Free-for-All round with two raw players (a hit takes 25, a Full Health pickup heals, four hits eliminate, the player respawns at 100/100) and checks that a returning Survival page is told how hurt a zombie is (BotWire 9th entry). `endless.mjs`, `zombie-types.mjs` and `minimap.mjs` were updated for the Zombie King on wave 5 and for health-based hits.
+
+## v0.5.0 release checks
+
+```
+npm run build
+NODE_ENV=production PORT=3400 ALLOWED_ORIGINS=https://a.example node server/index.ts
+node tools/tests/release-smoke.mjs http://127.0.0.1:3400 https://a.example        # all three modes, about 80 s
+node tools/tests/release-page.mjs 3400                                            # the page under a public host name
+node --disable-warning=ExperimentalWarning tools/tests/release-survival.mjs http://127.0.0.1:3400 https://a.example [--each 2]   # up to 5 minutes
+```
+
+`release-survival.mjs` (raw clients) plays Survival with the public server's own numbers from wave 1 to the fall of the first Zombie King (wave 5), with each
+of the three weapons, several matches side by side. In every match it checks the standard wave sizes, the weapon's own damage, an upgrade picked after each
+wave, a mystery crate opened in each of waves 2 to 4, wave events only from wave 3 and never in the King's wave, the King's 600 health, and the results when
+the host ends it. Start the server with a `SURVIVAL_TUNING` or `COMBAT_TUNING` in its environment to see that production ignores them. It also runs against
+the deployed site.
+
+Updated for the current rules: `audio.mjs` (a knockout takes several hits), `team-mode.mjs` (names the server setting it needs and stops early without it),
+`upgrades.mjs` (the hit in wave 5 may be the Zombie King's).

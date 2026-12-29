@@ -114,7 +114,7 @@ wave sizes differ. Production ignores the setting.
 - **If Render's Metrics show the CPU pinned:** set `MAX_ROOMS` (for example 6) and `MAX_PLAYERS` (for example 24) in the
   service's environment. That needs no code change. A paid instance is the other remedy, and it is not part of this release.
 
-## Release v0.4.0: deploy
+## Release v0.5.0: deploy
 
 The service already exists (`magictown`, free instance, auto-deploy off, settings as above). `render.yaml` did not change in this release.
 
@@ -124,19 +124,22 @@ The service already exists (`magictown`, free instance, auto-deploy off, setting
 4. Check it:
    - `https://magictown.onrender.com/health` answers `{"ok":true,...}`.
    - `node tools/tests/release-smoke.mjs https://magictown.onrender.com` passes: all three modes, Survival's zombies, no development aids.
-   - On a phone and a computer: create a Survival room, play a wave, pick an upgrade. Play one round each of Free-for-All and Aliens vs. Zombies with a second device.
+   - Optional, up to five minutes: `node --disable-warning=ExperimentalWarning tools/tests/release-survival.mjs https://magictown.onrender.com --each 1` plays waves 1 to 5 with each weapon, with upgrades, crates and the Zombie King. It takes three rooms and some of the small instance's CPU, so run it while nobody plays.
+   - On a phone and a computer: create a Survival room, choose a weapon, play two waves, pick an upgrade, open a mystery crate. Play one round each of Free-for-All and Aliens vs. Zombies with a second device.
 5. Keep an eye on Render's **Metrics** tab (CPU and memory) during the first busy hours. See [Capacity](#capacity).
 
 A deploy restarts the process and ends every game in progress, so deploy when few people are playing. Open pages reconnect by themselves, and a reload gets the new page.
 
-## Rollback to v0.3.0
+## Rollback to v0.4.2
 
-The last deployed checkpoint is commit `a4ab119` (v0.3.0: Free-for-All, Aliens vs. Zombies and Infection). To restore it:
+The version live before v0.5.0 is commit `f553713` (v0.4.2). This was checked on 2026-12-29: the live page, script and style sheet are byte for byte the ones `f553713` builds. (Earlier versions of this document still named v0.3.0, `a4ab119`, as the live version.) To restore it:
 
-1. Render dashboard → **magictown** → **Events**, find the earlier successful deploy of `a4ab119`, and choose **Rollback**. Alternatively, use **Manual Deploy** → **Deploy a specific commit** → `a4ab119`.
-2. Wait for `/health`, then reload the page. Players with v0.4.0 open must reload: `index.html` is revalidated, so a reload gets the old page.
-3. Nothing else needs undoing. No database or stored rooms exist, and the environment variables and `render.yaml` are the same in both versions. Survival's personal bests stay in players' browsers (`koreez-town.survival-best.v1`), and v0.3.0 ignores them.
+1. Render dashboard → **magictown** → **Events**, find the earlier successful deploy of `f553713`, and choose **Rollback**. Alternatively, use **Manual Deploy** → **Deploy a specific commit** → `f553713`.
+2. Wait for `/health`, then reload the page. Players with v0.5.0 open must reload too: `index.html` is revalidated, so a reload gets the old page.
+3. Nothing else needs undoing. No database or stored rooms exist, and the dependencies, the environment variables and `render.yaml` are the same in both versions. Survival's personal bests stay in players' browsers and work in both; v0.4.2 ignores the remembered weapon.
 4. Auto-deploy stays off, so the rolled-back version stays until the next manual deploy. Fix the problem on the branch, then deploy again as above.
+
+A rollback restarts the process and ends the games in progress, like any deploy.
 
 Do not force-push or rewrite the branch to roll back: Render deploys a commit, so the history can stay as it is.
 

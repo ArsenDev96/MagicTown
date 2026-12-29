@@ -11,8 +11,8 @@ computer-controlled zombies (Normal, Runner and Tank), pick an upgrade between w
 (Phases 3.19.6–3.19.9; see [docs/SURVIVAL.md](docs/SURVIVAL.md)), with one of three weapons each and upgrades of its own (Phases 3.21.8–3.21.9; see [docs/WEAPONS.md](docs/WEAPONS.md)), with random wave events (Phase 3.21.10) and with mystery crates to find and open during the fight (Phase 3.21.11). These are the game's **three modes**: Free-for-All, Aliens vs.
 Zombies and Survival. Survival replaced the earlier Infection mode (Phase 3.17) in Phase 3.19.2.
 
-**Current release: v0.4.0, the Survival update** ([release notes](docs/RELEASE-NOTES.md), [deployment and rollback](docs/DEPLOYMENT.md)).
-The public game at https://magictown.onrender.com/ still runs v0.3.0 (commit `a4ab119`) until v0.4.0 is deployed.
+**Current release: v0.5.0, weapons, surprise waves and mystery crates in Survival** ([release notes](docs/RELEASE-NOTES.md), [deployment and rollback](docs/DEPLOYMENT.md)).
+The public game at https://magictown.onrender.com/ still runs v0.4.2 (commit `f553713`) until v0.5.0 is deployed.
 
 Until Phase 3.11 the game was called **Koreez Town**, with the Koreez mascot as its only
 character. The sections for those phases keep the old names. The repository name is

@@ -354,8 +354,13 @@ async function soloRun() {
   head('solo: damage, Full Health to the upgraded maximum');
   A.zhits.length = 0;
   // Stand still until hit, then take a Full Health pickup: it restores the upgraded maximum (175).
+  // Wave 5 is a Zombie King wave (since v0.4.1): the hit may be his (25) instead of a Normal zombie's (15); player:health names the attacker.
+  const from = A.health.length;
   const hits = await takeHits(A, 1);
-  check('a zombie hit still takes 15 (no Resistance)', hits.length === 1 && hits[0][0] - hits[0][1] === Math.min(hits[0][0], T.zombieTypes.normal.damage), JSON.stringify(hits));
+  const by = A.health.slice(from).find(({ m }) => m[0] === A.id() && m[3] === 'hit')?.m[4];
+  const byKing = by !== undefined && by === A.st.boss?.id;
+  const full = byKing ? T.boss.king.damage : T.zombieTypes.normal.damage;
+  check(`a hit still takes the attacker's whole damage (${byKing ? 'the King' : 'a zombie'}: ${full}, no Resistance)`, hits.length === 1 && hits[0][0] - hits[0][1] === Math.min(hits[0][0], full), JSON.stringify(hits));
   const hid = A.healthIds()[0];
   const spot = A.powerups.get(hid);
   A.at(spot[2], spot[3] + 0.12, spot[4]);

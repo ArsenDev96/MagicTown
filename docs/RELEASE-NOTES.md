@@ -1,6 +1,9 @@
 # MagicTown release notes
 
-## Next (Phases 3.21.8 to 3.21.11, not released)
+## v0.5.0: weapons, surprise waves and mystery crates
+
+Replaces v0.4.2, which is live at https://magictown.onrender.com/ (commit `f553713`). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md). Free-for-All and
+Aliens vs. Zombies play as in v0.4.2; everything new is in Survival.
 
 - **Mystery crates in Survival.** From wave 2 on, purple crates with a glowing question mark appear around the town (look for them on the mini-map). Walk up to one, press
   **E** or the Interact button and stay by it for a moment: it gives you **Full Health**, a **Shield**, **Double Damage**, a **Speed Boost**, **Rapid Fire** or, with luck, a
@@ -17,9 +20,15 @@
   - **Plasma Blaster:** Piercing Shot (goes through zombies), Twin Shot (a second bolt), Critical Charge (a chance of double damage).
   - **Arc Blaster:** Extended Chain (more jumps), Overload (stronger jumps), Paralysis (slows the zombies it hits).
 
-## v0.4.2: release checkpoint (not deployed yet)
+### Known limits in v0.5.0
 
-Replaces v0.3.0, which is live at https://magictown.onrender.com/ (commit `a4ab119`). This version also contains everything below it (the combat, camera, HUD and phone work after v0.4.0). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
+- Tested on emulated phones (Chrome), not on physical ones.
+- On a low phone screen held sideways, the "Knock over snowman" button can lie partly under the boss wave's banner for the few seconds the banner shows. The button still works. (As in v0.4.2.)
+- The free server's limits are the ones listed under v0.4.0 below.
+
+## v0.4.2: health-based fights and phones held sideways
+
+Commit `f553713`, deployed at https://magictown.onrender.com/. This version also contains everything below it (the combat, camera, HUD and phone work after v0.4.0). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 - **Fixed: hurt zombies on a late-joining or returning page.** A page that joined or came back in the middle of a Survival wave saw every zombie at full health, so the bar of the zombie you aimed at was wrong until you hit it again. The periodic full zombie list (and the list a joining page receives) now says how much health a hurt zombie has left, in percent.
 - **Phones held sideways:** the permanent information on screen takes at most 10.7% of the screen (was up to 16.6%), the middle of the screen stays clear, text no longer catches camera drags, and the enemy bars and name labels are limited in a crowd (the one you aim at comes first).
@@ -32,7 +41,7 @@ Replaces v0.3.0, which is live at https://magictown.onrender.com/ (commit `a4ab1
 
 ## v0.4.0: the Survival update
 
-Replaces v0.3.0, which is live at https://magictown.onrender.com/ (commit `a4ab119`). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
+Replaced v0.3.0 (commit `a4ab119`). Deployment and rollback steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### Game modes
 
